@@ -1326,20 +1326,54 @@
     document.querySelectorAll('.role-opt').forEach(b => b.classList.toggle('active', b.dataset.role === r));
   }
   async function ensureSession() {
-    let { data: { session } } = await supabaseClient.auth.getSession();
-    if (!session) {
+  // First, get the current session from the client
+  let { data: { session } } = await supabaseClient.auth.getSession();
+
+  // If no session, try to refresh (in case of stale or expired token)
+  if (!session) {
+    try {
+      const { data: refreshData, error: refreshError } = await supabaseClient.auth.refreshSession();
+      if (refreshError) throw refreshError;
+      session = refreshData.session || null;
+      // Update currentUser from the refreshed session
+      if (session) currentUser = session.user;
+    } catch (refreshErr) {
+      console.error('Session refresh failed:', refreshErr);
+      session = null;
+    }
+  } else {
+    // Session exists, but may be expired; optionally check expiration
+    const expiresAt = session.expires_at;
+    const now = Math.floor(Date.now() / 1000);
+    if (expiresAt && now >= expiresAt) {
+      // Token is expired, try to refresh
       try {
-        const r = await supabaseClient.auth.refreshSession();
-        session = r?.data?.session || null;
-      } catch {}
+        const { data: refreshData, error: refreshError } = await supabaseClient.auth.refreshSession();
+        if (refreshError) throw refreshError;
+        session = refreshData.session || null;
+        if (session) currentUser = session.user;
+      } catch (refreshErr) {
+        console.error('Token refresh failed:', refreshErr);
+        session = null;
+      }
     }
-    if (!session) {
-      showToast(t('msg_session_expired'), 'error');
-      openAuthModal();
-      return null;
-    }
-    return session;
   }
+
+  // If still no valid session, show error and open auth modal
+  if (!session) {
+    showToast(t('msg_session_expired'), 'error');
+    openAuthModal();
+    return null;
+  }
+
+  // Ensure currentUser is set from the session
+  if (!currentUser || currentUser.id !== session.user.id) {
+    currentUser = session.user;
+    updateAuthUI();
+  }
+
+  return session;
+}
   async function becomeCreator() {
     try {
       const session = await ensureSession();
