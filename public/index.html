@@ -1084,30 +1084,39 @@
   }
 
   async function initAuth() {
+  try {
     const { data: { session } } = await supabaseClient.auth.getSession();
-    if (session) {
+    if (session?.user) {
       currentUser = session.user;
       updateAuthUI();
+      // Don't await these - let them load in background
       loadCreatorProducts();
       loadUserLibrary();
     }
-    supabaseClient.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN') {
-        currentUser = session.user;
-        updateAuthUI();
-        closeModal('authModal');
-        showToast(`${t('msg_welcome')}, ${currentUser.user_metadata?.username || 'User'}!`);
-        loadCreatorProducts();
-        loadUserLibrary();
-      } else if (event === 'SIGNED_OUT') {
-        currentUser = null;
-        window._creatorProducts = {};
-        _userPurchases = null;
-        updateAuthUI();
-        showToast(t('msg_logout'));
-      }
-    });
+  } catch (e) {
+    console.error('Init auth error:', e);
   }
+  
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN' && session?.user) {
+      currentUser = session.user;
+      updateAuthUI();
+      closeModal('authModal');
+      showToast(`${t('msg_welcome')}, ${currentUser.user_metadata?.username || 'User'}!`);
+      loadCreatorProducts();
+      loadUserLibrary();
+    } else if (event === 'SIGNED_OUT') {
+      currentUser = null;
+      window._creatorProducts = {};
+      _userPurchases = null;
+      updateAuthUI();
+      showToast(t('msg_logout'));
+    } else if (event === 'TOKEN_REFRESHED' && session?.user) {
+      currentUser = session.user;
+      updateAuthUI();
+    }
+  });
+}
 
   function setupRealtime() {
     supabaseClient
@@ -1326,53 +1335,32 @@
     document.querySelectorAll('.role-opt').forEach(b => b.classList.toggle('active', b.dataset.role === r));
   }
   async function ensureSession() {
-  // First, get the current session from the client
-  let { data: { session } } = await supabaseClient.auth.getSession();
-
-  // If no session, try to refresh (in case of stale or expired token)
-  if (!session) {
-    try {
-      const { data: refreshData, error: refreshError } = await supabaseClient.auth.refreshSession();
-      if (refreshError) throw refreshError;
-      session = refreshData.session || null;
-      // Update currentUser from the refreshed session
-      if (session) currentUser = session.user;
-    } catch (refreshErr) {
-      console.error('Session refresh failed:', refreshErr);
-      session = null;
-    }
-  } else {
-    // Session exists, but may be expired; optionally check expiration
-    const expiresAt = session.expires_at;
-    const now = Math.floor(Date.now() / 1000);
-    if (expiresAt && now >= expiresAt) {
-      // Token is expired, try to refresh
-      try {
-        const { data: refreshData, error: refreshError } = await supabaseClient.auth.refreshSession();
-        if (refreshError) throw refreshError;
-        session = refreshData.session || null;
-        if (session) currentUser = session.user;
-      } catch (refreshErr) {
-        console.error('Token refresh failed:', refreshErr);
-        session = null;
-      }
-    }
-  }
-
-  // If still no valid session, show error and open auth modal
-  if (!session) {
-    showToast(t('msg_session_expired'), 'error');
-    openAuthModal();
-    return null;
-  }
-
-  // Ensure currentUser is set from the session
-  if (!currentUser || currentUser.id !== session.user.id) {
+  // Get current session
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  
+  // If session exists, return it immediately without any refresh logic
+  if (session?.user) {
     currentUser = session.user;
     updateAuthUI();
+    return session;
   }
-
-  return session;
+  
+  // Only try to refresh if there's no session at all
+  try {
+    const { data: refreshData, error: refreshError } = await supabaseClient.auth.refreshSession();
+    if (!refreshError && refreshData?.session) {
+      currentUser = refreshData.session.user;
+      updateAuthUI();
+      return refreshData.session;
+    }
+  } catch (e) {
+    console.error('Refresh failed:', e);
+  }
+  
+  // Only show error if truly no session
+  showToast(t('msg_session_expired'), 'error');
+  openAuthModal();
+  return null;
 }
   async function becomeCreator() {
     try {
