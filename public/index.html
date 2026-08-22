@@ -435,6 +435,12 @@
     }
     .detail-modal.active .modal-box{
       transform:translateY(0);
+      animation: slideUpDetail .4s cubic-bezier(.16,1,.3,1) both;
+    }
+    .detail-modal.closing .modal-box{
+      animation: none;
+      transform: translateY(100%);
+      transition: transform .4s cubic-bezier(.16,1,.3,1);
     }
     .detail-modal .modal-close{
       top:calc(env(safe-area-inset-top) + 8px);
@@ -464,6 +470,10 @@
     0% { background-position: 0% 50%; }
     50% { background-position: 100% 50%; }
     100% { background-position: 0% 50%; }
+  }
+  @keyframes slideUpDetail {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
   }
 </style>
 </head>
@@ -917,7 +927,6 @@
   let currentCheckoutStep = 1;
   let uploadedSlip = null;
 
-  // 🌐 MULTI-LANGUAGE SYSTEM (TH / EN)
   let currentLang = localStorage.getItem('mc_lang') || 'th';
 
   const translations = {
@@ -1045,36 +1054,25 @@
     }
   };
 
-  function t(key) {
-    return translations[currentLang][key] || key;
-  }
+  function t(key) { return translations[currentLang][key] || key; }
 
   function updateLanguage(lang) {
     currentLang = lang;
     localStorage.setItem('mc_lang', lang);
     document.documentElement.lang = lang;
-    
     document.querySelectorAll('[data-i18n]').forEach(el => {
       const key = el.getAttribute('data-i18n');
       if (translations[lang][key]) {
-        if (translations[lang][key].includes('<')) {
-          el.innerHTML = translations[lang][key];
-        } else {
-          el.textContent = translations[lang][key];
-        }
+        if (translations[lang][key].includes('<')) el.innerHTML = translations[lang][key];
+        else el.textContent = translations[lang][key];
       }
     });
-
     document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
       const key = el.getAttribute('data-i18n-placeholder');
-      if (translations[lang][key]) {
-        el.placeholder = translations[lang][key];
-      }
+      if (translations[lang][key]) el.placeholder = translations[lang][key];
     });
-
     const langToggle = $('langToggle');
     if (langToggle) langToggle.textContent = lang === 'th' ? '🇬🇧 EN' : '🇹🇭 TH';
-
     buildChips();
     if (allProducts.length > 0) applyFilters();
     renderCart();
@@ -1090,7 +1088,7 @@
     if (session) {
       currentUser = session.user;
       updateAuthUI();
-      loadCreatorProducts(); 
+      loadCreatorProducts();
       loadUserLibrary();
     }
     supabaseClient.auth.onAuthStateChange((event, session) => {
@@ -1099,7 +1097,7 @@
         updateAuthUI();
         closeModal('authModal');
         showToast(`${t('msg_welcome')}, ${currentUser.user_metadata?.username || 'User'}!`);
-        loadCreatorProducts(); 
+        loadCreatorProducts();
         loadUserLibrary();
       } else if (event === 'SIGNED_OUT') {
         currentUser = null;
@@ -1112,13 +1110,11 @@
   }
 
   function setupRealtime() {
-    console.log("🔄 Setting up Realtime...");
     supabaseClient
       .channel('realtime_products')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, async (payload) => {
-        console.log('🚨 REALTIME EVENT RECEIVED!', payload);
         await loadStoreProducts();
-        if ($('dashboardView') && $('dashboardView').classList.contains('active')) {
+        if ($('dashboardView')?.classList.contains('active')) {
           await loadCreatorProducts();
           await loadCreatorStats();
         }
@@ -1128,11 +1124,10 @@
     supabaseClient
       .channel('realtime_orders')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, async (payload) => {
-        console.log('🚨 NEW ORDER DETECTED!', payload);
         _userPurchases = null;
         await getUserPurchases();
         applyFilters();
-        if ($('profileView') && $('profileView').classList.contains('active')) {
+        if ($('profileView')?.classList.contains('active')) {
           await loadUserLibrary();
         }
       })
@@ -1153,8 +1148,7 @@
   }
 
   function animateStats() {
-    const stats = document.querySelectorAll('.stat-value');
-    stats.forEach(stat => {
+    document.querySelectorAll('.stat-value').forEach(stat => {
       const target = parseInt(stat.dataset.target);
       const duration = 2000;
       const step = target / (duration / 16);
@@ -1532,7 +1526,7 @@
     wireThumb(grid);
   }
   
-    async function refreshStoreProducts() {
+  async function refreshStoreProducts() {
     try {
       const res = await fetch('/api/products?t=' + Date.now(), { cache: 'no-store' });
       if (res.ok) {
@@ -2064,13 +2058,9 @@
         closeModal('productModal');
         loadCreatorProducts();
         loadCreatorStats();
-
         await refreshStoreProducts();
-
-        showToast(id ? (currentLang === 'th' ? 'อัปเดตแล้ว!' : 'Updated!') 
-                     : (currentLang === 'th' ? 'เผยแพร่แล้ว!' : 'Published!'));
-      }
-      else showToast(data.message || (currentLang === 'th' ? 'ล้มเหลว' : 'Failed'), 'error');
+        showToast(id ? (currentLang === 'th' ? 'อัปเดตแล้ว!' : 'Updated!') : (currentLang === 'th' ? 'เผยแพร่แล้ว!' : 'Published!'));
+      } else showToast(data.message || (currentLang === 'th' ? 'ล้มเหลว' : 'Failed'), 'error');
     } catch { showToast(currentLang === 'th' ? 'อัปโหลดไม่สำเร็จ' : 'Upload failed', 'error'); }
     finally { btn.disabled = false; btn.textContent = original; }
   });
@@ -2087,8 +2077,7 @@
         loadCreatorStats(); 
         await refreshStoreProducts();
         showToast(currentLang === 'th' ? 'ลบแล้ว' : 'Deleted'); 
-      }
-      else showToast(data.message || (currentLang === 'th' ? 'ล้มเหลว' : 'Failed'), 'error');
+      } else showToast(data.message || (currentLang === 'th' ? 'ล้มเหลว' : 'Failed'), 'error');
     } catch { showToast(currentLang === 'th' ? 'ล้มเหลว' : 'Failed', 'error'); }
   }
 
@@ -2149,7 +2138,28 @@
   }
 
   function openAuthModal() { $('authModal').classList.add('active'); document.body.style.overflow = 'hidden'; }
-  function closeModal(id) { $(id).classList.remove('active'); document.body.style.overflow = ''; }
+  function closeModal(id) {
+    const modal = $(id);
+    if (!modal) return;
+    if (id === 'detailModal' && window.innerWidth <= 820) {
+      modal.classList.add('closing');
+      const box = modal.querySelector('.modal-box');
+      box.addEventListener('transitionend', function handler() {
+        modal.classList.remove('active', 'closing');
+        box.removeEventListener('transitionend', handler);
+        document.body.style.overflow = '';
+      }, { once: true });
+      setTimeout(() => {
+        if (modal.classList.contains('closing')) {
+          modal.classList.remove('active', 'closing');
+          document.body.style.overflow = '';
+        }
+      }, 500);
+    } else {
+      modal.classList.remove('active');
+      document.body.style.overflow = '';
+    }
+  }
   function toggleAuthMode() {
     isSignUp = !isSignUp;
     $('authTitle').textContent = isSignUp ? (currentLang === 'th' ? 'สร้างบัญชี' : 'Sign Up') : t('auth_login_title');
