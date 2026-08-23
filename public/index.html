@@ -1470,7 +1470,15 @@
     if (list) list.innerHTML = walletTransactions.length ? walletTransactions.map(tx => `<div class="wallet-tx"><span>${esc(tx.description || 'Wallet transaction')}<small style="display:block;color:var(--muted)">${new Date(tx.created_at).toLocaleString(currentLang === 'th' ? 'th-TH' : 'en-US')}</small></span><b class="${Number(tx.amount)>=0?'credit':'debit'}">${Number(tx.amount)>=0?'+':'-'}฿${Math.abs(Number(tx.amount)).toFixed(2)}</b></div>`).join('') : '<div class="empty-state">ยังไม่มีรายการ</div>';
   }
 
-  function openWalletModal() { if (!currentUser) return openAuthModal(); openModal('walletModal'); updateWalletUI(); refreshWallet().catch(() => {}); }
+  function openWalletModal() {
+    if (!currentUser) return openAuthModal();
+    const modal = $('walletModal');
+    if (!modal) { console.error('Wallet modal not found'); return; }
+    modal.classList.add('active');
+    document.body.style.overflow = 'hidden';
+    updateWalletUI();
+    refreshWallet().catch(() => {});
+  }
   function startWalletTopup() {
     const amount = Number($('walletTopupAmount')?.value || 0);
     if (!Number.isFinite(amount) || amount < 1) return showToast('กรุณาระบุจำนวนเงินที่ถูกต้อง','warn');
