@@ -546,7 +546,7 @@
 .marketplace-head{display:flex;align-items:end;justify-content:space-between;gap:20px;margin:24px 0 18px}
 .marketplace-head h2{margin:0;font-size:clamp(1.45rem,3vw,2rem);letter-spacing:-.03em}
 .marketplace-head p{margin:6px 0 0;color:var(--muted);font-size:.9rem}
-.marketplace-count{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.marketplace-count{display:none !important}
 #productsGrid.grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
 #productsGrid .card{display:flex;flex-direction:column;min-height:0;height:100%;max-width:none;border-radius:18px;background:linear-gradient(180deg,rgba(18,27,39,.96),rgba(10,16,24,.96));border-color:rgba(255,255,255,.075);box-shadow:0 8px 30px rgba(0,0,0,.18);backdrop-filter:none;-webkit-backdrop-filter:none;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
 #productsGrid .card:hover{transform:translateY(-4px);border-color:rgba(34,211,238,.45);box-shadow:0 16px 36px rgba(0,0,0,.32)}
@@ -557,9 +557,9 @@
 #productsGrid .title-row{align-items:flex-start}
 #productsGrid .title-row h3{font-size:.98rem;line-height:1.4}
 #productsGrid .creator{-webkit-line-clamp:2;min-height:2.25em}
-#productsGrid .card-foot{padding-top:8px}
+#productsGrid .card-foot{display:flex;justify-content:space-between;align-items:center;padding-top:10px;gap:8px;flex-wrap:nowrap}
 #productsGrid .price{font-size:1rem}
-#productsGrid .add-btn{min-height:36px}
+#productsGrid .add-btn{min-height:36px;padding:8px 14px;font-size:.78rem;white-space:nowrap;flex-shrink:0}
 .product-card-open{position:absolute;inset:0;z-index:1;background:transparent;border:0;cursor:pointer}
 #productsGrid .add-btn{position:relative;z-index:3}
 .product-skeleton{overflow:hidden;border-radius:18px;border:1px solid rgba(255,255,255,.06);background:#101923}
