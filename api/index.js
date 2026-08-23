@@ -453,6 +453,43 @@ app.delete('/api/creator/products/:id', requireAuth, async (req, res) => {
   }
 });
 
+// ========== WALLET ==========
+app.get('/api/wallet', requireAuth, async (req, res) => {
+  try {
+    const { data: account, error } = await supabase.from('wallet_accounts').select('balance').eq('user_id', req.user.id).maybeSingle();
+    if (error) throw error;
+    const { data: transactions, error: txErr } = await supabase.from('wallet_transactions').select('id, amount, type, description, created_at').eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(30);
+    if (txErr) throw txErr;
+    res.json({ balance: Number(account?.balance || 0), transactions: transactions || [] });
+  } catch (error) { res.status(500).json({ success:false, message:error.message }); }
+});
+
+app.post('/api/wallet/topup', requireAuth, upload.single('slip'), async (req, res) => {
+  try {
+    const amount = Number(req.body.amount);
+    if (!Number.isFinite(amount) || amount < 1 || !req.file) return res.status(400).json({success:false,message:'Invalid top-up request.'});
+    const branchId=process.env.SLIPOK_BRANCH_ID, apiKey=process.env.SLIPOK_API_KEY;
+    const formData=new FormData(); formData.append('files',new Blob([req.file.buffer],{type:req.file.mimetype}),'wallet-topup.jpg'); formData.append('log','true'); formData.append('amount',amount.toFixed(2));
+    const response=await fetch(`https://api.slipok.com/api/line/apikey/${branchId}`,{method:'POST',headers:{'x-authorization':apiKey},body:formData});
+    const result=await response.json().catch(()=>null);
+    if(!response.ok||!result?.success||!result.data) return res.status(400).json({success:false,message:result?.message||'Slip verification failed.'});
+    const detected=Number(result.data.amount); if(Math.abs(detected-amount)>0.01) return res.status(400).json({success:false,message:'Top-up amount mismatch.'});
+    const { data, error } = await supabase.rpc('wallet_credit_topup',{p_user_id:req.user.id,p_amount:amount,p_trans_ref:String(result.data.transRef||'')});
+    if(error) throw error;
+    res.json({success:true,balance:Number(data?.balance ?? data ?? 0)});
+  } catch(error) { res.status(500).json({success:false,message:error.message||'Wallet top-up failed.'}); }
+});
+
+app.post('/api/wallet/pay', requireAuth, async (req,res)=>{
+  try {
+    const productIds=Array.isArray(req.body.productIds)?req.body.productIds:[]; if(!productIds.length) return res.status(400).json({success:false,message:'Cart is empty.'});
+    const { data, error }=await supabase.rpc('wallet_pay_for_products',{p_user_id:req.user.id,p_product_ids:productIds});
+    if(error) throw error;
+    if(!data?.success) return res.status(400).json(data||{success:false,message:'Wallet payment failed.'});
+    res.json(data);
+  } catch(error) { res.status(500).json({success:false,message:error.message||'Wallet payment failed.'}); }
+});
+
 // ========== PAYMENT ==========
 app.post('/api/verify-cart-payment', requireAuth, upload.single('slip'), async (req, res) => {
   try {
