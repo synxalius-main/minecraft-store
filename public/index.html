@@ -416,6 +416,17 @@
   .thumb.img-loaded::before{animation:none;opacity:0;transition:opacity .4s}
   .thumb img.loaded,.c-thumb img.loaded,.m-avatar img.loaded{opacity:1}
   .card:hover .thumb img.loaded{transform:scale(1.08)}
+  .products-pager{display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 0 8px;min-height:48px;color:var(--muted);font-size:.8rem}
+  .products-pager button[hidden]{display:none!important}
+  .products-pager .btn{min-width:150px}
+  .products-pager.is-loading{opacity:.7;pointer-events:none}
+  #productsGrid .card{will-change:auto}
+  #productsGrid .card::before{animation:none}
+  #productsGrid .card:hover{transform:translateY(-3px)}
+  @media (prefers-reduced-motion:reduce){
+    .products-pager,.products-pager *{transition:none!important;animation:none!important}
+  }
+
   @media(max-width:820px){
     nav{display:none}.auth-btn{display:none}.caret{display:inline-block}
     header{height:calc(56px + var(--safe-top));padding:0 14px;padding-top:var(--safe-top);gap:8px}
@@ -694,6 +705,12 @@
       </div>
       <div class="chips reveal" id="catChips" style="margin-bottom: 18px;"></div>
       <div id="productsGrid" class="grid"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+      <div id="productsPager" class="products-pager" aria-live="polite">
+        <button id="loadMoreProducts" class="btn btn-ghost" type="button" onclick="loadMoreProducts()" hidden>
+          ${currentLang === 'th' ? 'โหลดเพิ่ม' : 'Load more'}
+        </button>
+        <span id="productsPageStatus"></span>
+      </div>
     </div>
   </section>
 
@@ -963,6 +980,9 @@
   const normCat = c => MAIN_CATS.includes(c) ? c : 'Other';
 
   let currentUser = null, isSignUp = false, allProducts = [], currentSort = 'new', currentCategory = 'All';
+  const STORE_PAGE_SIZE = 24;
+  let storeNextOffset = 0, storeHasMore = false, storePageLoading = false;
+  let storeRequestId = 0, storeAbortController = null;
   let cart = (() => { try { return JSON.parse(localStorage.getItem('mc_cart') || '[]'); } catch { return []; } })();
   let galleryItems = [], galleryIdx = 0;
   let _userPurchases = null;
@@ -1205,10 +1225,46 @@
       .subscribe((status) => console.log('📡 Orders Realtime:', status));
   }
 
+  function setupProductGridEvents() {
+    const grid = $('productsGrid');
+    if (!grid || grid.dataset.bound === '1') return;
+    grid.dataset.bound = '1';
+
+    grid.addEventListener('click', e => {
+      const card = e.target.closest('.card');
+      if (!card) return;
+
+      const btn = e.target.closest('.add-btn');
+      if (btn) {
+        e.stopPropagation();
+        const productId = btn.dataset.productId;
+        const productName = btn.dataset.productName;
+        const productPrice = Number(btn.dataset.productPrice) || 0;
+        const productThumb = btn.dataset.productThumb;
+        const ownedNow = btn.dataset.owned === 'true';
+        const freeNow = btn.dataset.free === 'true';
+
+        if (ownedNow) {
+          showToast(t('msg_already_owned'), 'warn');
+          switchView('profile');
+        } else if (freeNow) {
+          claimFree({ id: productId, name: productName, price: 0, thumbnail_url: productThumb });
+        } else {
+          addToCart(productId, productName, productPrice, productThumb);
+        }
+        return;
+      }
+
+      const product = allProducts.find(p => String(p.id) === String(card.dataset.productId));
+      if (product) openProductDetail(product);
+    });
+  }
+
   function showStore() {
     document.getElementById('introView').classList.remove('active');
     document.getElementById('storeView').classList.add('active');
     document.querySelector('nav [data-view="store"]').classList.add('active');
+    setupProductGridEvents();
     loadStoreProducts();
     window.scrollTo(0, 0);
   }
@@ -1238,9 +1294,10 @@
 
   async function loadFeaturedPreview() {
     try {
-      const res = await fetch('/api/products', { cache: 'no-store' });
+      const res = await fetch('/api/products?limit=3&sort=new', { cache: 'default' });
       if (!res.ok) throw new Error('API not available');
-      const products = await res.json();
+      const payload = await res.json();
+      const products = Array.isArray(payload) ? payload : (payload.items || []);
       const featured = products.slice(0, 3);
       const grid = $('featuredPreview');
       grid.innerHTML = featured.map(p => `
@@ -1500,7 +1557,7 @@
     $('catChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
       currentCategory = b.dataset.cat;
       $('catChips').querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x === b));
-      applyFilters();
+      loadStorePage({ reset: true });
     }));
   }
 
@@ -1508,31 +1565,161 @@
     const hasText = $('searchInput').value.trim().length > 0;
     document.querySelector('.search').classList.toggle('has-text', hasText);
   }
-  function clearSearch() { $('searchInput').value = ''; applyFilters(); updateSearchState(); $('searchInput').focus(); }
+  function clearSearch() { $('searchInput').value = ''; updateSearchState(); loadStorePage({ reset: true }); $('searchInput').focus(); }
 
-  async function loadStoreProducts() {
-    if (storeLoadPromise) return storeLoadPromise;
-    const grid = $('productsGrid');
-    if (allProducts.length === 0) grid.innerHTML = '<div class="skeleton"></div>'.repeat(4);
-    storeLoadPromise = (async () => {
-      try {
-        const res = await fetch('/api/products', { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
-        if (!res.ok) throw new Error('API Error');
-        const products = await res.json();
-        allProducts = Array.isArray(products) ? products.map(p => ({...p, _searchText: ((p.name || '') + ' ' + (p.description || '')).toLowerCase()})) : [];
-        await getUserPurchases();
-        applyFilters();
-      } catch (err) {
-        console.error(err);
-        if (allProducts.length === 0) grid.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>${currentLang === 'th' ? 'โหลดไม่สำเร็จ' : 'Load Failed'}</h3><p>${currentLang === 'th' ? 'ดึงข้อมูลสินค้าไม่สำเร็จ ลองรีเฟรชหน้าดูนะ' : 'Failed to fetch products. Try refreshing.'}</p></div>`;
-      } finally {
-        storeLoadPromise = null;
-      }
-    })();
-    return storeLoadPromise;
+  function getStoreQueryParams() {
+    const params = new URLSearchParams();
+    const q = $('searchInput')?.value.trim() || '';
+    if (q) params.set('q', q);
+    if (currentCategory !== 'All') params.set('category', currentCategory);
+    params.set('sort', currentSort);
+    params.set('limit', String(STORE_PAGE_SIZE));
+    return params;
   }
 
-  function setSort(v) { currentSort = v; applyFilters(); }
+  function setProductsPager(loading = false) {
+    const button = $('loadMoreProducts');
+    const status = $('productsPageStatus');
+    const pager = $('productsPager');
+    if (!button || !status || !pager) return;
+    pager.classList.toggle('is-loading', loading);
+    button.hidden = loading || !storeHasMore;
+    button.disabled = loading;
+    button.textContent = loading
+      ? (currentLang === 'th' ? 'กำลังโหลด…' : 'Loading…')
+      : (currentLang === 'th' ? 'โหลดเพิ่ม' : 'Load more');
+    status.textContent = !loading && allProducts.length
+      ? `${allProducts.length}${storeHasMore ? '+' : ''} ${currentLang === 'th' ? 'รายการ' : 'items'}`
+      : '';
+  }
+
+  function normalizeProduct(p) {
+    return { ...p, _searchText: ((p.name || '') + ' ' + (p.description || '')).toLowerCase() };
+  }
+
+  function renderProductCards(list = allProducts) {
+    const grid = $('productsGrid');
+    if (!grid) return;
+
+    if (!list.length) {
+      grid.innerHTML = `<div class="empty-state"><div class="icon">📦</div><h3>${currentLang === 'th' ? 'ไม่พบแอดออน' : 'No addons found'}</h3><p>${currentLang === 'th' ? 'ลองคำค้นหาอื่น หรือเปลี่ยนหมวดหมู่ดูนะ' : 'Try a different search term or category.'}</p></div>`;
+      setProductsPager(false);
+      return;
+    }
+
+    const labels = currentLang === 'th' ? CAT_LABELS : CAT_LABELS_EN;
+    const fragment = document.createDocumentFragment();
+
+    for (const p of list) {
+      const owned = isOwned(p.id);
+      const price = Number(p.price) || 0;
+      const free = price === 0;
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.dataset.productId = p.id;
+      card.innerHTML = `
+        <div class="thumb">${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="${esc(p.name)}" loading="lazy" decoding="async" width="140" height="130">` : `<span class="fallback">📦</span>`}</div>
+        <div class="card-body">
+          <div>
+            <div class="title-row"><h3>${esc(p.name)}</h3><span class="detail-cat">${esc(labels[normCat(p.category)] || normCat(p.category))}</span></div>
+            <p class="creator">${esc(p.description || (currentLang === 'th' ? 'ไม่มีคำอธิบาย' : 'No description'))}</p>
+          </div>
+          <div class="card-foot">
+            <span class="price">${free ? (currentLang === 'th' ? '🎁 ฟรี' : '🎁 Free') : `฿${price.toFixed(2)}`}</span>
+            <button class="btn ${owned ? 'btn-ghost' : 'btn-primary'} btn-sm add-btn"
+              data-product-id="${esc(p.id)}" data-product-name="${esc(p.name)}"
+              data-product-price="${price}" data-product-thumb="${esc(p.thumbnail_url || '')}"
+              data-owned="${owned}" data-free="${free}">
+              ${owned ? (currentLang === 'th' ? '✓ มีแล้ว' : '✓ Owned') : (free ? (currentLang === 'th' ? 'รับทันที' : 'Claim') : (currentLang === 'th' ? 'เพิ่มลงตะกร้า +' : 'Add to Cart +'))}
+            </button>
+          </div>
+        </div>`;
+      fragment.appendChild(card);
+    }
+
+    grid.replaceChildren(fragment);
+    wireThumb(grid);
+    setProductsPager(false);
+  }
+
+  async function loadStorePage({ reset = false, silent = false } = {}) {
+    if (storePageLoading && !reset) return;
+    if (reset && storeAbortController) storeAbortController.abort();
+
+    const requestId = ++storeRequestId;
+    if (reset) {
+      storeNextOffset = 0;
+      storeHasMore = false;
+      allProducts = [];
+      if (!silent) $('productsGrid').innerHTML = '<div class="skeleton"></div>'.repeat(6);
+    }
+
+    storePageLoading = true;
+    setProductsPager(true);
+    const controller = new AbortController();
+    storeAbortController = controller;
+
+    try {
+      const params = getStoreQueryParams();
+      if (!reset) params.set('offset', String(storeNextOffset));
+
+      const res = await fetch(`/api/products?${params.toString()}`, {
+        headers: { 'Accept': 'application/json' },
+        cache: 'default',
+        signal: controller.signal
+      });
+      if (!res.ok) throw new Error(`API Error ${res.status}`);
+
+      const payload = await res.json();
+      if (requestId !== storeRequestId) return;
+
+      const page = Array.isArray(payload)
+        ? { items: payload, nextOffset: null, hasMore: false }
+        : payload;
+      const items = Array.isArray(page.items) ? page.items.map(normalizeProduct) : [];
+
+      if (reset) {
+        allProducts = items;
+        if (reset) await getUserPurchases();
+      } else {
+        const existing = new Set(allProducts.map(p => p.id));
+        for (const item of items) if (!existing.has(item.id)) allProducts.push(item);
+      }
+
+      storeNextOffset = page.nextOffset ?? 0;
+      storeHasMore = Boolean(page.hasMore);
+      renderProductCards();
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      console.error('Store load failed:', err);
+      if (reset) {
+        $('productsGrid').innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>${currentLang === 'th' ? 'โหลดไม่สำเร็จ' : 'Load Failed'}</h3><p>${currentLang === 'th' ? 'ดึงข้อมูลสินค้าไม่สำเร็จ ลองใหม่อีกครั้ง' : 'Failed to fetch products. Try again.'}</p>`;
+      }
+    } finally {
+      if (requestId === storeRequestId) {
+        storePageLoading = false;
+        setProductsPager(false);
+      }
+    }
+  }
+
+  async function loadStoreProducts() {
+    return loadStorePage({ reset: true });
+  }
+
+  async function loadMoreProducts() {
+    if (!storeHasMore || storePageLoading) return;
+    return loadStorePage({ reset: false });
+  }
+
+  function setSort(v) {
+    currentSort = v;
+    loadStorePage({ reset: true });
+  }
+
+  async function refreshStoreProducts() {
+    return loadStorePage({ reset: true, silent: true });
+  }
 
   async function getUserPurchases() {
     if (_userPurchases !== null) return _userPurchases;
@@ -1540,7 +1727,10 @@
     try {
       const session = (await supabaseClient.auth.getSession()).data.session;
       if (!session) return [];
-      const res = await fetch('/api/user/library', { headers: { 'Authorization': `Bearer ${session.access_token}` } });
+      const res = await fetch('/api/user/library', {
+        headers: { 'Authorization': `Bearer ${session.access_token}` },
+        cache: 'no-store'
+      });
       if (!res.ok) return [];
       const purchases = await res.json();
       if (!Array.isArray(purchases)) return [];
@@ -1551,83 +1741,22 @@
 
   function isOwned(id) { return Array.isArray(_userPurchases) && _userPurchases.includes(id); }
 
-  let filterFrame = 0;
   let filterTimer = 0;
+  let filterFrame = 0;
 
   function queueFilter() {
     updateSearchState();
     clearTimeout(filterTimer);
     filterTimer = setTimeout(() => {
       cancelAnimationFrame(filterFrame);
-      filterFrame = requestAnimationFrame(applyFilters);
-    }, 90);
+      filterFrame = requestAnimationFrame(() => loadStorePage({ reset: true }));
+    }, 220);
   }
 
   function applyFilters() {
-    const q = $('searchInput').value.trim().toLowerCase();
-    let list = allProducts.filter(p => {
-      if (q && !(p._searchText || ((p.name || '') + ' ' + (p.description || '')).toLowerCase()).includes(q)) return false;
-      return currentCategory === 'All' || normCat(p.category) === currentCategory;
-    });
-    if (currentSort === 'priceAsc') list.sort((a,b) => Number(a.price)-Number(b.price));
-    else if (currentSort === 'priceDesc') list.sort((a,b) => Number(b.price)-Number(a.price));
-    else if (currentSort === 'new') list.sort((a,b) => new Date(b.created_at)-new Date(a.created_at));
-
-    const grid = $('productsGrid');
-    if (!list.length) {
-      grid.innerHTML = `<div class="empty-state"><div class="icon">📦</div><h3>${currentLang === 'th' ? 'ไม่พบแอดออน' : 'No addons found'}</h3><p>${currentLang === 'th' ? 'ลองคำค้นหาอื่น หรือเปลี่ยนหมวดหมู่ดูนะ' : 'Try a different search term or category.'}</p></div>`;
-      return;
-    }
-    const labels = currentLang === 'th' ? CAT_LABELS : CAT_LABELS_EN;
-    const fragment = document.createDocumentFragment();
-    list.forEach(p => {
-      const owned = isOwned(p.id);
-      const price = Number(p.price) || 0;
-      const free = price === 0;
-      const card = document.createElement('div');
-      card.className = 'card';
-      card.innerHTML = `
-        <div class="thumb">${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : `<span class="fallback">📦</span>`}</div>
-        <div class="card-body">
-          <div>
-            <div class="title-row"><h3>${esc(p.name)}</h3><span class="detail-cat">${esc(labels[normCat(p.category)] || normCat(p.category))}</span></div>
-            <p class="creator">${esc(p.description || (currentLang === 'th' ? 'ไม่มีคำอธิบาย' : 'No description'))}</p>
-          </div>
-          <div class="card-foot">
-            <span class="price">${free ? (currentLang === 'th' ? '🎁 ฟรี' : '🎁 Free') : `฿${price.toFixed(2)}`}</span>
-            <button class="btn ${owned ? 'btn-ghost' : 'btn-primary'} btn-sm add-btn" data-product-id="${esc(p.id)}" data-product-name="${esc(p.name)}" data-product-price="${price}" data-product-thumb="${esc(p.thumbnail_url || '')}" data-owned="${owned}" data-free="${free}">${owned ? (currentLang === 'th' ? '✓ มีแล้ว' : '✓ Owned') : (free ? (currentLang === 'th' ? 'รับทันที' : 'Claim') : (currentLang === 'th' ? 'เพิ่มลงตะกร้า +' : 'Add to Cart +'))}</button>
-          </div>
-        </div>`;
-      card.querySelector('.add-btn').addEventListener('click', e => {
-        e.stopPropagation();
-        const btn = e.currentTarget;
-        const productId = btn.dataset.productId;
-        const productName = btn.dataset.productName;
-        const productPrice = Number(btn.dataset.productPrice) || 0;
-        const productThumb = btn.dataset.productThumb;
-        const ownedNow = btn.dataset.owned === 'true';
-        const freeNow = btn.dataset.free === 'true';
-        if (ownedNow) { showToast(t('msg_already_owned'), 'warn'); switchView('profile'); return; }
-        if (freeNow) { claimFree({ id: productId, name: productName, price: 0, thumbnail_url: productThumb }); return; }
-        addToCart(productId, productName, productPrice, productThumb);
-      });
-      card.addEventListener('click', () => openProductDetail(p));
-      fragment.appendChild(card);
-    });
-    grid.replaceChildren(fragment);
-    wireThumb(grid);
-  }
-
-  async function refreshStoreProducts() {
-    try {
-      const res = await fetch('/api/products', { cache: 'no-store' });
-      if (res.ok) {
-        allProducts = await res.json();
-        applyFilters();
-      }
-    } catch (e) {
-      console.warn('Failed to refresh store:', e);
-    }
+    // Search/category/sort are server-side. This local path only re-renders
+    // the already-loaded page after realtime or ownership changes.
+    renderProductCards();
   }
 
   async function openProductDetail(p) {
@@ -2338,6 +2467,7 @@
 
   // Initialize
   buildChips();
+  setupProductGridEvents();
   observeReveals(document);
   renderCart();
   loadFeaturedPreview();
