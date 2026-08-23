@@ -1253,22 +1253,22 @@
     if (session?.user) {
       currentUser = session.user;
       updateAuthUI();
-      // Don't await these - let them load in background
+      // Load ownership first so Marketplace buttons become Owned immediately.
+      await refreshOwnershipState({ refreshLibrary: true });
       loadCreatorProducts();
-      loadUserLibrary();
     }
   } catch (e) {
     console.error('Init auth error:', e);
   }
   
-  supabaseClient.auth.onAuthStateChange((event, session) => {
+  supabaseClient.auth.onAuthStateChange(async (event, session) => {
     if (event === 'SIGNED_IN' && session?.user) {
       currentUser = session.user;
       updateAuthUI();
       closeModal('authModal');
       showToast(`${t('msg_welcome')}, ${currentUser.user_metadata?.username || 'User'}!`);
+      await refreshOwnershipState({ refreshLibrary: true });
       loadCreatorProducts();
-      loadUserLibrary();
     } else if (event === 'SIGNED_OUT') {
       currentUser = null;
       window._creatorProducts = {};
@@ -1315,14 +1315,16 @@
       .subscribe((status) => console.log('📡 Products Realtime:', status));
 
     supabaseClient
-      .channel('realtime_orders')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, async () => {
-        _userPurchases = null;
-        await getUserPurchases();
-        scheduleStoreRefresh();
-        if ($('profileView')?.classList.contains('active')) loadUserLibrary();
+      .channel('realtime_purchases')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'purchases' }, async (payload) => {
+        if (!currentUser || payload.new?.user_id !== currentUser.id) return;
+        const productId = payload.new?.product_id;
+        if (productId && !Array.isArray(_userPurchases)) _userPurchases = [];
+        if (productId && !_userPurchases.includes(productId)) _userPurchases.push(productId);
+        applyFilters();
+        await loadUserLibrary({ silent: true });
       })
-      .subscribe((status) => console.log('📡 Orders Realtime:', status));
+      .subscribe((status) => console.log('📡 Purchases Realtime:', status));
   }
 
 
@@ -1888,8 +1890,8 @@
     return loadStorePage({ reset: true, silent: true });
   }
 
-  async function getUserPurchases() {
-    if (_userPurchases !== null) return _userPurchases;
+  async function getUserPurchases(force = false) {
+    if (!force && _userPurchases !== null) return _userPurchases;
     if (!currentUser) return [];
     try {
       const session = (await supabaseClient.auth.getSession()).data.session;
@@ -1906,7 +1908,37 @@
     } catch { return []; }
   }
 
-  function isOwned(id) { return Array.isArray(_userPurchases) && _userPurchases.includes(id); }
+  let ownershipRefreshPromise = null;
+
+  async function refreshOwnershipState({ refreshLibrary = false } = {}) {
+    if (!currentUser) {
+      _userPurchases = [];
+      applyFilters();
+      return [];
+    }
+    if (ownershipRefreshPromise) return ownershipRefreshPromise;
+    ownershipRefreshPromise = (async () => {
+      try {
+        _userPurchases = null;
+        const purchases = await getUserPurchases(true);
+        // Re-render Marketplace immediately after ownership is known.
+        applyFilters();
+        if (refreshLibrary) await loadUserLibrary({ silent: true });
+        return purchases;
+      } finally {
+        ownershipRefreshPromise = null;
+      }
+    })();
+    return ownershipRefreshPromise;
+  }
+
+  function markProductsOwned(ids) {
+    const ownedIds = ids.map(String);
+    _userPurchases = Array.from(new Set([...(Array.isArray(_userPurchases) ? _userPurchases : []), ...ownedIds]));
+    applyFilters();
+  }
+
+  function isOwned(id) { return Array.isArray(_userPurchases) && _userPurchases.some(v => String(v) === String(id)); }
 
   let filterTimer = 0;
   let filterFrame = 0;
@@ -2074,9 +2106,8 @@
       });
       const data = await res.json();
       if (data.success) {
-        _userPurchases = null;
-        await getUserPurchases();
-        applyFilters();
+        markProductsOwned([p.id]);
+        await loadUserLibrary({ silent: true });
         showToast(data.already ? `"${p.name}" ${currentLang === 'th' ? 'อยู่ในคลังของคุณแล้ว' : 'is already in your library'}` : `🎁 ${t('msg_claim_success')}`);
       } else showToast(data.message || t('msg_claim_failed'), 'error');
     } catch { showToast(t('msg_network_error'), 'error'); }
@@ -2242,10 +2273,12 @@
       });
       const data = await res.json();
       if (data.success) {
+        const purchasedIds = cart.map(i => i.id);
+        markProductsOwned(purchasedIds);
         cart = [];
         saveCart();
         renderCart();
-        _userPurchases = null;
+        await loadUserLibrary({ silent: true });
         currentCheckoutStep = 3;
         updateCheckoutUI();
         showToast(t('msg_verify_success'));
@@ -2486,11 +2519,11 @@
     } catch { showToast(currentLang === 'th' ? 'ล้มเหลว' : 'Failed', 'error'); }
   }
 
-  async function loadUserLibrary() {
+  async function loadUserLibrary({ silent = false } = {}) {
     const session = await ensureSession();
     if (!session) return;
     const grid = $('libraryGrid');
-    grid.innerHTML = '<div class="skeleton"></div>'.repeat(2);
+    if (!silent) grid.innerHTML = '<div class="skeleton"></div>'.repeat(2);
     try {
       const res = await fetch('/api/user/library', { headers: { 'Authorization': `Bearer ${session.access_token}` } });
       const purchases = await res.json();
