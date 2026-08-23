@@ -62,6 +62,10 @@ async function optionalAuth(req, res, next) {
 
 const sanitizeFilename = (name) => name.replace(/[^a-zA-Z0-9.\-_]+/g, '_');
 
+// Short-lived in-memory catalog cache reduces repeated Supabase latency on warm Vercel instances.
+const productApiCache = new Map();
+const PRODUCT_CACHE_TTL = 5000;
+
 // ==========================================
 // ROUTES
 // ==========================================
@@ -76,6 +80,13 @@ app.get('/api/products', async (req, res) => {
     const q = String(req.query.q || '').trim().slice(0, 80);
     const category = String(req.query.category || '').trim();
     const sort = ['new', 'priceAsc', 'priceDesc'].includes(req.query.sort) ? req.query.sort : 'new';
+    const cacheKey = JSON.stringify({ limit, offset, q, category, sort });
+    const cached = productApiCache.get(cacheKey);
+    if (cached && Date.now() - cached.time < PRODUCT_CACHE_TTL) {
+      res.set('Cache-Control', 'public, max-age=5, stale-while-revalidate=30');
+      res.set('Vary', 'Accept-Encoding');
+      return res.json(cached.payload);
+    }
 
     let query = supabase
       .from('products')
@@ -106,13 +117,16 @@ app.get('/api/products', async (req, res) => {
     const items = (data || []).slice(0, limit);
     const hasMore = (data || []).length > limit;
 
-    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    const payload = { items, nextOffset: hasMore ? offset + limit : null, hasMore };
+    productApiCache.set(cacheKey, { time: Date.now(), payload });
+    // Keep the in-memory cache bounded.
+    if (productApiCache.size > 100) {
+      const oldest = productApiCache.keys().next().value;
+      productApiCache.delete(oldest);
+    }
+    res.set('Cache-Control', 'public, max-age=5, stale-while-revalidate=30');
     res.set('Vary', 'Accept-Encoding');
-    res.json({
-      items,
-      nextOffset: hasMore ? offset + limit : null,
-      hasMore,
-    });
+    res.json(payload);
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -387,7 +401,7 @@ app.get('/api/creator/stats', requireAuth, async (req, res) => {
   try {
     const { data: purchases, error } = await supabase
       .from('purchases')
-      .select('amount_paid, created_at, products!inner(creator_id)')
+      .select('amount_paid, created_at, product_id, products!inner(id, name, creator_id)')
       .eq('products.creator_id', req.user.id);
     if (error) throw error;
 
@@ -405,8 +419,23 @@ app.get('/api/creator/stats', requireAuth, async (req, res) => {
       const next = new Date(d); next.setDate(d.getDate() + 1);
       return list.filter(p => { const t = new Date(p.created_at); return t >= d && t < next; }).length;
     });
+    const revenueSeries = days.map(d => {
+      const next = new Date(d); next.setDate(d.getDate() + 1);
+      return list.reduce((sum, p) => { const t = new Date(p.created_at); return t >= d && t < next ? sum + parseFloat(p.amount_paid || 0) : sum; }, 0);
+    });
 
-    res.json({ revenue, downloads: list.length, active: count || 0, series });
+    const productMap = new Map();
+    list.forEach(p => {
+      const id = p.product_id || p.products?.id;
+      if (!id) return;
+      const current = productMap.get(id) || { id, name: p.products?.name || 'Addon', sales: 0, revenue: 0 };
+      current.sales += 1;
+      current.revenue += parseFloat(p.amount_paid || 0);
+      productMap.set(id, current);
+    });
+    const topProducts = [...productMap.values()].sort((a, b) => b.sales - a.sales || b.revenue - a.revenue).slice(0, 5);
+
+    res.json({ revenue, downloads: list.length, active: count || 0, series, revenueSeries, topProducts });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
