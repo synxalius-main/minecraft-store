@@ -466,15 +466,20 @@ app.get('/api/wallet', requireAuth, async (req, res) => {
 
 app.post('/api/wallet/topup', requireAuth, upload.single('slip'), async (req, res) => {
   try {
-    const amount = Number(req.body.amount);
-    if (!Number.isFinite(amount) || amount < 1 || !req.file) return res.status(400).json({success:false,message:'Invalid top-up request.'});
+    const amount = Math.round(Number(req.body.amount) * 100) / 100;
+    if (!Number.isFinite(amount) || amount < 1 || amount > 100000 || !req.file) return res.status(400).json({success:false,message:'Invalid top-up request.'});
+    if (!req.file.mimetype?.startsWith('image/')) return res.status(400).json({success:false,message:'Top-up slip must be an image.'});
+    if (req.file.size > 8 * 1024 * 1024) return res.status(413).json({success:false,message:'Slip image is too large (8 MB maximum).'});
     const branchId=process.env.SLIPOK_BRANCH_ID, apiKey=process.env.SLIPOK_API_KEY;
+    if (!branchId || !apiKey) return res.status(503).json({success:false,message:'PromptPay verification is not configured.'});
     const formData=new FormData(); formData.append('files',new Blob([req.file.buffer],{type:req.file.mimetype}),'wallet-topup.jpg'); formData.append('log','true'); formData.append('amount',amount.toFixed(2));
     const response=await fetch(`https://api.slipok.com/api/line/apikey/${branchId}`,{method:'POST',headers:{'x-authorization':apiKey},body:formData});
     const result=await response.json().catch(()=>null);
     if(!response.ok||!result?.success||!result.data) return res.status(400).json({success:false,message:result?.message||'Slip verification failed.'});
     const detected=Number(result.data.amount); if(Math.abs(detected-amount)>0.01) return res.status(400).json({success:false,message:'Top-up amount mismatch.'});
-    const { data, error } = await supabase.rpc('wallet_credit_topup',{p_user_id:req.user.id,p_amount:amount,p_trans_ref:String(result.data.transRef||'')});
+    const transRef=String(result.data.transRef||'').trim();
+    if (!transRef) return res.status(400).json({success:false,message:'Could not identify the transfer reference. Please try another slip.'});
+    const { data, error } = await supabase.rpc('wallet_credit_topup',{p_user_id:req.user.id,p_amount:amount,p_trans_ref:transRef});
     if(error) throw error;
     res.json({success:true,balance:Number(data?.balance ?? data ?? 0)});
   } catch(error) { res.status(500).json({success:false,message:error.message||'Wallet top-up failed.'}); }
