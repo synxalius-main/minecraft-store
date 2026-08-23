@@ -530,6 +530,62 @@
     .card-body{min-width:0}
   }
   @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* =========================================================
+   PHASE 2 — MARKETPLACE UI SYSTEM
+   ========================================================= */
+.marketplace-shell{max-width:1240px;margin:0 auto;padding:0 20px 80px}
+.marketplace-head{display:flex;align-items:end;justify-content:space-between;gap:20px;margin:24px 0 18px}
+.marketplace-head h2{margin:0;font-size:clamp(1.45rem,3vw,2rem);letter-spacing:-.03em}
+.marketplace-head p{margin:6px 0 0;color:var(--muted);font-size:.9rem}
+.marketplace-count{font-size:.78rem;color:var(--muted);white-space:nowrap}
+#productsGrid.grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+#productsGrid .card{display:flex;flex-direction:column;min-height:0;height:100%;max-width:none;border-radius:18px;background:linear-gradient(180deg,rgba(18,27,39,.96),rgba(10,16,24,.96));border-color:rgba(255,255,255,.075);box-shadow:0 8px 30px rgba(0,0,0,.18);backdrop-filter:none;-webkit-backdrop-filter:none;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+#productsGrid .card:hover{transform:translateY(-4px);border-color:rgba(34,211,238,.45);box-shadow:0 16px 36px rgba(0,0,0,.32)}
+#productsGrid .thumb{width:100%;height:auto;aspect-ratio:16/9;border-radius:17px 17px 0 0;background:#0b1420}
+#productsGrid .thumb img{width:100%;height:100%;display:block;object-fit:cover;transition:transform .35s ease}
+#productsGrid .card:hover .thumb img{transform:scale(1.035)}
+#productsGrid .card-body{padding:15px;gap:12px}
+#productsGrid .title-row{align-items:flex-start}
+#productsGrid .title-row h3{font-size:.98rem;line-height:1.4}
+#productsGrid .creator{-webkit-line-clamp:2;min-height:2.25em}
+#productsGrid .card-foot{padding-top:8px}
+#productsGrid .price{font-size:1rem}
+#productsGrid .add-btn{min-height:36px}
+.product-card-open{position:absolute;inset:0;z-index:1;background:transparent;border:0;cursor:pointer}
+#productsGrid .add-btn{position:relative;z-index:3}
+.product-skeleton{overflow:hidden;border-radius:18px;border:1px solid rgba(255,255,255,.06);background:#101923}
+.product-skeleton .sk-media{aspect-ratio:16/9;background:linear-gradient(90deg,#101923 25%,#172332 37%,#101923 63%);background-size:400% 100%;animation:skeletonShimmer 1.25s infinite}
+.product-skeleton .sk-body{padding:15px}.product-skeleton .sk-line{height:11px;border-radius:6px;margin:9px 0;background:linear-gradient(90deg,#121d29 25%,#1b2938 37%,#121d29 63%);background-size:400% 100%;animation:skeletonShimmer 1.25s infinite}.product-skeleton .sk-line.short{width:55%}.product-skeleton .sk-line.button{width:42%;height:34px;margin-top:16px}
+@keyframes skeletonShimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.detail-modal-layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(300px,.95fr);gap:28px;align-items:start}
+.detail-panel{min-width:0}
+.detail-panel .detail-body{padding-top:4px}
+.detail-kicker{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:.78rem;margin-bottom:10px}
+.detail-title{font-size:clamp(1.5rem,4vw,2.2rem);line-height:1.15;margin:0 0 12px;letter-spacing:-.035em}
+.detail-lead{color:var(--muted);line-height:1.75;margin:0 0 18px}
+.detail-specs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:20px 0}
+.detail-spec{padding:12px 14px;border:1px solid var(--border);border-radius:13px;background:rgba(255,255,255,.025)}
+.detail-spec small{display:block;color:var(--muted);font-size:.7rem;margin-bottom:4px}.detail-spec strong{font-size:.88rem}
+.detail-actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 24px}.detail-actions .btn{min-height:42px}
+@media (max-width:1050px){#productsGrid.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:760px){
+  .marketplace-shell{padding:0 14px 60px}
+  .marketplace-head{align-items:flex-start;flex-direction:column;margin-top:18px;gap:6px}
+  #productsGrid.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  #productsGrid .card{border-radius:15px}
+  #productsGrid .thumb{border-radius:14px 14px 0 0}
+  #productsGrid .card-body{padding:12px}
+  #productsGrid .title-row h3{font-size:.88rem}
+  #productsGrid .creator{font-size:.74rem}
+  #productsGrid .card-foot{align-items:flex-start;flex-direction:column}
+  #productsGrid .add-btn{width:100%}
+  .detail-modal-layout{grid-template-columns:1fr;gap:18px}
+  .detail-specs{grid-template-columns:1fr 1fr}
+}
+@media (max-width:420px){#productsGrid.grid{grid-template-columns:1fr}.detail-specs{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){#productsGrid .thumb img,.product-skeleton .sk-media,.product-skeleton .sk-line{animation:none;transition:none}}
+
 </style>
 </head>
 <body>
@@ -704,12 +760,16 @@
         </select>
       </div>
       <div class="chips reveal" id="catChips" style="margin-bottom: 18px;"></div>
-      <div id="productsGrid" class="grid"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
-      <div id="productsPager" class="products-pager" aria-live="polite">
-        <button id="loadMoreProducts" class="btn btn-ghost" type="button" onclick="loadMoreProducts()" hidden>
-          ${currentLang === 'th' ? 'โหลดเพิ่ม' : 'Load more'}
-        </button>
-        <span id="productsPageStatus"></span>
+      <div class="marketplace-shell">
+        <div class="marketplace-head">
+          <div><h2 data-i18n="marketplace_title">Minecraft Addons</h2><p data-i18n="marketplace_subtitle">ค้นหาแอดออนและคอนเทนต์สำหรับโลกของคุณ</p></div>
+          <span id="productsCount" class="marketplace-count" aria-live="polite"></span>
+        </div>
+        <div id="productsGrid" class="grid"><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div></div>
+        <div id="productsPager" class="products-pager" aria-live="polite">
+          <button id="loadMoreProducts" class="btn btn-ghost" type="button" onclick="loadMoreProducts()" hidden>โหลดเพิ่ม</button>
+          <span id="productsPageStatus"></span>
+        </div>
       </div>
     </div>
   </section>
@@ -1603,6 +1663,8 @@
 
     if (!list.length) {
       grid.innerHTML = `<div class="empty-state"><div class="icon">📦</div><h3>${currentLang === 'th' ? 'ไม่พบแอดออน' : 'No addons found'}</h3><p>${currentLang === 'th' ? 'ลองคำค้นหาอื่น หรือเปลี่ยนหมวดหมู่ดูนะ' : 'Try a different search term or category.'}</p></div>`;
+      const countEl = $('productsCount');
+      if (countEl) countEl.textContent = currentLang === 'th' ? 'ไม่พบรายการ' : 'No results';
       setProductsPager(false);
       return;
     }
@@ -1639,6 +1701,8 @@
 
     grid.replaceChildren(fragment);
     wireThumb(grid);
+    const countEl = $('productsCount');
+    if (countEl) countEl.textContent = `${list.length} ${currentLang === 'th' ? 'รายการที่โหลด' : 'loaded'}`;
     setProductsPager(false);
   }
 
@@ -1651,7 +1715,7 @@
       storeNextOffset = 0;
       storeHasMore = false;
       allProducts = [];
-      if (!silent) $('productsGrid').innerHTML = '<div class="skeleton"></div>'.repeat(6);
+      if (!silent) $('productsGrid').innerHTML = Array.from({length: 8}, () => '<div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div>').join('');
     }
 
     storePageLoading = true;
@@ -1774,8 +1838,11 @@
     const owned = isOwned(p.id);
     const free = parseFloat(p.price) === 0;
     const labels = currentLang === 'th' ? CAT_LABELS : CAT_LABELS_EN;
+    const created = p.created_at ? new Date(p.created_at).toLocaleDateString(currentLang === 'th' ? 'th-TH' : 'en-US', { year:'numeric', month:'short', day:'numeric' }) : '—';
     $('detailBody').innerHTML = `
-      <h2>${esc(p.name)}</h2>
+      <div class="detail-kicker"><span class="detail-cat">${esc(labels[normCat(p.category)] || normCat(p.category))}</span>${owned ? `<span class="owned-tag">✓ ${currentLang === 'th' ? 'มีแล้ว' : 'Owned'}</span>` : ''}</div>
+      <h2 class="detail-title">${esc(p.name)}</h2>
+      <p class="detail-lead">${esc(p.description || (currentLang === 'th' ? 'ไม่มีคำอธิบายสำหรับสินค้านี้' : 'No description available for this product.'))}</p>
       <div class="detail-meta">
         <span class="detail-price">${free ? (currentLang === 'th' ? '🎁 ฟรี' : '🎁 Free') : `฿${parseFloat(p.price).toFixed(2)}`}</span>
         <span class="detail-cat">${esc(labels[normCat(p.category)] || normCat(p.category))}</span>
@@ -1789,9 +1856,11 @@
             ? `<button class="btn btn-primary" id="claimBtn" data-product-id="${p.id}" data-product-name="${esc(p.name)}" data-product-price="0" data-product-thumb="${p.thumbnail_url || ''}">🎁 ${currentLang === 'th' ? 'รับทันที' : 'Claim Now'}</button>`
             : `<button class="btn btn-primary" id="addToCartBtn" data-product-id="${p.id}" data-product-name="${esc(p.name)}" data-product-price="${parseFloat(p.price)}" data-product-thumb="${p.thumbnail_url || ''}"> ${currentLang === 'th' ? 'เพิ่มลงตะกร้า' : 'Add to Cart'}</button>`)}
       </div>
-      <div class="detail-section">
-        <h4>📝 ${currentLang === 'th' ? 'รายละเอียด' : 'Description'}</h4>
-        <div class="detail-desc">${formatDesc(p.description)}</div>
+      <div class="detail-specs">
+        <div class="detail-spec"><small>${currentLang === 'th' ? 'หมวดหมู่' : 'Category'}</small><strong>${esc(labels[normCat(p.category)] || normCat(p.category))}</strong></div>
+        <div class="detail-spec"><small>${currentLang === 'th' ? 'อัปเดต' : 'Updated'}</small><strong>${created}</strong></div>
+        <div class="detail-spec"><small>${currentLang === 'th' ? 'ราคา' : 'Price'}</small><strong>${free ? (currentLang === 'th' ? 'ฟรี' : 'Free') : `฿${parseFloat(p.price).toFixed(2)}`}</strong></div>
+        <div class="detail-spec"><small>${currentLang === 'th' ? 'ไฟล์' : 'Content'}</small><strong>Minecraft Bedrock</strong></div>
       </div>`;
     $('detailModal').classList.add('active');
     document.body.style.overflow = 'hidden';
