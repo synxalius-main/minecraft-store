@@ -622,7 +622,7 @@
 
 
   .wallet-pill{display:none;align-items:center;gap:7px;padding:9px 12px;border:1px solid var(--border);border-radius:12px;background:var(--glass);font-size:.82rem;font-weight:800;cursor:pointer}.wallet-pill.logged{display:flex}.wallet-pill b{color:var(--primary)}
-  .pay-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 18px}.pay-option{border:1px solid var(--border);background:var(--glass);border-radius:14px;padding:14px;text-align:left;cursor:pointer}.pay-option.active{border-color:var(--border-glow);box-shadow:0 0 18px rgba(0,230,118,.10)}.pay-option small{display:block;color:var(--muted);margin-top:4px}.wallet-balance-box{padding:14px;border:1px solid var(--border);border-radius:14px;background:rgba(0,230,118,.05);margin-bottom:14px}.wallet-balance-box strong{font-size:1.35rem}.wallet-modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wallet-qr{display:grid;place-items:center;padding:14px;border:1px solid var(--border);border-radius:14px;background:#fff}.wallet-qr img{width:min(220px,100%);height:auto}.wallet-transactions{max-height:260px;overflow:auto}.wallet-tx{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:.82rem}.wallet-tx .credit{color:var(--primary)}.wallet-tx .debit{color:#ff8a80}@media(max-width:650px){.pay-options,.wallet-modal-grid{grid-template-columns:1fr}}
+  .pay-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 18px}.pay-option{border:1px solid var(--border);background:var(--glass);border-radius:14px;padding:14px;text-align:left;cursor:pointer}.pay-option.active{border-color:var(--border-glow);box-shadow:0 0 18px rgba(0,230,118,.10)}.pay-option small{display:block;color:var(--muted);margin-top:4px}.wallet-balance-box{padding:14px;border:1px solid var(--border);border-radius:14px;background:rgba(0,230,118,.05);margin-bottom:14px}.wallet-balance-box strong{font-size:1.35rem}.wallet-modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wallet-qr{display:grid;place-items:center;padding:14px;border:1px solid var(--border);border-radius:14px;background:#fff}.wallet-qr img{width:min(220px,100%);height:auto}.wallet-topup-amount{font-size:1.15rem;font-weight:900;margin:8px 0}.wallet-topup-note{font-size:.78rem;color:var(--muted);line-height:1.5;margin-top:8px}.wallet-transactions{max-height:260px;overflow:auto}.wallet-tx{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:.82rem}.wallet-tx .credit{color:var(--primary)}.wallet-tx .debit{color:#ff8a80}@media(max-width:650px){.pay-options,.wallet-modal-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -982,8 +982,9 @@
           <button class="btn btn-primary w100" style="margin-top:10px" onclick="startWalletTopup()">เติมเงินด้วย PromptPay</button>
           <div id="walletTopupArea" style="display:none;margin-top:14px">
             <div class="wallet-qr"><img src="/qrcode.jpg" alt="PromptPay QR"></div>
-            <p style="font-size:.8rem;color:var(--muted)">โอนตามจำนวนที่ระบุ แล้วอัปโหลดสลิปเพื่อให้ระบบตรวจสอบ</p>
-            <input type="file" id="walletSlipFile" accept="image/*" hidden onchange="handleWalletSlip(this)">
+            <div class="wallet-topup-amount">ยอดที่ต้องโอน: ฿<span id="walletQrAmount">0.00</span></div>
+            <p class="wallet-topup-note">สแกน QR แล้วโอนให้ตรงกับยอดด้านบน จากนั้นอัปโหลดสลิป ระบบจะตรวจสอบกับ SlipOK ก่อนเครดิตเข้ากระเป๋า</p>
+            <input type="file" id="walletSlipFile" accept="image/jpeg,image/png,image/webp" hidden onchange="handleWalletSlip(this)">
             <button class="btn btn-ghost w100" onclick="$('walletSlipFile').click()">📤 เลือกสลิป</button>
             <button class="btn btn-primary w100" id="walletVerifyBtn" style="margin-top:8px" onclick="verifyWalletTopup()" disabled>ยืนยันการเติมเงิน</button>
             <div id="walletTopupStatus" class="status-box" style="margin-top:10px"></div>
@@ -1408,6 +1409,22 @@
     loadUserLibrary({ silent: true }).catch(() => {});
   }
 
+  function handleRealtimeWallet(payload) {
+    if (!currentUser) return;
+    const row = payload.new || payload.old;
+    if (!row || String(row.user_id) !== String(currentUser.id)) return;
+    if (payload.eventType === 'UPDATE' || payload.eventType === 'INSERT') {
+      if (payload.table === 'wallet_accounts' && row.balance != null) {
+        walletBalance = Number(row.balance);
+        updateWalletUI();
+        renderPaymentSummary();
+      }
+    }
+    // Transactions are refreshed as a small, authoritative read so the UI never
+    // has to infer the balance from individual transaction events.
+    if (payload.table === 'wallet_transactions') refreshWallet().catch(() => {});
+  }
+
   function setupRealtime() {
     const productsChannel = supabaseClient
       .channel('realtime_products_v2')
@@ -1420,7 +1437,13 @@
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'purchases' }, handleRealtimePurchase)
       .subscribe((status) => console.log('📡 Purchases Realtime:', status));
 
-    realtimeChannels = [productsChannel, purchasesChannel];
+    const walletChannel = supabaseClient
+      .channel('realtime_wallet_v1')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_accounts' }, handleRealtimeWallet)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wallet_transactions' }, handleRealtimeWallet)
+      .subscribe((status) => console.log('📡 Wallet Realtime:', status));
+
+    realtimeChannels = [productsChannel, purchasesChannel, walletChannel];
   }
 
 
@@ -1452,13 +1475,13 @@
     const amount = Number($('walletTopupAmount')?.value || 0);
     if (!Number.isFinite(amount) || amount < 1) return showToast('กรุณาระบุจำนวนเงินที่ถูกต้อง','warn');
     walletTopupAmount = Math.round(amount * 100) / 100;
-    $('walletTopupArea').style.display = 'block'; $('walletTopupStatus').textContent = `ยอดเติมเงิน: ฿${walletTopupAmount.toFixed(2)}`;
+    $('walletTopupArea').style.display = 'block'; $('walletQrAmount').textContent = walletTopupAmount.toFixed(2); $('walletTopupStatus').className='status-box'; $('walletTopupStatus').textContent = `ยอดเติมเงิน: ฿${walletTopupAmount.toFixed(2)} — พร้อมสแกน PromptPay`; window.scrollTo?.({top: $('walletTopupArea').getBoundingClientRect().top + window.scrollY - 120, behavior:'smooth'});
   }
-  function handleWalletSlip(input) { const file=input.files?.[0]; if(!file) return; if(!file.type.startsWith('image/')) return showToast('กรุณาเลือกไฟล์รูปภาพ','error'); walletTopupSlip=file; $('walletVerifyBtn').disabled=false; $('walletTopupStatus').textContent='เลือกสลิปแล้ว'; }
+  function handleWalletSlip(input) { const file=input.files?.[0]; if(!file) return; if(!['image/jpeg','image/png','image/webp'].includes(file.type)) return showToast('กรุณาเลือกไฟล์ JPG, PNG หรือ WebP','error'); if(file.size > 8*1024*1024) return showToast('ไฟล์สลิปต้องไม่เกิน 8 MB','error'); walletTopupSlip=file; $('walletVerifyBtn').disabled=false; $('walletTopupStatus').textContent='เลือกสลิปแล้ว'; }
   async function verifyWalletTopup() {
     if (!walletTopupSlip || !walletTopupAmount) return; const session=await ensureSession(); if(!session) return; const btn=$('walletVerifyBtn'); btn.disabled=true; btn.textContent='กำลังตรวจสอบ...';
     const fd=new FormData(); fd.append('slip',walletTopupSlip); fd.append('amount',String(walletTopupAmount));
-    try { const res=await fetch('/api/wallet/topup',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`},body:fd}); const data=await res.json(); if(!res.ok||!data.success) throw new Error(data.message||'เติมเงินไม่สำเร็จ'); walletBalance=Number(data.balance||0); updateWalletUI(); $('walletTopupStatus').textContent='เติมเงินสำเร็จ'; showToast(t('wallet_topup_success')); $('walletTopupArea').style.display='none'; $('walletSlipFile').value=''; walletTopupSlip=null; walletTopupAmount=0; $('walletTopupAmount').value=''; renderPaymentSummary(); } catch(e) { $('walletTopupStatus').textContent=e.message; showToast(e.message,'error'); } finally { btn.disabled=false; btn.textContent='ยืนยันการเติมเงิน'; }
+    try { const res=await fetch('/api/wallet/topup',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`},body:fd}); const data=await res.json(); if(!res.ok||!data.success) throw new Error(data.message||'เติมเงินไม่สำเร็จ'); walletBalance=Number(data.balance||0); updateWalletUI(); $('walletTopupStatus').className='status-box success'; $('walletTopupStatus').textContent='เติมเงินสำเร็จ — ยอดเงินอัปเดตแล้ว'; showToast(t('wallet_topup_success')); $('walletTopupArea').style.display='none'; $('walletSlipFile').value=''; walletTopupSlip=null; walletTopupAmount=0; $('walletTopupAmount').value=''; renderPaymentSummary(); } catch(e) { $('walletTopupStatus').textContent=e.message; showToast(e.message,'error'); } finally { btn.disabled=false; btn.textContent='ยืนยันการเติมเงิน'; }
   }
 
   function selectPaymentMethod(method) {
