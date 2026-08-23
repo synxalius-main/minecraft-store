@@ -1272,8 +1272,8 @@
     if (session?.user) {
       currentUser = session.user;
       updateAuthUI();
-      // Load ownership first so Marketplace buttons become Owned immediately.
-      await refreshOwnershipState({ refreshLibrary: true });
+      // Render auth state immediately; ownership/library hydrate in the background.
+      refreshOwnershipState({ refreshLibrary: true }).catch(() => {});
       loadCreatorProducts();
     }
   } catch (e) {
@@ -1286,7 +1286,7 @@
       updateAuthUI();
       closeModal('authModal');
       showToast(`${t('msg_welcome')}, ${currentUser.user_metadata?.username || 'User'}!`);
-      await refreshOwnershipState({ refreshLibrary: true });
+      refreshOwnershipState({ refreshLibrary: true }).catch(() => {});
       loadCreatorProducts();
     } else if (event === 'SIGNED_OUT') {
       currentUser = null;
@@ -1326,6 +1326,7 @@
   }
 
   function handleRealtimeProduct(payload) {
+    invalidateStoreCache();
     const row = payload.new || payload.old;
     if (!row?.id) return;
     const id = String(row.id);
@@ -1355,8 +1356,9 @@
   }
 
   async function handleRealtimePurchase(payload) {
-    if (!currentUser || payload.new?.user_id !== currentUser.id) return;
-    const productId = payload.new?.product_id;
+    const purchaseRow = payload.eventType === 'DELETE' ? payload.old : payload.new;
+    if (!currentUser || purchaseRow?.user_id !== currentUser.id) return;
+    const productId = purchaseRow?.product_id;
     if (payload.eventType === 'DELETE') {
       _userPurchases = (Array.isArray(_userPurchases) ? _userPurchases : []).filter(id => String(id) !== String(productId));
     } else if (productId) {
@@ -1364,7 +1366,7 @@
       if (!_userPurchases.some(id => String(id) === String(productId))) _userPurchases.push(productId);
     }
     applyFilters();
-    await loadUserLibrary({ silent: true });
+    loadUserLibrary({ silent: true }).catch(() => {});
   }
 
   function setupRealtime() {
@@ -1612,7 +1614,13 @@
     return html || `<p>${currentLang === 'th' ? 'ไม่มีคำอธิบาย' : 'No description'}</p>`;
   }
 
+  let lastToastKey = '';
+  let lastToastAt = 0;
   function showToast(msg, type = 'success') {
+    const key = `${type}:${msg}`;
+    const now = Date.now();
+    if (key === lastToastKey && now - lastToastAt < 700) return;
+    lastToastKey = key; lastToastAt = now;
     const icon = t(`toast_${type}`);
     const tDiv = document.createElement('div');
     tDiv.className = `toast ${type}`;
@@ -1736,7 +1744,7 @@
       </div>
       <div class="detail-actions">
         <button class="btn btn-ghost" onclick="openEditProfile()">✏️ ${currentLang === 'th' ? 'แก้ไขโปรไฟล์' : 'Edit Profile'}</button>
-        <button class="btn btn-danger" onclick="supabaseClient.auth.signOut();showToast(t('msg_logout'))">🚪 ${currentLang === 'th' ? 'ออกจากระบบ' : 'Logout'}</button>
+        <button class="btn btn-danger" onclick="supabaseClient.auth.signOut()">🚪 ${currentLang === 'th' ? 'ออกจากระบบ' : 'Logout'}</button>
       </div>`;
     $('roleSection').innerHTML = creator
       ? `<div class="upgrade-card"><h3>🛠️ ${currentLang === 'th' ? 'โหมดผู้สร้างเปิดใช้งาน' : 'Creator Mode Active'}</h3><p>${currentLang === 'th' ? 'คุณสามารถอัปโหลดและขายแอดออนได้ในสตูดิโอ' : 'You can upload and sell addons in the studio.'}</p><button class="btn btn-primary btn-sm" onclick="switchView('dashboard')">${currentLang === 'th' ? 'ไปที่สตูดิโอ →' : 'Go to Studio →'}</button></div>`
@@ -1866,6 +1874,12 @@
     setProductsPager(false);
   }
 
+  const storeResponseCache = new Map();
+  const STORE_CACHE_TTL = 8000;
+
+  function storeCacheKey(params) { return params.toString(); }
+  function invalidateStoreCache() { storeResponseCache.clear(); }
+
   async function loadStorePage({ reset = false, silent = false } = {}) {
     if (storePageLoading && !reset) return;
     if (reset && storeAbortController) storeAbortController.abort();
@@ -1887,14 +1901,22 @@
       const params = getStoreQueryParams();
       if (!reset) params.set('offset', String(storeNextOffset));
 
-      const res = await fetch(`/api/products?${params.toString()}`, {
-        headers: { 'Accept': 'application/json' },
-        cache: 'default',
-        signal: controller.signal
-      });
-      if (!res.ok) throw new Error(`API Error ${res.status}`);
+      const cacheKey = storeCacheKey(params);
+      const cached = storeResponseCache.get(cacheKey);
+      let payload = cached && (Date.now() - cached.time) < STORE_CACHE_TTL ? cached.payload : null;
 
-      const payload = await res.json();
+      if (payload) {
+        if (requestId !== storeRequestId) return;
+      } else {
+        const res = await fetch(`/api/products?${params.toString()}`, {
+          headers: { 'Accept': 'application/json' },
+          cache: 'default',
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error(`API Error ${res.status}`);
+        payload = await res.json();
+        storeResponseCache.set(cacheKey, { time: Date.now(), payload });
+      }
       if (requestId !== storeRequestId) return;
 
       const page = Array.isArray(payload)
@@ -1904,7 +1926,6 @@
 
       if (reset) {
         allProducts = items;
-        if (reset) await getUserPurchases();
       } else {
         const existing = new Set(allProducts.map(p => p.id));
         for (const item of items) if (!existing.has(item.id)) allProducts.push(item);
@@ -1913,6 +1934,10 @@
       storeNextOffset = page.nextOffset ?? 0;
       storeHasMore = Boolean(page.hasMore);
       renderProductCards();
+      if (reset && currentUser) {
+        // Never make the Marketplace wait on the authenticated library request.
+        refreshOwnershipState({ refreshLibrary: false }).catch(() => {});
+      }
     } catch (err) {
       if (err?.name === 'AbortError') return;
       console.error('Store load failed:', err);
@@ -1978,7 +2003,7 @@
         const purchases = await getUserPurchases(true);
         // Re-render Marketplace immediately after ownership is known.
         applyFilters();
-        if (refreshLibrary) await loadUserLibrary({ silent: true });
+        if (refreshLibrary) loadUserLibrary({ silent: true }).catch(() => {});
         return purchases;
       } finally {
         ownershipRefreshPromise = null;
@@ -2004,7 +2029,7 @@
     filterTimer = setTimeout(() => {
       cancelAnimationFrame(filterFrame);
       filterFrame = requestAnimationFrame(() => loadStorePage({ reset: true }));
-    }, 220);
+    }, 120);
   }
 
   function applyFilters() {
@@ -2162,7 +2187,7 @@
       const data = await res.json();
       if (data.success) {
         markProductsOwned([p.id]);
-        await loadUserLibrary({ silent: true });
+        loadUserLibrary({ silent: true }).catch(() => {});
         showToast(data.already ? `"${p.name}" ${currentLang === 'th' ? 'อยู่ในคลังของคุณแล้ว' : 'is already in your library'}` : `🎁 ${t('msg_claim_success')}`);
       } else showToast(data.message || t('msg_claim_failed'), 'error');
     } catch { showToast(t('msg_network_error'), 'error'); }
@@ -2333,7 +2358,7 @@
         cart = [];
         saveCart();
         renderCart();
-        await loadUserLibrary({ silent: true });
+        loadUserLibrary({ silent: true }).catch(() => {});
         currentCheckoutStep = 3;
         updateCheckoutUI();
         showToast(t('msg_verify_success'));
@@ -2571,6 +2596,7 @@
         closeModal('productModal');
         loadCreatorProducts();
         loadCreatorStats();
+        invalidateStoreCache();
         await refreshStoreProducts();
         showToast(id ? (currentLang === 'th' ? 'อัปเดตแล้ว!' : 'Updated!') : (currentLang === 'th' ? 'เผยแพร่แล้ว!' : 'Published!'));
       } else showToast(data.message || (currentLang === 'th' ? 'ล้มเหลว' : 'Failed'), 'error');
@@ -2588,6 +2614,7 @@
       if (data.success) { 
         loadCreatorProducts(); 
         loadCreatorStats(); 
+        invalidateStoreCache();
         await refreshStoreProducts();
         showToast(currentLang === 'th' ? 'ลบแล้ว' : 'Deleted'); 
       } else showToast(data.message || (currentLang === 'th' ? 'ล้มเหลว' : 'Failed'), 'error');
@@ -2732,7 +2759,7 @@
     if (logged) { 
       btn.textContent = '👤 ' + name; 
       btn.classList.add('logged'); 
-      btn.onclick = () => { supabaseClient.auth.signOut(); showToast(t('msg_logout')); }; 
+      btn.onclick = () => { supabaseClient.auth.signOut(); }; 
     }
     else { 
       btn.textContent = t('btn_login'); 
@@ -2748,7 +2775,7 @@
     const mA = $('mAuth');
     if (logged) { 
       mA.innerHTML = `<span>🚪</span> ${currentLang === 'th' ? 'ออกจากระบบ' : 'Logout'} (${esc(name)})`; 
-      mA.onclick = () => { supabaseClient.auth.signOut(); closeMenu(); showToast(t('msg_logout')); }; 
+      mA.onclick = () => { supabaseClient.auth.signOut(); closeMenu(); }; 
     }
     else { 
       mA.innerHTML = `<span>🔑</span> ${t('menu_login')}`; 
