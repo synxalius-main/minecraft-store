@@ -1291,7 +1291,12 @@
     } else if (event === 'SIGNED_OUT') {
       currentUser = null;
       window._creatorProducts = {};
-      _userPurchases = null;
+      _userPurchases = [];
+      ownershipRefreshPromise = null;
+      // Revoke client-side ownership immediately. Do not leave the previous
+      // account's library or Owned buttons visible after logout.
+      clearUserLibraryUI();
+      renderProductCards();
       updateAuthUI();
       showToast(t('msg_logout'));
     } else if (event === 'TOKEN_REFRESHED' && session?.user) {
@@ -1303,47 +1308,78 @@
 
   let storeLoadPromise = null;
   let realtimeRefreshTimer = null;
+  let realtimeChannels = [];
 
   function scheduleStoreRefresh() {
     clearTimeout(realtimeRefreshTimer);
     realtimeRefreshTimer = setTimeout(() => {
       realtimeRefreshTimer = null;
       applyFilters();
-    }, 120);
+    }, 80);
+  }
+
+  function clearUserLibraryUI() {
+    const grid = $('libraryGrid');
+    if (!grid) return;
+    grid.replaceChildren();
+    grid.innerHTML = `<div class="empty-state"><div class="icon">🔐</div><h3>${currentLang === 'th' ? 'เข้าสู่ระบบเพื่อดูคลังของฉัน' : 'Log in to view your library'}</h3><button class="btn btn-primary btn-sm" onclick="openAuth('login')">${currentLang === 'th' ? 'เข้าสู่ระบบ' : 'Log in'}</button></div>`;
+  }
+
+  function handleRealtimeProduct(payload) {
+    const row = payload.new || payload.old;
+    if (!row?.id) return;
+    const id = String(row.id);
+
+    if (payload.eventType === 'DELETE') {
+      allProducts = allProducts.filter(p => String(p.id) !== id);
+      recentProducts = recentProducts.filter(p => String(p.id) !== id);
+      if (String(window._detailProductId || '') === id) closeModal('detailModal');
+    } else {
+      const product = normalizeProduct(row);
+      const idx = allProducts.findIndex(p => String(p.id) === id);
+      if (idx >= 0) allProducts[idx] = { ...allProducts[idx], ...product };
+      else allProducts = [product, ...allProducts];
+
+      // Keep the currently open detail view live when its product changes.
+      if (String(window._detailProductId || '') === id && $('detailModal')?.classList.contains('active')) {
+        const updated = allProducts.find(p => String(p.id) === id);
+        if (updated) openProductDetail(updated);
+      }
+    }
+    scheduleStoreRefresh();
+
+    if ($('dashboardView')?.classList.contains('active')) {
+      clearTimeout(window._dashboardRefreshTimer);
+      window._dashboardRefreshTimer = setTimeout(() => { loadCreatorProducts(); loadCreatorStats(); }, 120);
+    }
+  }
+
+  async function handleRealtimePurchase(payload) {
+    if (!currentUser || payload.new?.user_id !== currentUser.id) return;
+    const productId = payload.new?.product_id;
+    if (payload.eventType === 'DELETE') {
+      _userPurchases = (Array.isArray(_userPurchases) ? _userPurchases : []).filter(id => String(id) !== String(productId));
+    } else if (productId) {
+      if (!Array.isArray(_userPurchases)) _userPurchases = [];
+      if (!_userPurchases.some(id => String(id) === String(productId))) _userPurchases.push(productId);
+    }
+    applyFilters();
+    await loadUserLibrary({ silent: true });
   }
 
   function setupRealtime() {
-    supabaseClient
-      .channel('realtime_products')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, (payload) => {
-        // Update the local list instead of refetching the entire catalog.
-        const row = payload.new || payload.old;
-        if (payload.eventType === 'DELETE') {
-          allProducts = allProducts.filter(p => p.id !== row?.id);
-        } else if (row?.id) {
-          const idx = allProducts.findIndex(p => p.id === row.id);
-          if (idx >= 0) allProducts[idx] = { ...allProducts[idx], ...row };
-          else allProducts = [row, ...allProducts];
-        }
-        scheduleStoreRefresh();
-        if ($('dashboardView')?.classList.contains('active')) {
-          clearTimeout(window._dashboardRefreshTimer);
-          window._dashboardRefreshTimer = setTimeout(() => { loadCreatorProducts(); loadCreatorStats(); }, 180);
-        }
-      })
+    const productsChannel = supabaseClient
+      .channel('realtime_products_v2')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, handleRealtimeProduct)
       .subscribe((status) => console.log('📡 Products Realtime:', status));
 
-    supabaseClient
-      .channel('realtime_purchases')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'purchases' }, async (payload) => {
-        if (!currentUser || payload.new?.user_id !== currentUser.id) return;
-        const productId = payload.new?.product_id;
-        if (productId && !Array.isArray(_userPurchases)) _userPurchases = [];
-        if (productId && !_userPurchases.includes(productId)) _userPurchases.push(productId);
-        applyFilters();
-        await loadUserLibrary({ silent: true });
-      })
+    const purchasesChannel = supabaseClient
+      .channel('realtime_purchases_v2')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'purchases' }, handleRealtimePurchase)
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'purchases' }, handleRealtimePurchase)
       .subscribe((status) => console.log('📡 Purchases Realtime:', status));
+
+    realtimeChannels = [productsChannel, purchasesChannel];
   }
 
 
@@ -2560,7 +2596,12 @@
 
   async function loadUserLibrary({ silent = false } = {}) {
     const session = await ensureSession();
-    if (!session) return;
+    if (!session) {
+      _userPurchases = [];
+      clearUserLibraryUI();
+      applyFilters();
+      return;
+    }
     const grid = $('libraryGrid');
     if (!silent) grid.innerHTML = '<div class="skeleton"></div>'.repeat(2);
     try {
