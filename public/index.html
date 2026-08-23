@@ -648,7 +648,7 @@
   <div class="header-right">
     <button class="auth-btn" id="langToggle" onclick="toggleLanguage()" style="margin-right: 4px;" aria-label="Toggle language">🇬🇧 EN</button>
     <button class="auth-btn" id="authBtn" onclick="openAuthModal()" data-i18n="btn_login">เข้าสู่ระบบ</button>
-    <button class="wallet-pill" id="walletPill" onclick="openWalletModal()" aria-label="Wallet">💳 ฿<b id="walletBalance">0.00</b></button>
+    <button class="wallet-pill" id="walletPill" onclick="openWalletModal()" aria-label="Wallet">💳 <span>Wallet</span> ฿<b id="walletBalance">0.00</b></button>
     <button class="cart-btn" onclick="openCart()" aria-label="Open cart">🛒 <span data-i18n="cart_btn">ตะกร้า</span><span class="cart-count" id="cartCount">0</span></button>
   </div>
 </header>
@@ -2842,6 +2842,8 @@
     const name = currentUser?.user_metadata?.username || currentUser?.email?.split('@')[0] || 'User';
     const btn = $('authBtn'), logged = !!currentUser, creator = isCreator();
     if(!btn) return;
+    // Keep wallet access in sync with auth immediately, even before the async wallet fetch finishes.
+    updateWalletUI();
 
     $('navDashboard').style.display = logged && creator ? 'inline-block' : 'none';
     $('navProfile').style.display = logged ? 'inline-block' : 'none';
