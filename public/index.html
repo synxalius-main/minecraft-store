@@ -620,6 +620,9 @@
   @media(max-width:900px){.discovery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:560px){.discovery-grid,.related-grid{grid-template-columns:1fr}.discovery-panel{padding:14px}}
 
+
+  .wallet-pill{display:none;align-items:center;gap:7px;padding:9px 12px;border:1px solid var(--border);border-radius:12px;background:var(--glass);font-size:.82rem;font-weight:800;cursor:pointer}.wallet-pill.logged{display:flex}.wallet-pill b{color:var(--primary)}
+  .pay-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 18px}.pay-option{border:1px solid var(--border);background:var(--glass);border-radius:14px;padding:14px;text-align:left;cursor:pointer}.pay-option.active{border-color:var(--border-glow);box-shadow:0 0 18px rgba(0,230,118,.10)}.pay-option small{display:block;color:var(--muted);margin-top:4px}.wallet-balance-box{padding:14px;border:1px solid var(--border);border-radius:14px;background:rgba(0,230,118,.05);margin-bottom:14px}.wallet-balance-box strong{font-size:1.35rem}.wallet-modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wallet-qr{display:grid;place-items:center;padding:14px;border:1px solid var(--border);border-radius:14px;background:#fff}.wallet-qr img{width:min(220px,100%);height:auto}.wallet-transactions{max-height:260px;overflow:auto}.wallet-tx{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:.82rem}.wallet-tx .credit{color:var(--primary)}.wallet-tx .debit{color:#ff8a80}@media(max-width:650px){.pay-options,.wallet-modal-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -645,6 +648,7 @@
   <div class="header-right">
     <button class="auth-btn" id="langToggle" onclick="toggleLanguage()" style="margin-right: 4px;" aria-label="Toggle language">🇬🇧 EN</button>
     <button class="auth-btn" id="authBtn" onclick="openAuthModal()" data-i18n="btn_login">เข้าสู่ระบบ</button>
+    <button class="wallet-pill" id="walletPill" onclick="openWalletModal()" aria-label="Wallet">💳 ฿<b id="walletBalance">0.00</b></button>
     <button class="cart-btn" onclick="openCart()" aria-label="Open cart">🛒 <span data-i18n="cart_btn">ตะกร้า</span><span class="cart-count" id="cartCount">0</span></button>
   </div>
 </header>
@@ -894,16 +898,13 @@
       </div>
       <div class="payment-method">
         <h4 style="margin:0 0 12px;font-size:.95rem;font-weight:800" data-i18n="pay_method_title">💳 วิธีการชำระเงิน</h4>
-        <div class="method-card active" style="display:flex;align-items:center;gap:14px;padding:16px;background:var(--glass);border:2px solid var(--border-glow);border-radius:14px;">
-          <div style="font-size:2rem">📱</div>
-          <div style="flex:1">
-            <b style="display:block;font-size:.95rem;margin-bottom:4px">PromptPay QR Code</b>
-            <span style="color:var(--muted);font-size:.78rem" data-i18n="pay_method_desc">สแกนและโอนผ่านแอปธนาคาร</span>
-          </div>
-          <div style="width:28px;height:28px;border-radius:50%;background:var(--primary);color:#071018;display:grid;place-items:center;font-weight:900">✓</div>
+        <div class="pay-options">
+          <button type="button" class="pay-option active" id="payWalletOption" onclick="selectPaymentMethod('wallet')">💳 <b>MC Wallet</b><small id="walletPayHint">ใช้ยอดคงเหลือในกระเป๋า</small></button>
+          <button type="button" class="pay-option" id="payPromptOption" onclick="selectPaymentMethod('promptpay')">📱 <b>PromptPay</b><small>โอนและอัปโหลดสลิป</small></button>
         </div>
+        <div class="wallet-balance-box" id="walletCheckoutBox">ยอดคงเหลือ: <strong>฿<span id="checkoutWalletBalance">0.00</span></strong></div>
       </div>
-      <div class="qr-section" style="margin-top:20px">
+      <div class="qr-section" id="promptPaySection" style="margin-top:20px;display:none">
         <div class="qr-container">
           <img src="/qrcode.jpg" alt="PromptPay QR" class="qr-code">
           <div class="qr-info">
@@ -959,6 +960,7 @@
       <form id="cartForm">
         <button type="submit" class="btn btn-primary w100" id="verifyBtn" disabled data-i18n="btn_confirm_pay">ยืนยันการชำระเงิน ✓</button>
       </form>
+      <div id="walletPayStatus" class="status-box" style="display:none;margin-top:10px"></div>
       <div id="cartStatus"></div>
     </div>
     <div class="footer-panel" id="footerSuccess">
@@ -966,6 +968,35 @@
     </div>
   </div>
 </aside>
+
+<!-- WALLET MODAL -->
+<div class="modal" id="walletModal">
+  <div class="modal-box" style="max-width:760px">
+    <div class="modal-head"><h2>💳 MC Wallet</h2><button class="x" onclick="closeModal('walletModal')">✕</button></div>
+    <div class="modal-body">
+      <div class="wallet-modal-grid">
+        <section>
+          <div class="wallet-balance-box"><div style="color:var(--muted);font-size:.82rem">ยอดคงเหลือ</div><strong>฿<span id="walletModalBalance">0.00</span></strong></div>
+          <h3 style="margin:0 0 10px">เติมเงิน</h3>
+          <input class="input" id="walletTopupAmount" type="number" min="1" step="0.01" placeholder="จำนวนเงิน เช่น 100">
+          <button class="btn btn-primary w100" style="margin-top:10px" onclick="startWalletTopup()">เติมเงินด้วย PromptPay</button>
+          <div id="walletTopupArea" style="display:none;margin-top:14px">
+            <div class="wallet-qr"><img src="/qrcode.jpg" alt="PromptPay QR"></div>
+            <p style="font-size:.8rem;color:var(--muted)">โอนตามจำนวนที่ระบุ แล้วอัปโหลดสลิปเพื่อให้ระบบตรวจสอบ</p>
+            <input type="file" id="walletSlipFile" accept="image/*" hidden onchange="handleWalletSlip(this)">
+            <button class="btn btn-ghost w100" onclick="$('walletSlipFile').click()">📤 เลือกสลิป</button>
+            <button class="btn btn-primary w100" id="walletVerifyBtn" style="margin-top:8px" onclick="verifyWalletTopup()" disabled>ยืนยันการเติมเงิน</button>
+            <div id="walletTopupStatus" class="status-box" style="margin-top:10px"></div>
+          </div>
+        </section>
+        <section>
+          <h3 style="margin:0 0 10px">ประวัติ Wallet</h3>
+          <div class="wallet-transactions" id="walletTransactions"><div class="empty-state">กำลังโหลด...</div></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- MODALS (Auth, Terms, Edit Profile, Product, Detail) -->
 <div id="authModal" class="modal" onclick="if(event.target===this)closeModal('authModal')">
@@ -1099,6 +1130,11 @@
   let storeNextOffset = 0, storeHasMore = false, storePageLoading = false;
   let storeRequestId = 0, storeAbortController = null;
   let cart = (() => { try { return JSON.parse(localStorage.getItem('mc_cart') || '[]'); } catch { return []; } })();
+  let paymentMethod = 'wallet';
+  let walletBalance = 0;
+  let walletTransactions = [];
+  let walletTopupAmount = 0;
+  let walletTopupSlip = null;
   let favorites = (() => { try { return JSON.parse(localStorage.getItem('mc_favorites') || '[]'); } catch { return []; } })();
   let recentProducts = (() => { try { return JSON.parse(localStorage.getItem('mc_recent') || '[]'); } catch { return []; } })();
   let galleryItems = [], galleryIdx = 0;
@@ -1166,7 +1202,7 @@
       msg_welcome: "ยินดีต้อนรับ", msg_logout: "ออกจากระบบแล้ว", msg_session_expired: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่",
       msg_already_owned: "มีอยู่ในคลังของคุณแล้ว", msg_in_cart: "อยู่ในตะกร้าแล้ว", msg_added_cart: "เพิ่มลงตะกร้าแล้ว",
       msg_claim_free: "รับฟรี", msg_claim_success: "รับแล้ว! เช็กได้ที่คลังเลย", msg_claim_failed: "รับไม่สำเร็จ ลองใหม่อีกครั้ง",
-      msg_network_error: "เครือข่ายขัดข้อง", msg_empty_cart: "ตะกร้าว่างเปล่า", msg_login_to_pay: "เข้าสู่ระบบเพื่อชำระเงิน",
+      msg_network_error: "เครือข่ายขัดข้อง", msg_empty_cart: "ตะกร้าว่างเปล่า", msg_login_to_pay: "เข้าสู่ระบบเพื่อชำระเงิน", wallet: "กระเป๋าเงิน", wallet_balance: "ยอดคงเหลือ", wallet_insufficient: "ยอดเงินใน Wallet ไม่พอ", wallet_paid: "ชำระด้วย Wallet สำเร็จ", wallet_topup_success: "เติมเงินเข้า Wallet สำเร็จ",
       msg_upload_image_only: "กรุณาอัปโหลดไฟล์รูปภาพเท่านั้น", msg_upload_success: "อัปโหลดสลิปสำเร็จ ✓",
       msg_upload_slip_req: "กรุณาอัปโหลดสลิปการโอน", msg_verifying: "⏳ กำลังตรวจสอบ...", msg_verify_success: "ชำระเงินสำเร็จ! 🎉",
       msg_verify_failed: "ตรวจสอบไม่ผ่าน", msg_creator_mode: "🎉 คุณเป็นผู้สร้างแล้ว!", msg_profile_saved: "บันทึกโปรไฟล์แล้ว!",
@@ -1228,7 +1264,7 @@
       msg_welcome: "Welcome", msg_logout: "Logged out", msg_session_expired: "Session expired. Please log in again.",
       msg_already_owned: "You already own this in your library", msg_in_cart: "Already in cart", msg_added_cart: "added to cart",
       msg_claim_free: "Claim Free", msg_claim_success: "Claimed! Check your library.", msg_claim_failed: "Claim failed. Please try again.",
-      msg_network_error: "Network error", msg_empty_cart: "Cart is empty", msg_login_to_pay: "Please log in to checkout",
+      msg_network_error: "Network error", msg_empty_cart: "Cart is empty", msg_login_to_pay: "Please log in to checkout", wallet: "Wallet", wallet_balance: "Balance", wallet_insufficient: "Insufficient wallet balance", wallet_paid: "Paid with wallet", wallet_topup_success: "Wallet top-up successful",
       msg_upload_image_only: "Please upload an image file only", msg_upload_success: "Slip uploaded successfully ✓",
       msg_upload_slip_req: "Please upload the transfer slip", msg_verifying: "⏳ Verifying...", msg_verify_success: "Payment successful! 🎉",
       msg_verify_failed: "Verification failed", msg_creator_mode: "🎉 You are now a Creator!", msg_profile_saved: "Profile saved!",
@@ -1274,6 +1310,7 @@
       updateAuthUI();
       // Render auth state immediately; ownership/library hydrate in the background.
       refreshOwnershipState({ refreshLibrary: true }).catch(() => {});
+      refreshWallet().catch(() => {});
       loadCreatorProducts();
     }
   } catch (e) {
@@ -1287,11 +1324,13 @@
       closeModal('authModal');
       showToast(`${t('msg_welcome')}, ${currentUser.user_metadata?.username || 'User'}!`);
       refreshOwnershipState({ refreshLibrary: true }).catch(() => {});
+      refreshWallet().catch(() => {});
       loadCreatorProducts();
     } else if (event === 'SIGNED_OUT') {
       currentUser = null;
       window._creatorProducts = {};
       _userPurchases = [];
+      walletBalance = 0; walletTransactions = []; updateWalletUI();
       ownershipRefreshPromise = null;
       // Revoke client-side ownership immediately. Do not leave the previous
       // account's library or Owned buttons visible after logout.
@@ -1384,6 +1423,52 @@
     realtimeChannels = [productsChannel, purchasesChannel];
   }
 
+
+  async function refreshWallet() {
+    if (!currentUser) { walletBalance = 0; walletTransactions = []; updateWalletUI(); return; }
+    try {
+      const session = await ensureSession(); if (!session) return;
+      const res = await fetch('/api/wallet', { headers: { 'Authorization': `Bearer ${session.access_token}` }, cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      walletBalance = Number(data.balance || 0); walletTransactions = Array.isArray(data.transactions) ? data.transactions : [];
+      updateWalletUI();
+    } catch {}
+  }
+
+  function updateWalletUI() {
+    const logged = !!currentUser;
+    const pill = $('walletPill'); if (pill) pill.classList.toggle('logged', logged);
+    const balance = Number(walletBalance || 0).toFixed(2);
+    if ($('walletBalance')) $('walletBalance').textContent = balance;
+    if ($('walletModalBalance')) $('walletModalBalance').textContent = balance;
+    if ($('checkoutWalletBalance')) $('checkoutWalletBalance').textContent = balance;
+    const list = $('walletTransactions');
+    if (list) list.innerHTML = walletTransactions.length ? walletTransactions.map(tx => `<div class="wallet-tx"><span>${esc(tx.description || 'Wallet transaction')}<small style="display:block;color:var(--muted)">${new Date(tx.created_at).toLocaleString(currentLang === 'th' ? 'th-TH' : 'en-US')}</small></span><b class="${Number(tx.amount)>=0?'credit':'debit'}">${Number(tx.amount)>=0?'+':'-'}฿${Math.abs(Number(tx.amount)).toFixed(2)}</b></div>`).join('') : '<div class="empty-state">ยังไม่มีรายการ</div>';
+  }
+
+  function openWalletModal() { if (!currentUser) return openAuthModal(); openModal('walletModal'); updateWalletUI(); refreshWallet().catch(() => {}); }
+  function startWalletTopup() {
+    const amount = Number($('walletTopupAmount')?.value || 0);
+    if (!Number.isFinite(amount) || amount < 1) return showToast('กรุณาระบุจำนวนเงินที่ถูกต้อง','warn');
+    walletTopupAmount = Math.round(amount * 100) / 100;
+    $('walletTopupArea').style.display = 'block'; $('walletTopupStatus').textContent = `ยอดเติมเงิน: ฿${walletTopupAmount.toFixed(2)}`;
+  }
+  function handleWalletSlip(input) { const file=input.files?.[0]; if(!file) return; if(!file.type.startsWith('image/')) return showToast('กรุณาเลือกไฟล์รูปภาพ','error'); walletTopupSlip=file; $('walletVerifyBtn').disabled=false; $('walletTopupStatus').textContent='เลือกสลิปแล้ว'; }
+  async function verifyWalletTopup() {
+    if (!walletTopupSlip || !walletTopupAmount) return; const session=await ensureSession(); if(!session) return; const btn=$('walletVerifyBtn'); btn.disabled=true; btn.textContent='กำลังตรวจสอบ...';
+    const fd=new FormData(); fd.append('slip',walletTopupSlip); fd.append('amount',String(walletTopupAmount));
+    try { const res=await fetch('/api/wallet/topup',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`},body:fd}); const data=await res.json(); if(!res.ok||!data.success) throw new Error(data.message||'เติมเงินไม่สำเร็จ'); walletBalance=Number(data.balance||0); updateWalletUI(); $('walletTopupStatus').textContent='เติมเงินสำเร็จ'; showToast(t('wallet_topup_success')); $('walletTopupArea').style.display='none'; $('walletSlipFile').value=''; walletTopupSlip=null; walletTopupAmount=0; $('walletTopupAmount').value=''; renderPaymentSummary(); } catch(e) { $('walletTopupStatus').textContent=e.message; showToast(e.message,'error'); } finally { btn.disabled=false; btn.textContent='ยืนยันการเติมเงิน'; }
+  }
+
+  function selectPaymentMethod(method) {
+    paymentMethod = method;
+    $('payWalletOption')?.classList.toggle('active', method==='wallet'); $('payPromptOption')?.classList.toggle('active', method==='promptpay');
+    $('promptPaySection').style.display = method==='promptpay' ? 'block' : 'none';
+    $('walletCheckoutBox').style.display = method==='wallet' ? 'block' : 'none';
+    $('verifyBtn').disabled = method==='promptpay' ? !uploadedSlip : false;
+    $('verifyBtn').textContent = method==='wallet' ? '💳 ชำระด้วย Wallet' : t('btn_confirm_pay');
+  }
 
   function saveDiscovery() {
     localStorage.setItem('mc_favorites', JSON.stringify(favorites.slice(0, 60)));
@@ -2228,16 +2313,21 @@
     }
   }
 
-  function goToPayment() {
+  async function goToPayment() {
     if (!cart.length) return showToast(t('msg_empty_cart'), 'warn');
-    if (!currentUser) {
-      showToast(t('msg_login_to_pay'), 'warn');
-      openAuthModal();
-      return;
+    if (!currentUser) { showToast(t('msg_login_to_pay'), 'warn'); openAuthModal(); return; }
+    const freeItems = cart.filter(i => Number(i.price) <= 0);
+    if (freeItems.length) {
+      const session = await ensureSession(); if (!session) return;
+      for (const item of freeItems) {
+        try { await fetch('/api/claim-free',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},body:JSON.stringify({productId:item.id})}); markProductsOwned([item.id]); } catch {}
+      }
+      cart = cart.filter(i => Number(i.price) > 0); saveCart(); renderCart();
+      if (!cart.length) { showToast(t('msg_claim_success')); closeCart(); return; }
     }
-    currentCheckoutStep = 2;
-    updateCheckoutUI();
-    renderPaymentSummary();
+    currentCheckoutStep = 2; updateCheckoutUI(); renderPaymentSummary(); refreshWallet().catch(()=>{});
+    paymentMethod = walletBalance >= cart.reduce((s,i)=>s+Number(i.price||0),0) ? 'wallet' : 'promptpay';
+    selectPaymentMethod(paymentMethod);
   }
 
   function backToItems() {
@@ -2272,6 +2362,7 @@
     `).join('');
     $('summaryTotal').textContent = total.toFixed(2);
     $('qrAmount').textContent = total.toFixed(2);
+    if ($('checkoutWalletBalance')) $('checkoutWalletBalance').textContent = Number(walletBalance||0).toFixed(2);
   }
 
   function handleSlipUpload(input) {
@@ -2334,48 +2425,25 @@
 
   $('cartForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const status = $('cartStatus'), btn = $('verifyBtn');
-    if (!uploadedSlip) return showToast(t('msg_upload_slip_req'), 'warn');
-    const session = await ensureSession();
-    if (!session) return;
-    const fd = new FormData();
-    fd.append('slip', uploadedSlip);
-    fd.append('productIds', JSON.stringify(cart.map(i => i.id)));
-    btn.disabled = true;
-    btn.textContent = t('msg_verifying');
-    status.className = 'status-box pending';
-    status.textContent = currentLang === 'th' ? 'กำลังตรวจสอบสลิป...' : 'Verifying slip...';
-    try {
-      const res = await fetch('/api/verify-cart-payment', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${session.access_token}` },
-        body: fd
-      });
-      const data = await res.json();
-      if (data.success) {
-        const purchasedIds = cart.map(i => i.id);
-        markProductsOwned(purchasedIds);
-        cart = [];
-        saveCart();
-        renderCart();
-        loadUserLibrary({ silent: true }).catch(() => {});
-        currentCheckoutStep = 3;
-        updateCheckoutUI();
-        showToast(t('msg_verify_success'));
-      } else {
-        status.className = 'status-box error';
-        status.textContent = data.message || t('msg_verify_failed');
-        showToast(data.message || t('msg_verify_failed'), 'error');
-        btn.disabled = false;
-        btn.textContent = t('btn_confirm_pay');
-      }
-    } catch {
-      status.className = 'status-box error';
-      status.textContent = currentLang === 'th' ? 'เครือข่ายขัดข้อง ลองใหม่อีกครั้ง' : 'Network error, please try again';
-      showToast(t('msg_network_error'), 'error');
-      btn.disabled = false;
-      btn.textContent = t('btn_confirm_pay');
+    const session = await ensureSession(); if (!session) return;
+    const btn=$('verifyBtn'), status=$('cartStatus');
+    if (paymentMethod === 'wallet') {
+      btn.disabled=true; btn.textContent='กำลังชำระ...';
+      try {
+        const res=await fetch('/api/wallet/pay',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},body:JSON.stringify({productIds:cart.map(i=>i.id)})});
+        const data=await res.json(); if(!res.ok||!data.success) throw new Error(data.message||t('wallet_insufficient'));
+        walletBalance=Number(data.balance||0); markProductsOwned(data.purchasedIds||cart.map(i=>i.id)); cart=[]; saveCart(); renderCart(); loadUserLibrary({silent:true}).catch(()=>{}); updateWalletUI(); currentCheckoutStep=3; updateCheckoutUI(); showToast(t('wallet_paid'));
+      } catch(err) { showToast(err.message||t('msg_network_error'),'error'); btn.disabled=false; btn.textContent='💳 ชำระด้วย Wallet'; }
+      return;
     }
+    if (!uploadedSlip) return showToast(t('msg_upload_slip_req'), 'warn');
+    const fd = new FormData(); fd.append('slip', uploadedSlip); fd.append('productIds', JSON.stringify(cart.map(i => i.id)));
+    btn.disabled=true; btn.textContent=t('msg_verifying'); status.className='status-box pending'; status.textContent=currentLang==='th'?'กำลังตรวจสอบสลิป...':'Verifying slip...';
+    try {
+      const res=await fetch('/api/verify-cart-payment',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`},body:fd}); const data=await res.json();
+      if(data.success){ const purchasedIds=cart.map(i=>i.id); markProductsOwned(purchasedIds); cart=[]; saveCart(); renderCart(); loadUserLibrary({silent:true}).catch(()=>{}); currentCheckoutStep=3; updateCheckoutUI(); showToast(t('msg_verify_success')); }
+      else throw new Error(data.message||t('msg_verify_failed'));
+    } catch(err){ status.className='status-box error'; status.textContent=err.message||t('msg_network_error'); showToast(err.message||t('msg_network_error'),'error'); btn.disabled=false; btn.textContent=t('btn_confirm_pay'); }
   });
 
   function bindDropZone(zone, onFile) {
@@ -2795,6 +2863,7 @@
   observeReveals(document);
   renderCart();
   renderDiscoveryPanels();
+  updateWalletUI();
   loadFeaturedPreview();
   
   (async () => {
