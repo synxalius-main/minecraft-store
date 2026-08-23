@@ -586,6 +586,32 @@
 @media (max-width:420px){#productsGrid.grid{grid-template-columns:1fr}.detail-specs{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){#productsGrid .thumb img,.product-skeleton .sk-media,.product-skeleton .sk-line{animation:none;transition:none}}
 
+
+  /* Phase 3: discovery surfaces */
+  .discovery-strip{display:grid;grid-template-columns:1fr;gap:18px;margin:0 0 22px}
+  .discovery-panel{border:1px solid var(--border);background:rgba(16,22,20,.72);border-radius:18px;padding:18px}
+  .discovery-panel[hidden]{display:none}
+  .discovery-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+  .discovery-head h3{margin:0;font-size:1rem}
+  .discovery-head span{color:var(--muted);font-size:.78rem}
+  .discovery-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .mini-product{position:relative;display:grid;grid-template-columns:54px 1fr;gap:10px;align-items:center;padding:10px;border:1px solid var(--border);border-radius:13px;background:rgba(255,255,255,.025);cursor:pointer;min-width:0}
+  .mini-product:hover{border-color:var(--border-glow);transform:translateY(-1px)}
+  .mini-product img,.mini-product .mini-fallback{width:54px;height:54px;border-radius:10px;object-fit:cover;background:rgba(255,255,255,.04);display:grid;place-items:center}
+  .mini-product b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.84rem}
+  .mini-product small{display:block;color:var(--muted);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fav-btn{position:absolute;right:10px;top:10px;width:30px;height:30px;border-radius:50%;border:1px solid var(--border);background:rgba(8,12,10,.78);color:#fff;cursor:pointer;display:grid;place-items:center;z-index:2}
+  .fav-btn:hover{border-color:var(--border-glow);background:rgba(0,230,118,.12)}
+  .fav-btn.is-fav{color:#ff6b9a;border-color:rgba(255,107,154,.35)}
+  .card{position:relative}
+  .card .fav-btn{opacity:.82}
+  .card:hover .fav-btn,.card .fav-btn:focus-visible{opacity:1}
+  .detail-discovery{margin-top:24px;padding-top:20px;border-top:1px solid var(--border)}
+  .detail-discovery h3{font-size:.95rem;margin:0 0 12px}
+  .related-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  @media(max-width:900px){.discovery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:560px){.discovery-grid,.related-grid{grid-template-columns:1fr}.discovery-panel{padding:14px}}
+
 </style>
 </head>
 <body>
@@ -760,6 +786,16 @@
         </select>
       </div>
       <div class="chips reveal" id="catChips" style="margin-bottom: 18px;"></div>
+      <div class="discovery-strip" id="discoveryStrip">
+        <section class="discovery-panel" id="favoritesPanel" hidden>
+          <div class="discovery-head"><h3>❤️ <span data-i18n="favorites_title">รายการโปรด</span></h3><span data-i18n="favorites_subtitle">สินค้าที่คุณบันทึกไว้</span></div>
+          <div class="discovery-grid" id="favoritesGrid"></div>
+        </section>
+        <section class="discovery-panel" id="recentPanel" hidden>
+          <div class="discovery-head"><h3>🕘 <span data-i18n="recent_title">ดูล่าสุด</span></h3><span data-i18n="recent_subtitle">กลับไปดูสินค้าที่คุณสนใจ</span></div>
+          <div class="discovery-grid" id="recentGrid"></div>
+        </section>
+      </div>
       <div class="marketplace-shell">
         <div class="marketplace-head">
           <div><h2 data-i18n="marketplace_title">Minecraft Addons</h2><p data-i18n="marketplace_subtitle">ค้นหาแอดออนและคอนเทนต์สำหรับโลกของคุณ</p></div>
@@ -1044,6 +1080,8 @@
   let storeNextOffset = 0, storeHasMore = false, storePageLoading = false;
   let storeRequestId = 0, storeAbortController = null;
   let cart = (() => { try { return JSON.parse(localStorage.getItem('mc_cart') || '[]'); } catch { return []; } })();
+  let favorites = (() => { try { return JSON.parse(localStorage.getItem('mc_favorites') || '[]'); } catch { return []; } })();
+  let recentProducts = (() => { try { return JSON.parse(localStorage.getItem('mc_recent') || '[]'); } catch { return []; } })();
   let galleryItems = [], galleryIdx = 0;
   let _userPurchases = null;
   let selectedRole = 'member';
@@ -1073,6 +1111,7 @@
       how_3_title: "ดาวน์โหลด", how_3_desc: "รับไฟล์ทันทีหลังตรวจสอบเสร็จ นำไปใส่ใน Minecraft และเริ่มเล่น!",
       stat_addons: "แอดออน", stat_creators: "ผู้สร้าง", stat_downloads: "ดาวน์โหลด", stat_users: "ผู้ใช้",
       feat_preview_title: "แอดออนยอดนิยม", feat_preview_subtitle: "ตัวอย่างแอดออนที่น่าสนใจจากร้านค้าของเรา",
+      favorites_title: "รายการโปรด", favorites_subtitle: "สินค้าที่คุณบันทึกไว้", recent_title: "ดูล่าสุด", recent_subtitle: "กลับไปดูสินค้าที่คุณสนใจ",
       cta_title: "พร้อมเริ่มผจญภัยหรือยัง?", cta_desc: "เข้าร่วมชุมชน Minecraft ที่ใหญ่ที่สุดในไทย<br>ค้นหาแอดออนใหม่ๆ และอัปเกรดประสบการณ์การเล่นของคุณ", cta_btn: "เข้าสู่ MC Store",
       search_placeholder: "ค้นหาแอดออน...", sort_new: "ใหม่ล่าสุด", sort_price_asc: "ราคา ↑", sort_price_desc: "ราคา ↓",
       dash_revenue: "รายได้รวม", dash_revenue_desc: "รายได้สะสมทั้งหมด", dash_downloads: "ยอดดาวน์โหลด", dash_downloads_desc: "คำสั่งซื้อที่ตรวจสอบแล้ว", dash_active: "แอดออนที่ขายอยู่", dash_active_desc: "เปิดขายในร้าน",
@@ -1134,6 +1173,7 @@
       how_3_title: "Download", how_3_desc: "Get the file instantly after verification, put it in Minecraft, and start playing!",
       stat_addons: "Addons", stat_creators: "Creators", stat_downloads: "Downloads", stat_users: "Users",
       feat_preview_title: "Popular Addons", feat_preview_subtitle: "Interesting addons from our store",
+      favorites_title: "Favorites", favorites_subtitle: "Products you saved", recent_title: "Recently viewed", recent_subtitle: "Pick up where you left off",
       cta_title: "Ready for an adventure?", cta_desc: "Join the largest Minecraft community in Thailand<br>Find new addons and upgrade your gameplay experience.", cta_btn: "Enter MC Store",
       search_placeholder: "Search addons...", sort_new: "Newest", sort_price_asc: "Price ↑", sort_price_desc: "Price ↓",
       dash_revenue: "Total Revenue", dash_revenue_desc: "All-time earnings", dash_downloads: "Downloads", dash_downloads_desc: "Verified orders", dash_active: "Active Addons", dash_active_desc: "Currently selling",
@@ -1285,6 +1325,64 @@
       .subscribe((status) => console.log('📡 Orders Realtime:', status));
   }
 
+
+  function saveDiscovery() {
+    localStorage.setItem('mc_favorites', JSON.stringify(favorites.slice(0, 60)));
+    localStorage.setItem('mc_recent', JSON.stringify(recentProducts.slice(0, 12)));
+  }
+
+  function isFavorite(id) { return favorites.some(v => String(v) === String(id)); }
+
+  function toggleFavorite(id) {
+    const key = String(id);
+    favorites = isFavorite(key) ? favorites.filter(v => String(v) !== key) : [key, ...favorites.filter(v => String(v) !== key)];
+    saveDiscovery();
+    renderDiscoveryPanels();
+    renderProductCards();
+    showToast(isFavorite(key) ? (currentLang === 'th' ? 'เพิ่มในรายการโปรดแล้ว' : 'Added to favorites') : (currentLang === 'th' ? 'นำออกจากรายการโปรดแล้ว' : 'Removed from favorites'));
+  }
+
+  function rememberRecent(product) {
+    const compact = { id: product.id, name: product.name, price: product.price, thumbnail_url: product.thumbnail_url, category: product.category };
+    recentProducts = [compact, ...recentProducts.filter(p => String(p.id) !== String(product.id))].slice(0, 12);
+    saveDiscovery();
+    renderDiscoveryPanels();
+  }
+
+  function findLoadedProduct(id) {
+    return allProducts.find(p => String(p.id) === String(id)) || recentProducts.find(p => String(p.id) === String(id));
+  }
+
+  function miniProductMarkup(p) {
+    const name = esc(p.name || 'Minecraft Addon');
+    const price = Number(p.price) || 0;
+    const label = price === 0 ? (currentLang === 'th' ? 'ฟรี' : 'Free') : `฿${price.toFixed(2)}`;
+    return `<article class="mini-product" data-discovery-id="${esc(p.id)}" tabindex="0" role="button">
+      ${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="" loading="lazy" decoding="async" width="54" height="54">` : `<span class="mini-fallback">📦</span>`}
+      <div><b>${name}</b><small>${label}</small></div>
+    </article>`;
+  }
+
+  function renderDiscoveryPanels() {
+    const favPanel = $('favoritesPanel'), recentPanel = $('recentPanel');
+    const favGrid = $('favoritesGrid'), recentGrid = $('recentGrid');
+    if (!favPanel || !recentPanel) return;
+    const favProducts = favorites.map(findLoadedProduct).filter(Boolean).slice(0, 4);
+    const recent = recentProducts.filter(p => String(p.id) !== String((window._detailProductId || ''))).slice(0, 4);
+    favPanel.hidden = !favProducts.length;
+    recentPanel.hidden = !recent.length;
+    if (favGrid) favGrid.innerHTML = favProducts.map(miniProductMarkup).join('');
+    if (recentGrid) recentGrid.innerHTML = recent.map(miniProductMarkup).join('');
+    const bind = (root) => {
+      root?.querySelectorAll('.mini-product').forEach(el => {
+        const open = () => { const p = findLoadedProduct(el.dataset.discoveryId); if (p) openProductDetail(p); };
+        el.addEventListener('click', open);
+        el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+      });
+    };
+    bind(favGrid); bind(recentGrid);
+  }
+
   function setupProductGridEvents() {
     const grid = $('productsGrid');
     if (!grid || grid.dataset.bound === '1') return;
@@ -1293,6 +1391,9 @@
     grid.addEventListener('click', e => {
       const card = e.target.closest('.card');
       if (!card) return;
+
+      const fav = e.target.closest('.fav-btn');
+      if (fav) { e.stopPropagation(); toggleFavorite(fav.dataset.productId); return; }
 
       const btn = e.target.closest('.add-btn');
       if (btn) {
@@ -1680,6 +1781,7 @@
       card.className = 'card';
       card.dataset.productId = p.id;
       card.innerHTML = `
+        <button class="fav-btn ${isFavorite(p.id) ? 'is-fav' : ''}" data-product-id="${esc(p.id)}" aria-label="${isFavorite(p.id) ? (currentLang === 'th' ? 'นำออกจากรายการโปรด' : 'Remove from favorites') : (currentLang === 'th' ? 'เพิ่มในรายการโปรด' : 'Add to favorites')}" aria-pressed="${isFavorite(p.id)}">${isFavorite(p.id) ? '♥' : '♡'}</button>
         <div class="thumb">${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="${esc(p.name)}" loading="lazy" decoding="async" width="140" height="130">` : `<span class="fallback">📦</span>`}</div>
         <div class="card-body">
           <div>
@@ -1701,6 +1803,7 @@
 
     grid.replaceChildren(fragment);
     wireThumb(grid);
+    renderDiscoveryPanels();
     const countEl = $('productsCount');
     if (countEl) countEl.textContent = `${list.length} ${currentLang === 'th' ? 'รายการที่โหลด' : 'loaded'}`;
     setProductsPager(false);
@@ -1824,6 +1927,8 @@
   }
 
   async function openProductDetail(p) {
+    window._detailProductId = p.id;
+    rememberRecent(p);
     galleryItems = []; galleryIdx = 0;
     if (p.thumbnail_url) galleryItems.push({ url: p.thumbnail_url, type: 'image' });
     try {
@@ -1861,9 +1966,15 @@
         <div class="detail-spec"><small>${currentLang === 'th' ? 'อัปเดต' : 'Updated'}</small><strong>${created}</strong></div>
         <div class="detail-spec"><small>${currentLang === 'th' ? 'ราคา' : 'Price'}</small><strong>${free ? (currentLang === 'th' ? 'ฟรี' : 'Free') : `฿${parseFloat(p.price).toFixed(2)}`}</strong></div>
         <div class="detail-spec"><small>${currentLang === 'th' ? 'ไฟล์' : 'Content'}</small><strong>Minecraft Bedrock</strong></div>
+      </div>
+      <div class="detail-discovery">
+        <h3>${currentLang === 'th' ? 'สินค้าใกล้เคียง' : 'Related products'}</h3>
+        <div class="related-grid" id="relatedGrid">${allProducts.filter(x => String(x.id) !== String(p.id) && normCat(x.category) === normCat(p.category)).slice(0, 3).map(x => miniProductMarkup(x)).join('') || `<small style="color:var(--muted)">${currentLang === 'th' ? 'ยังไม่มีสินค้าใกล้เคียง' : 'No related products yet'}</small>`}</div>
       </div>`;
     $('detailModal').classList.add('active');
     document.body.style.overflow = 'hidden';
+
+    $('detailBody').querySelectorAll('#relatedGrid .mini-product').forEach(el => el.addEventListener('click', () => { const rp = findLoadedProduct(el.dataset.discoveryId); if (rp) openProductDetail(rp); }));
 
     const downloadBtn = $('detailBody').querySelector('[data-action="download"]');
     if (downloadBtn) {
@@ -1941,10 +2052,14 @@
 
   function saveCart() { localStorage.setItem('mc_cart', JSON.stringify(cart)); }
   function addToCart(id, name, price, thumb) {
-    if (isOwned(id)) { showToast(t('msg_already_owned'), 'warn'); return; }
-    if (cart.some(i => i.id === id)) { showToast(t('msg_in_cart'), 'warn'); openCart(); return; }
-    cart.push({ id, name, price, thumb }); saveCart(); renderCart(); openCart();
+    if (isOwned(id)) { showToast(t('msg_already_owned'), 'warn'); return false; }
+    if (cart.some(i => String(i.id) === String(id))) { showToast(t('msg_in_cart'), 'warn'); return false; }
+    cart.push({ id, name, price, thumb });
+    saveCart();
+    renderCart();
+    // Adding an item must not change navigation or open the cart drawer.
     showToast(`"${name}" ${t('msg_added_cart')}`);
+    return true;
   }
 
   async function claimFree(p) {
@@ -2539,6 +2654,7 @@
   setupProductGridEvents();
   observeReveals(document);
   renderCart();
+  renderDiscoveryPanels();
   loadFeaturedPreview();
   
   (async () => {
