@@ -67,20 +67,59 @@ const sanitizeFilename = (name) => name.replace(/[^a-zA-Z0-9.\-_]+/g, '_');
 // ==========================================
 
 // GET STORE (Public)
+// Paginated catalog endpoint. The browser only receives the fields needed for cards.
+// Query params: limit=1..50, offset=0, q=search text, category=category, sort=new|priceAsc|priceDesc
 app.get('/api/products', async (req, res) => {
   try {
-    const { data, error } = await supabase
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 50);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    const category = String(req.query.category || '').trim();
+    const sort = ['new', 'priceAsc', 'priceDesc'].includes(req.query.sort) ? req.query.sort : 'new';
+
+    let query = supabase
       .from('products')
-      .select('id, name, description, price, thumbnail_url, created_at, category')
-      .order('created_at', { ascending: false });
+      .select('id, name, description, price, thumbnail_url, created_at, category');
+
+    if (q) {
+      const safe = q.replace(/[%_,]/g, c => `\\${c}`);
+      query = query.or(`name.ilike.%${safe}%,description.ilike.%${safe}%`);
+    }
+
+    if (category && category !== 'All' && category !== 'Other') {
+      query = query.eq('category', category);
+    } else if (category === 'Other') {
+      query = query.not('category', 'in', '("Addons","Worlds","Items","Textures")');
+    }
+
+    if (sort === 'priceAsc') {
+      query = query.order('price', { ascending: true }).order('created_at', { ascending: false }).order('id', { ascending: false });
+    } else if (sort === 'priceDesc') {
+      query = query.order('price', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false });
+    } else {
+      query = query.order('created_at', { ascending: false }).order('id', { ascending: false });
+    }
+
+    const { data, error } = await query.range(offset, offset + limit);
     if (error) throw error;
-    res.json(data);
+
+    const items = (data || []).slice(0, limit);
+    const hasMore = (data || []).length > limit;
+
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    res.set('Vary', 'Accept-Encoding');
+    res.json({
+      items,
+      nextOffset: hasMore ? offset + limit : null,
+      hasMore,
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
 // ========== PRODUCT MEDIA (PREVIEW GALLERY) ==========
+
 app.get('/api/products/:id/media', async (req, res) => {
   try {
     const { data, error } = await supabase
@@ -89,6 +128,7 @@ app.get('/api/products/:id/media', async (req, res) => {
       .eq('product_id', req.params.id)
       .order('sort_order');
     if (error) throw error;
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json(data || []);
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
