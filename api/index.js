@@ -491,7 +491,7 @@ app.post('/api/wallet/pay', requireAuth, async (req,res)=>{
     const { data, error }=await supabase.rpc('wallet_pay_for_products',{p_user_id:req.user.id,p_product_ids:productIds});
     if(error) throw error;
     if(!data?.success) return res.status(400).json(data||{success:false,message:'Wallet payment failed.'});
-    res.json(data);
+    res.json({ ...data, purchasedIds: productIds });
   } catch(error) { res.status(500).json({success:false,message:error.message||'Wallet payment failed.'}); }
 });
 
