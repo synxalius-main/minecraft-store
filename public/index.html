@@ -297,6 +297,7 @@
   .role-badge{padding:5px 14px;border-radius:100px;font-size:.72rem;font-weight:800}
   .role-badge.creator{background:var(--primary-dim);color:var(--primary);border:1px solid rgba(0,230,118,.3)}
   .role-badge.member{background:var(--accent-dim);color:var(--accent);border:1px solid rgba(167,139,250,.3)}
+  .owner-only{border-color:rgba(251,191,36,.4)!important;color:var(--gold)!important;background:var(--gold-dim)!important}
   .p-rows{display:flex;flex-direction:column;border-top:1px solid var(--border);margin-bottom:18px}
   .p-row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);font-size:.88rem}
   .p-row span{color:var(--muted);flex-shrink:0}
@@ -1009,12 +1010,12 @@
         <input type="text" id="authUsername" data-i18n-placeholder="ph_username" placeholder="ชื่อผู้ใช้ / ชื่อผู้สร้าง">
         <input type="text" id="authIgn" data-i18n-placeholder="ph_ign" placeholder="Minecraft IGN" style="margin-top:8px">
         <input type="tel" id="authPhone" data-i18n-placeholder="ph_phone" placeholder="เบอร์โทรศัพท์ (เช่น 0812345678)" style="margin-top:8px" inputmode="tel"></div>
-      <div class="form-group"><label data-i18n="label_account_type">ประเภทบัญชี</label>
-        <div class="role-pick">
-          <button type="button" class="role-opt active" data-role="member" onclick="pickRole('member')" data-i18n="role_member"> สมาชิก</button>
-          <button type="button" class="role-opt" data-role="creator" onclick="pickRole('creator')" data-i18n="role_creator">🛠️ ผู้สร้าง</button>
+      <div class="form-group">
+        <div class="upgrade-card" style="margin:0">
+          <h3>🔒 ร้านค้าแบบเจ้าของคนเดียว</h3>
+          <p>ผู้ใช้ทั่วไปสมัครสมาชิกเพื่อซื้อและจัดการคลังของตัวเองเท่านั้น การเพิ่มหรือแก้ไขสินค้าเป็นสิทธิ์ของเจ้าของร้าน</p>
         </div>
-        <p class="hint" data-i18n="hint_creator">ผู้สร้างสามารถอัปโหลดและขายแอดออนได้</p></div>
+      </div>
       <div class="form-group">
         <label class="terms-check"><input type="checkbox" id="authTerms"> <span data-i18n="terms_check">ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และนโยบายความเป็นส่วนตัว</span></label>
       </div>
@@ -1126,7 +1127,7 @@
   const CAT_LABELS_EN = { All:'All', Addons:'Addons', Worlds:'Worlds', Items:'Items', Textures:'Textures', Other:'Other' };
   const normCat = c => MAIN_CATS.includes(c) ? c : 'Other';
 
-  let currentUser = null, isSignUp = false, allProducts = [], currentSort = 'new', currentCategory = 'All';
+  let currentUser = null, isOwner = false, isSignUp = false, allProducts = [], currentSort = 'new', currentCategory = 'All';
   const STORE_PAGE_SIZE = 24;
   let storeNextOffset = 0, storeHasMore = false, storePageLoading = false;
   let storeRequestId = 0, storeAbortController = null;
@@ -1149,8 +1150,8 @@
 
   const translations = {
     th: {
-      menu_explore: "สำรวจ", menu_studio: "สตูดิโอผู้สร้าง", menu_library: "คลังของฉัน", menu_profile: "โปรไฟล์", menu_login: "เข้าสู่ระบบ / สมัครสมาชิก",
-      nav_explore: "สำรวจ", nav_studio: "สตูดิโอ", nav_library: "คลัง", nav_profile: "โปรไฟล์",
+      menu_explore: "สำรวจ", menu_studio: "แผงเจ้าของ", menu_library: "คลังของฉัน", menu_profile: "โปรไฟล์", menu_login: "เข้าสู่ระบบ / สมัครสมาชิก",
+      nav_explore: "สำรวจ", nav_studio: "เจ้าของร้าน", nav_library: "คลัง", nav_profile: "โปรไฟล์",
       btn_login: "เข้าสู่ระบบ", cart_btn: "ตะกร้า", btn_skip: "ข้าม →",
       hero_subtitle: "ตลาดกลางแอดออน Minecraft ที่ใหญ่ที่สุดในไทย<br>ดาวน์โหลดง่าย ปลอดภัย จ่ายผ่าน PromptPay",
       hero_cta_explore: "เริ่มสำรวจร้านค้า", hero_cta_learn: "เรียนรู้เพิ่มเติม", hero_scroll: "เลื่อนลงเพื่อดูเพิ่มเติม",
@@ -1160,7 +1161,7 @@
       feat_3_title: "ชำระเงินปลอดภัย", feat_3_desc: "รองรับ PromptPay ตรวจสอบสลิปอัตโนมัติ ไม่ต้องส่งเลขที่บัญชีให้วุ่นวาย",
       feat_4_title: "มีแอดออนฟรี", feat_4_desc: "มีแอดออนคุณภาพให้ดาวน์โหลดฟรีมากมาย ไม่ต้องเสียเงินก็สนุกได้",
       feat_5_title: "คลังส่วนตัว", feat_5_desc: "เข้าถึงแอดออนที่ซื้อแล้วได้ตลอดชีพ ดาวน์โหลดซ้ำได้ไม่จำกัด",
-      feat_6_title: "สำหรับผู้สร้าง", feat_6_desc: "ขายแอดออนของคุณเอง รับรายได้จริง ระบบจัดการง่าย มี Dashboard ครบครัน",
+      feat_6_title: "ดูแลโดยเจ้าของร้าน", feat_6_desc: "สินค้าทั้งหมดได้รับการจัดการโดยเจ้าของ MC Store เพื่อให้ข้อมูลสินค้าและไฟล์เป็นมาตรฐานเดียวกัน",
       how_title: "วิธีใช้งาน", how_subtitle: "เพียง 3 ขั้นตอน ก็เริ่มสนุกกับแอดออนใหม่ๆ ได้แล้ว",
       how_1_title: "ค้นหาแอดออน", how_1_desc: "เรียกดูแอดออนจากหมวดหมู่ต่างๆ หรือใช้ช่องค้นหาเพื่อหาสิ่งที่คุณต้องการ",
       how_2_title: "ชำระเงิน", how_2_desc: "สแกน QR PromptPay โอนเงิน แล้วอัปโหลดสลิป ระบบจะตรวจสอบอัตโนมัติ",
@@ -1303,16 +1304,33 @@
     updateLanguage(newLang);
   }
 
-  async function initAuth() {
+  async function refreshOwnerStatus(session = null) {
+  isOwner = false;
+  if (!currentUser) return false;
+  try {
+    const activeSession = session || await ensureSession();
+    if (!activeSession) return false;
+    const res = await fetch('/api/owner/status', { headers: { 'Authorization': `Bearer ${activeSession.access_token}` } });
+    if (!res.ok) return false;
+    const data = await res.json();
+    isOwner = data.isOwner === true;
+  } catch {
+    isOwner = false;
+  }
+  updateAuthUI();
+  return isOwner;
+}
+
+async function initAuth() {
   try {
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (session?.user) {
       currentUser = session.user;
       updateAuthUI();
+      refreshOwnerStatus(session).catch(() => {});
       // Render auth state immediately; ownership/library hydrate in the background.
       refreshOwnershipState({ refreshLibrary: true }).catch(() => {});
       refreshWallet().catch(() => {});
-      loadCreatorProducts();
     }
   } catch (e) {
     console.error('Init auth error:', e);
@@ -1321,14 +1339,17 @@
   supabaseClient.auth.onAuthStateChange(async (event, session) => {
     if (event === 'SIGNED_IN' && session?.user) {
       currentUser = session.user;
+      isOwner = false;
       updateAuthUI();
       closeModal('authModal');
+      await refreshOwnerStatus(session);
       showToast(`${t('msg_welcome')}, ${currentUser.user_metadata?.username || 'User'}!`);
       refreshOwnershipState({ refreshLibrary: true }).catch(() => {});
       refreshWallet().catch(() => {});
-      loadCreatorProducts();
+      if (isOwner) loadCreatorProducts();
     } else if (event === 'SIGNED_OUT') {
       currentUser = null;
+      isOwner = false;
       window._creatorProducts = {};
       _userPurchases = [];
       walletBalance = 0; walletTransactions = []; updateWalletUI();
@@ -1679,6 +1700,7 @@
   }
 
   async function uploadPreviewsNow(productId, files, ytUrls) {
+    if (!requireOwnerClient()) return false;
     const session = await ensureSession();
     if (!session) return false;
     const fd = new FormData();
@@ -1774,6 +1796,10 @@
   document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) closeMenu(); });
 
   function switchView(name, btn) {
+    if (name === 'dashboard' && !isOwner) {
+      showToast(currentLang === 'th' ? 'เฉพาะเจ้าของร้านเท่านั้น' : 'Owner access required', 'error');
+      return;
+    }
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
     $(name + 'View').classList.add('active');
     document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
@@ -1787,9 +1813,15 @@
   }
 
   function isCreator() {
-    if (!currentUser) return false;
-    if (currentUser.user_metadata?.role === 'creator') return true;
-    return Object.keys(window._creatorProducts || {}).length > 0;
+    return !!isOwner;
+  }
+
+  function requireOwnerClient() {
+    if (!currentUser || !isOwner) {
+      showToast(currentLang === 'th' ? 'เฉพาะเจ้าของร้านเท่านั้น' : 'Owner access required', 'error');
+      return false;
+    }
+    return true;
   }
   function pickRole(r) {
     selectedRole = r;
@@ -1824,31 +1856,19 @@
   return null;
 }
   async function becomeCreator() {
-    try {
-      const session = await ensureSession();
-      if (!session) return;
-      const { error } = await supabaseClient.auth.updateUser({ data: { role: 'creator' } });
-      if (error) { showToast(error.message, 'error'); return; }
-      currentUser = session.user;
-      updateAuthUI(); loadProfile();
-      showToast(t('msg_creator_mode'));
-      switchView('dashboard');
-    } catch (err) {
-      console.error('becomeCreator error:', err);
-      showToast(currentLang === 'th' ? 'เกิดข้อผิดพลาด กรุณาลองใหม่' : 'An error occurred, please try again', 'error');
-    }
+    showToast(currentLang === 'th' ? 'การเพิ่มสินค้าเป็นสิทธิ์ของเจ้าของร้านเท่านั้น' : 'Only the store owner can manage products', 'error');
   }
 
   function loadProfile() {
     if (!currentUser) return;
     const m = currentUser.user_metadata || {};
-    const creator = isCreator();
+    const creator = isOwner;
     $('profileCard').innerHTML = `
       <div class="p-head">
         <div class="p-avatar">${esc((m.username || currentUser.email || 'U').charAt(0).toUpperCase())}</div>
         <div>
           <h3>${esc(m.username || currentUser.email.split('@')[0])}</h3>
-          <span class="role-badge ${creator ? 'creator' : 'member'}">${creator ? (currentLang === 'th' ? '🛠️ ผู้สร้าง (Creator)' : '🛠️ Creator') : (currentLang === 'th' ? '👤 สมาชิก (Member)' : '👤 Member')}</span>
+          <span class="role-badge ${creator ? 'creator' : 'member'}">${creator ? (currentLang === 'th' ? '👑 เจ้าของร้าน' : '👑 Store Owner') : (currentLang === 'th' ? '👤 สมาชิก (Member)' : '👤 Member')}</span>
         </div>
       </div>
       <div class="p-rows">
@@ -1863,8 +1883,8 @@
         <button class="btn btn-danger" onclick="supabaseClient.auth.signOut()">🚪 ${currentLang === 'th' ? 'ออกจากระบบ' : 'Logout'}</button>
       </div>`;
     $('roleSection').innerHTML = creator
-      ? `<div class="upgrade-card"><h3>🛠️ ${currentLang === 'th' ? 'โหมดผู้สร้างเปิดใช้งาน' : 'Creator Mode Active'}</h3><p>${currentLang === 'th' ? 'คุณสามารถอัปโหลดและขายแอดออนได้ในสตูดิโอ' : 'You can upload and sell addons in the studio.'}</p><button class="btn btn-primary btn-sm" onclick="switchView('dashboard')">${currentLang === 'th' ? 'ไปที่สตูดิโอ →' : 'Go to Studio →'}</button></div>`
-      : `<div class="upgrade-card"><h3>${currentLang === 'th' ? 'อยากขายแอดออนไหม?' : 'Want to sell addons?'}</h3><p>${currentLang === 'th' ? 'อัปเกรดบัญชีเป็นผู้สร้างเพื่ออัปโหลดและขายแอดออนของคุณเอง' : 'Upgrade to a creator account to upload and sell your own addons.'}</p><button class="btn btn-primary btn-sm" onclick="becomeCreator()">🛠️ ${currentLang === 'th' ? 'อัปเกรดเป็นผู้สร้าง' : 'Upgrade to Creator'}</button></div>`;
+      ? `<div class="upgrade-card"><h3>👑 ${currentLang === 'th' ? 'แผงเจ้าของร้าน' : 'Store Owner Panel'}</h3><p>${currentLang === 'th' ? 'คุณสามารถเพิ่ม แก้ไข ลบ และเผยแพร่สินค้าของ MC Store ได้' : 'You can add, edit, delete and publish MC Store products.'}</p><button class="btn btn-primary btn-sm" onclick="switchView('dashboard')">${currentLang === 'th' ? 'ไปที่แผงเจ้าของ →' : 'Open Owner Panel →'}</button></div>`
+      : `<div class="upgrade-card"><h3>🔒 ${currentLang === 'th' ? 'การจัดการสินค้า' : 'Product management'}</h3><p>${currentLang === 'th' ? 'การเพิ่มหรือแก้ไขสินค้าเป็นสิทธิ์ของเจ้าของร้านเท่านั้น' : 'Adding or editing products is restricted to the store owner.'}</p></div>`;
   }
   function openEditProfile() {
     const m = currentUser?.user_metadata || {};
@@ -2493,6 +2513,8 @@
   $('dzFile').addEventListener('change', function () { if (this.files[0]) { openProductModal(); assignFile($('pFile'), this.files[0]); this.value = ''; } });
 
   async function loadCreatorStats() {
+    if (!requireOwnerClient()) return;
+    
     const session = await ensureSession();
     if (!session) return;
     try {
@@ -2531,6 +2553,8 @@
   }
 
   async function loadCreatorProducts() {
+    if (!requireOwnerClient()) return;
+    
     const session = await ensureSession();
     if (!session) return;
     window._creatorProducts = {};
@@ -2557,6 +2581,8 @@
   }
 
   function openProductModal() {
+    if (!requireOwnerClient()) return;
+    
     $('editProductId').value = '';
     $('modalProductTitle').textContent = t('modal_upload_title');
     $('productForm').reset();
@@ -2581,6 +2607,8 @@
   }
 
   async function openEditProduct(id) {
+    if (!requireOwnerClient()) return;
+    
     const p = window._creatorProducts?.[id]; if (!p) return;
     $('editProductId').value = id;
     $('modalProductTitle').textContent = currentLang === 'th' ? 'แก้ไขแอดออน' : 'Edit Addon';
@@ -2596,6 +2624,8 @@
   }
 
   async function loadMediaManager(productId) {
+    if (!requireOwnerClient()) return;
+    
     const grid = $('mediaGrid');
     grid.innerHTML = `<p style="color:var(--muted);font-size:.8rem">${currentLang === 'th' ? 'กำลังโหลด...' : 'Loading...'}</p>`;
     try {
@@ -2626,6 +2656,8 @@
   });
 
   async function addYouTube() {
+    if (!requireOwnerClient()) return;
+    
     const url = $('ytUrl').value.trim();
     if (!url || !ytId(url)) return showToast(currentLang === 'th' ? 'วางลิงก์ YouTube ที่ถูกต้องก่อนนะ' : 'Please paste a valid YouTube link first', 'warn');
     const productId = $('editProductId').value;
@@ -2637,6 +2669,8 @@
   }
 
   async function deleteMedia(productId, mediaId) {
+    if (!requireOwnerClient()) return;
+    
     if (!confirm(currentLang === 'th' ? 'ลบรูปตัวอย่างนี้?' : 'Delete this preview image?')) return;
     const session = await ensureSession();
     if (!session) return;
@@ -2670,6 +2704,7 @@
 
   $('productForm').addEventListener('submit', async e => {
     e.preventDefault();
+    if (!requireOwnerClient()) return;
     const btn = e.target.querySelector('button[type="submit"]'), original = btn.textContent;
     btn.disabled = true; btn.textContent = currentLang === 'th' ? '⏳ กำลังบันทึก...' : '⏳ Saving...';
     try {
@@ -2704,6 +2739,8 @@
   });
 
   async function deleteProduct(id) {
+    if (!requireOwnerClient()) return;
+    
     if (!confirm(currentLang === 'th' ? 'ลบแอดออนนี้? การลบไม่สามารถย้อนกลับได้' : 'Delete this addon? This action cannot be undone.')) return;
     const session = await ensureSession();
     if (!session) return;
@@ -2827,7 +2864,7 @@
         if (password.length < 6) { showToast(t('msg_pass_short'), 'error'); return; }
         const { error } = await supabaseClient.auth.signUp({
           email, password,
-          options: { data: { username, minecraft_ign: ign || 'Steve', phone, role: selectedRole, terms_accepted: true } }
+          options: { data: { username, minecraft_ign: ign || 'Steve', phone, role: 'member', terms_accepted: true } }
         });
         if (error) showToast(error.message, 'error'); else { showToast(`${t('msg_welcome')}, ${username}!`); toggleAuthMode(); }
       } else {
@@ -2848,39 +2885,38 @@
   
   function updateAuthUI() {
     const name = currentUser?.user_metadata?.username || currentUser?.email?.split('@')[0] || 'User';
-    const btn = $('authBtn'), logged = !!currentUser, creator = isCreator();
+    const btn = $('authBtn'), logged = !!currentUser;
     if(!btn) return;
-    // Keep wallet access in sync with auth immediately, even before the async wallet fetch finishes.
+
     updateWalletUI();
 
-    $('navDashboard').style.display = logged && creator ? 'inline-block' : 'none';
+    // Only the single configured store owner gets access to the management UI.
+    $('navDashboard').style.display = logged && isOwner ? 'inline-block' : 'none';
     $('navProfile').style.display = logged ? 'inline-block' : 'none';
     $('navAccount').style.display = logged ? 'inline-block' : 'none';
-    
-    if (logged) { 
-      btn.textContent = '👤 ' + name; 
-      btn.classList.add('logged'); 
-      btn.onclick = () => { supabaseClient.auth.signOut(); }; 
+
+    if (logged) {
+      btn.textContent = '👤 ' + name;
+      btn.classList.add('logged');
+      btn.onclick = () => { supabaseClient.auth.signOut(); };
+    } else {
+      btn.textContent = t('btn_login');
+      btn.classList.remove('logged');
+      btn.onclick = openAuthModal;
     }
-    else { 
-      btn.textContent = t('btn_login'); 
-      btn.classList.remove('logged'); 
-      btn.onclick = openAuthModal; 
-    }
-    
-    $('mDashboard').style.display = logged && creator ? 'flex' : 'none';
+
+    $('mDashboard').style.display = logged && isOwner ? 'flex' : 'none';
     $('mProfile').style.display = logged ? 'flex' : 'none';
     $('mAccount').style.display = logged ? 'flex' : 'none';
     $('mDivider').style.display = logged ? 'block' : 'none';
-    
+
     const mA = $('mAuth');
-    if (logged) { 
-      mA.innerHTML = `<span>🚪</span> ${currentLang === 'th' ? 'ออกจากระบบ' : 'Logout'} (${esc(name)})`; 
-      mA.onclick = () => { supabaseClient.auth.signOut(); closeMenu(); }; 
-    }
-    else { 
-      mA.innerHTML = `<span>🔑</span> ${t('menu_login')}`; 
-      mA.onclick = () => { openAuthModal(); closeMenu(); }; 
+    if (logged) {
+      mA.innerHTML = `<span>🚪</span> ${currentLang === 'th' ? 'ออกจากระบบ' : 'Logout'} (${esc(name)})`;
+      mA.onclick = () => { supabaseClient.auth.signOut(); closeMenu(); };
+    } else {
+      mA.innerHTML = `<span>🔑</span> ${t('menu_login')}`;
+      mA.onclick = () => { openAuthModal(); closeMenu(); };
     }
   }
 
