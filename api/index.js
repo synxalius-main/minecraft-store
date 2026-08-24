@@ -30,6 +30,10 @@ const upload = multer({
   limits: { fileSize: 4 * 1024 * 1024 }
 });
 
+// The marketplace is single-owner. Set OWNER_USER_ID in Vercel to the
+// Supabase Auth user id that owns the store. Never trust a client-provided role.
+const OWNER_USER_ID = String(process.env.OWNER_USER_ID || '').trim();
+
 // --- AUTH MIDDLEWARE ---
 async function requireAuth(req, res, next) {
   try {
@@ -42,6 +46,34 @@ async function requireAuth(req, res, next) {
     if (error || !user) {
       return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
     }
+    req.user = user;
+    next();
+  } catch (err) {
+    res.status(401).json({ success: false, message: 'Authentication failed.' });
+  }
+}
+
+
+async function requireOwner(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader?.startsWith('Bearer ')) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
+    }
+    if (!OWNER_USER_ID) {
+      console.error('OWNER_USER_ID is not configured.');
+      return res.status(503).json({ success: false, message: 'Owner access is not configured.' });
+    }
+
+    const token = authHeader.split(' ')[1];
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+    if (error || !user) {
+      return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+    }
+    if (String(user.id) !== OWNER_USER_ID) {
+      return res.status(403).json({ success: false, message: 'Owner access required.' });
+    }
+
     req.user = user;
     next();
   } catch (err) {
@@ -149,7 +181,7 @@ app.get('/api/products/:id/media', async (req, res) => {
   }
 });
 
-app.post('/api/creator/products/:id/media', requireAuth, upload.array('previews', 5), async (req, res) => {
+app.post('/api/creator/products/:id/media', requireOwner, upload.array('previews', 5), async (req, res) => {
   try {
     const productId = req.params.id;
     const { data: product } = await supabase
@@ -213,7 +245,7 @@ app.post('/api/creator/products/:id/media', requireAuth, upload.array('previews'
   }
 });
 
-app.delete('/api/creator/products/:id/media/:mediaId', requireAuth, async (req, res) => {
+app.delete('/api/creator/products/:id/media/:mediaId', requireOwner, async (req, res) => {
   try {
     const { data: product } = await supabase
       .from('products').select('id, creator_id').eq('id', req.params.id).single();
@@ -278,8 +310,13 @@ app.post('/api/claim-free', requireAuth, async (req, res) => {
   }
 });
 
+// ========== OWNER ==========
+app.get('/api/owner/status', requireAuth, async (req, res) => {
+  res.json({ success: true, isOwner: !!OWNER_USER_ID && String(req.user.id) === OWNER_USER_ID });
+});
+
 // ========== CREATOR ==========
-app.get('/api/creator/products', requireAuth, async (req, res) => {
+app.get('/api/creator/products', requireOwner, async (req, res) => {
   try {
     const { data, error } = await supabase
       .from('products').select('*')
@@ -292,7 +329,7 @@ app.get('/api/creator/products', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/creator/products', requireAuth, upload.fields([
+app.post('/api/creator/products', requireOwner, upload.fields([
   { name: 'productFile', maxCount: 1 },
   { name: 'thumbnail', maxCount: 1 }
 ]), async (req, res) => {
@@ -351,7 +388,7 @@ app.post('/api/creator/products', requireAuth, upload.fields([
   }
 });
 
-app.put('/api/creator/products/:id', requireAuth, upload.fields([
+app.put('/api/creator/products/:id', requireOwner, upload.fields([
   { name: 'productFile', maxCount: 1 },
   { name: 'thumbnail', maxCount: 1 }
 ]), async (req, res) => {
@@ -397,7 +434,7 @@ app.put('/api/creator/products/:id', requireAuth, upload.fields([
   }
 });
 
-app.get('/api/creator/stats', requireAuth, async (req, res) => {
+app.get('/api/creator/stats', requireOwner, async (req, res) => {
   try {
     const { data: purchases, error } = await supabase
       .from('purchases')
@@ -441,7 +478,7 @@ app.get('/api/creator/stats', requireAuth, async (req, res) => {
   }
 });
 
-app.delete('/api/creator/products/:id', requireAuth, async (req, res) => {
+app.delete('/api/creator/products/:id', requireOwner, async (req, res) => {
   try {
     const { data: existing } = await supabase.from('products').select('file_path').eq('id', req.params.id).eq('creator_id', req.user.id).single();
     if (existing?.file_path) await supabase.storage.from('addons').remove([existing.file_path]);
