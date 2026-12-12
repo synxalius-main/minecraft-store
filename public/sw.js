@@ -1,26 +1,37 @@
-const CACHE = 'mcstore-v1';
+// Bump the version to drop every older cache (v1 cached /api/* responses such as wallet and library).
+const CACHE = 'mcstore-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)));
+  await self.clients.claim();
+})()));
+
+function isCacheable(req, url) {
+  if (req.method !== 'GET') return false;
+  if (url.origin !== location.origin) return false;       // Supabase, CDNs, etc.
+  if (url.pathname.startsWith('/api/')) return false;     // never cache API data (wallet, library, downloads…)
+  if (req.headers.has('Authorization')) return false;
+  return true;
+}
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return; // don't cache Supabase/API calls
+  if (!isCacheable(req, url)) return;
 
-  e.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE);
-      try {
-        const res = await fetch(req);
-        if (res.ok) cache.put(req, res.clone());
-        return res;
-      } catch (err) {
-        const hit = await cache.match(req, { ignoreSearch: true });
-        if (hit) return hit;
-        throw err;
-      }
-    })()
-  );
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const res = await fetch(req);
+      const cc = res.headers.get('Cache-Control') || '';
+      if (res.ok && res.type === 'basic' && !/no-store|private/i.test(cc)) cache.put(req, res.clone());
+      return res;
+    } catch (err) {
+      const hit = await cache.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+      throw err;
+    }
+  })());
 });

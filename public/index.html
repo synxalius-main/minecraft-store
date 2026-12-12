@@ -1072,7 +1072,7 @@
         <textarea id="pDesc" rows="4" data-i18n-placeholder="ph_desc" placeholder="อธิบายแอดออนของคุณ...&#10;&#10;- จุดเด่นหนึ่ง&#10;- จุดเด่นสอง"></textarea>
         <p class="hint" data-i18n="hint_desc">ขึ้นบรรทัดใหม่ได้ • เริ่มบรรทัดด้วย "- " เพื่อทำหัวข้อย่อย</p></div>
       <div class="form-group" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-        <div><label data-i18n="label_price">ราคา (บาท)</label><input type="number" step="0.01" id="pPrice" placeholder="0.00" required></div>
+        <div><label data-i18n="label_price">ราคา (บาท)</label><input type="number" step="0.01" min="0" max="100000" id="pPrice" placeholder="0.00" required></div>
         <div><label data-i18n="label_category">หมวดหมู่</label><select id="pCategory"><option>Addons</option><option>Worlds</option><option>Items</option><option>Textures</option><option>Other</option></select></div>
       </div>
       <div class="form-group"><label data-i18n="label_thumb">ภาพปก</label>
@@ -1082,7 +1082,7 @@
       <div class="form-group"><label data-i18n="label_file">ไฟล์แอดออน</label>
         <div class="file-zone" id="pFileZone" onclick="event.stopPropagation();document.getElementById('pFile').click()">
           <p id="fileHint" data-i18n="ph_file_zone">📦 คลิกหรือวางไฟล์แอดออน</p></div>
-        <input type="file" id="pFile" hidden><p class="hint" data-i18n="hint_file">.mcaddon, .mcpack, .mcworld, .zip (สูงสุด 4MB)</p>
+        <input type="file" id="pFile" hidden><p class="hint" data-i18n="hint_file">.mcaddon, .mcpack, .mcworld, .zip (สูงสุด 50MB)</p>
         <p class="file-error" id="fileError"></p></div>
       <button type="submit" class="btn btn-primary w100" data-i18n="btn_publish">บันทึก & เผยแพร่</button>
     </form>
@@ -1197,7 +1197,7 @@
       modal_upload_title: "อัปโหลดแอดออน", label_addon_name: "ชื่อแอดออน", ph_addon_name: "เช่น Epic Swords Pack", label_desc: "คำอธิบาย",
       ph_desc: "อธิบายแอดออนของคุณ...\n\n- จุดเด่นหนึ่ง\n- จุดเด่นสอง", hint_desc: "ขึ้นบรรทัดใหม่ได้ • เริ่มบรรทัดด้วย '- ' เพื่อทำหัวข้อย่อย",
       label_price: "ราคา (บาท)", label_category: "หมวดหมู่", label_thumb: "ภาพปก", ph_thumb_zone: "🖼️ คลิกหรือวางรูป", hint_thumb: "แนะนำอัตราส่วน 16:9",
-      label_file: "ไฟล์แอดออน", ph_file_zone: "📦 คลิกหรือวางไฟล์แอดออน", hint_file: ".mcaddon, .mcpack, .mcworld, .zip (สูงสุด 4MB)",
+      label_file: "ไฟล์แอดออน", ph_file_zone: "📦 คลิกหรือวางไฟล์แอดออน", hint_file: ".mcaddon, .mcpack, .mcworld, .zip (สูงสุด 50MB)",
       btn_publish: "บันทึก & เผยแพร่", media_title: "📸 ภาพตัวอย่าง", ph_preview_zone: "🖼️ เพิ่มรูปตัวอย่าง (สูงสุด 5 รูปต่อครั้ง)",
       ph_yt_url: "ลิงก์ YouTube (วางลิงก์)", btn_add_video: "+ วิดีโอ", hint_media: "สูงสุด 8 รายการต่อแอดออน (รูป + วิดีโอ)",
       toast_success: "✅", toast_error: "❌", toast_warn: "⚠️",
@@ -1259,7 +1259,7 @@
       modal_upload_title: "Upload Addon", label_addon_name: "Addon Name", ph_addon_name: "e.g., Epic Swords Pack", label_desc: "Description",
       ph_desc: "Describe your addon...\n\n- Feature one\n- Feature two", hint_desc: "Line breaks allowed • Start line with '- ' for bullet points",
       label_price: "Price (THB)", label_category: "Category", label_thumb: "Thumbnail", ph_thumb_zone: "🖼️ Click or drop image", hint_thumb: "16:9 aspect ratio recommended",
-      label_file: "Addon File", ph_file_zone: "📦 Click or drop addon file", hint_file: ".mcaddon, .mcpack, .mcworld, .zip (Max 4MB)",
+      label_file: "Addon File", ph_file_zone: "📦 Click or drop addon file", hint_file: ".mcaddon, .mcpack, .mcworld, .zip (Max 50MB)",
       btn_publish: "Save & Publish", media_title: "📸 Preview Images", ph_preview_zone: "🖼️ Add preview images (Max 5 at a time)",
       ph_yt_url: "YouTube Link (paste URL)", btn_add_video: "+ Video", hint_media: "Max 8 items per addon (images + videos)",
       toast_success: "✅", toast_error: "❌", toast_warn: "⚠️",
@@ -1699,16 +1699,33 @@ async function initAuth() {
     }));
   }
 
+  // Uploads a file straight to Supabase Storage with a signed upload URL from the API,
+  // so files are not limited by Vercel's request body size. Returns the storage path.
+  async function uploadToStorage(kind, file, session) {
+    const res = await fetch('/api/creator/uploads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+      body: JSON.stringify({ kind, filename: file.name, size: file.size, contentType: file.type })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.message || 'Upload failed');
+    const { error } = await supabaseClient.storage.from(data.bucket)
+      .uploadToSignedUrl(data.path, data.token, file, { contentType: file.type || 'application/octet-stream' });
+    if (error) throw new Error(error.message || 'Upload failed');
+    return data.path;
+  }
+
   async function uploadPreviewsNow(productId, files, ytUrls) {
     if (!requireOwnerClient()) return false;
     const session = await ensureSession();
     if (!session) return false;
-    const fd = new FormData();
-    if (files) for (const f of files) fd.append('previews', f);
-    if (ytUrls && ytUrls.length) fd.append('youtube_urls', JSON.stringify(ytUrls));
     try {
+      const paths = [];
+      for (const f of (files || [])) paths.push(await uploadToStorage('preview', f, session));
       const res = await fetch(`/api/creator/products/${productId}/media`, {
-        method: 'POST', headers: { 'Authorization': `Bearer ${session.access_token}` }, body: fd
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+        body: JSON.stringify({ paths, youtube_urls: ytUrls || [] })
       });
       const data = await res.json();
       if (data.success) return true;
@@ -2367,6 +2384,7 @@ async function initAuth() {
   async function goToPayment() {
     if (!cart.length) return showToast(t('msg_empty_cart'), 'warn');
     if (!currentUser) { showToast(t('msg_login_to_pay'), 'warn'); openAuthModal(); return; }
+    if (!(await syncCartWithServer())) return;
     const freeItems = cart.filter(i => Number(i.price) <= 0);
     if (freeItems.length) {
       const session = await ensureSession(); if (!session) return;
@@ -2379,6 +2397,25 @@ async function initAuth() {
     currentCheckoutStep = 2; updateCheckoutUI(); renderPaymentSummary(); refreshWallet().catch(()=>{});
     paymentMethod = walletBalance >= cart.reduce((s,i)=>s+Number(i.price||0),0) ? 'wallet' : 'promptpay';
     selectPaymentMethod(paymentMethod);
+  }
+
+  // Removes items the user already owns or that were deleted, and refreshes prices,
+  // so the amount shown on the QR is exactly what the server will check against the slip.
+  async function syncCartWithServer() {
+    const session = await ensureSession(); if (!session) return false;
+    try {
+      const res = await fetch('/api/cart/quote', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ productIds: cart.map(i => i.id) }) });
+      const q = await res.json();
+      if (!res.ok || !q.success) throw new Error(q.message || t('msg_network_error'));
+      const before = cart.length;
+      const priceOf = new Map([...q.paid, ...q.free].map(p => [String(p.id), p.price]));
+      if (q.owned.length) markProductsOwned(q.owned);
+      cart = cart.filter(i => priceOf.has(String(i.id))).map(i => ({ ...i, price: priceOf.get(String(i.id)) }));
+      saveCart(); renderCart();
+      if (cart.length < before) showToast(currentLang === 'th' ? 'นำสินค้าที่มีอยู่แล้วหรือถูกลบออกจากตะกร้า' : 'Removed items you already own or that are no longer available', 'warn');
+      if (!cart.length) { closeCart(); return false; }
+      return true;
+    } catch (err) { showToast(err.message || t('msg_network_error'), 'error'); return false; }
   }
 
   function backToItems() {
@@ -2479,6 +2516,7 @@ async function initAuth() {
     const session = await ensureSession(); if (!session) return;
     const btn=$('verifyBtn'), status=$('cartStatus');
     if (paymentMethod === 'wallet') {
+      if (!(await syncCartWithServer())) return;
       btn.disabled=true; btn.textContent='กำลังชำระ...';
       try {
         const res=await fetch('/api/wallet/pay',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},body:JSON.stringify({productIds:cart.map(i=>i.id)})});
@@ -2489,10 +2527,12 @@ async function initAuth() {
     }
     if (!uploadedSlip) return showToast(t('msg_upload_slip_req'), 'warn');
     const fd = new FormData(); fd.append('slip', uploadedSlip); fd.append('productIds', JSON.stringify(cart.map(i => i.id)));
+    fd.append('expectedTotal', cart.reduce((s, i) => s + Number(i.price || 0), 0).toFixed(2));
     btn.disabled=true; btn.textContent=t('msg_verifying'); status.className='status-box pending'; status.textContent=currentLang==='th'?'กำลังตรวจสอบสลิป...':'Verifying slip...';
     try {
       const res=await fetch('/api/verify-cart-payment',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`},body:fd}); const data=await res.json();
-      if(data.success){ const purchasedIds=cart.map(i=>i.id); markProductsOwned(purchasedIds); cart=[]; saveCart(); renderCart(); loadUserLibrary({silent:true}).catch(()=>{}); currentCheckoutStep=3; updateCheckoutUI(); showToast(t('msg_verify_success')); }
+      if(res.status===409 && (data.missing || data.total!==undefined)){ await syncCartWithServer(); renderPaymentSummary(); }
+      if(data.success){ const purchasedIds=data.purchasedIds||cart.map(i=>i.id); markProductsOwned(purchasedIds); cart=[]; saveCart(); renderCart(); loadUserLibrary({silent:true}).catch(()=>{}); currentCheckoutStep=3; updateCheckoutUI(); showToast(t('msg_verify_success')); }
       else throw new Error(data.message||t('msg_verify_failed'));
     } catch(err){ status.className='status-box error'; status.textContent=err.message||t('msg_network_error'); showToast(err.message||t('msg_network_error'),'error'); btn.disabled=false; btn.textContent=t('btn_confirm_pay'); }
   });
@@ -2711,14 +2751,20 @@ async function initAuth() {
       const id = $('editProductId').value;
       const session = await ensureSession();
       if (!session) { showToast(currentLang === 'th' ? 'กรุณาเข้าสู่ระบบ' : 'Please log in', 'error'); return; }
-      const fd = new FormData();
-      fd.append('name', $('pName').value.trim()); fd.append('description', $('pDesc').value.trim());
-      fd.append('price', formatPrice($('pPrice').value) || '0.00'); fd.append('category', $('pCategory').value);
-      if ($('pThumb').files[0]) fd.append('thumbnail', $('pThumb').files[0]);
-      if ($('pFile').files[0]) fd.append('productFile', $('pFile').files[0]);
+      const price = formatPrice($('pPrice').value) || '0.00';
+      if (!(Number(price) >= 0)) { showToast(currentLang === 'th' ? 'ราคาต้องไม่ติดลบ' : 'Price cannot be negative', 'error'); return; }
       if (!id && !$('pFile').files[0]) { showToast(currentLang === 'th' ? 'กรุณาอัปโหลดไฟล์แอดออน' : 'Please upload an addon file', 'error'); return; }
+      const body = { name: $('pName').value.trim(), description: $('pDesc').value.trim(), price, category: $('pCategory').value };
+      if ($('pFile').files[0]) {
+        btn.textContent = currentLang === 'th' ? '⏳ กำลังอัปโหลดไฟล์...' : '⏳ Uploading file...';
+        body.filePath = await uploadToStorage('addon', $('pFile').files[0], session);
+      }
+      if ($('pThumb').files[0]) body.thumbnailPath = await uploadToStorage('thumbnail', $('pThumb').files[0], session);
+      btn.textContent = currentLang === 'th' ? '⏳ กำลังบันทึก...' : '⏳ Saving...';
       const res = await fetch(id ? `/api/creator/products/${id}` : '/api/creator/products', {
-        method: id ? 'PUT' : 'POST', headers: { 'Authorization': `Bearer ${session.access_token}` }, body: fd
+        method: id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+        body: JSON.stringify(body)
       });
       const data = await res.json();
       if (data.success) {
@@ -2734,7 +2780,7 @@ async function initAuth() {
         await refreshStoreProducts();
         showToast(id ? (currentLang === 'th' ? 'อัปเดตแล้ว!' : 'Updated!') : (currentLang === 'th' ? 'เผยแพร่แล้ว!' : 'Published!'));
       } else showToast(data.message || (currentLang === 'th' ? 'ล้มเหลว' : 'Failed'), 'error');
-    } catch { showToast(currentLang === 'th' ? 'อัปโหลดไม่สำเร็จ' : 'Upload failed', 'error'); }
+    } catch (err) { showToast(err?.message || (currentLang === 'th' ? 'อัปโหลดไม่สำเร็จ' : 'Upload failed'), 'error'); }
     finally { btn.disabled = false; btn.textContent = original; }
   });
 
