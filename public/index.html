@@ -624,6 +624,40 @@
 
   .wallet-pill{display:none;align-items:center;gap:7px;padding:9px 12px;border:1px solid var(--border);border-radius:12px;background:var(--glass);font-size:.82rem;font-weight:800;cursor:pointer}.wallet-pill.logged{display:flex}.wallet-pill b{color:var(--primary)}
   .pay-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 18px}.pay-option{border:1px solid var(--border);background:var(--glass);border-radius:14px;padding:14px;text-align:left;cursor:pointer}.pay-option.active{border-color:var(--border-glow);box-shadow:0 0 18px rgba(0,230,118,.10)}.pay-option small{display:block;color:var(--muted);margin-top:4px}.wallet-balance-box{padding:14px;border:1px solid var(--border);border-radius:14px;background:rgba(0,230,118,.05);margin-bottom:14px}.wallet-balance-box strong{font-size:1.35rem}.wallet-modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wallet-qr{display:grid;place-items:center;padding:14px;border:1px solid var(--border);border-radius:14px;background:#fff}.wallet-qr img{width:min(220px,100%);height:auto}.wallet-topup-amount{font-size:1.15rem;font-weight:900;margin:8px 0}.wallet-topup-note{font-size:.78rem;color:var(--muted);line-height:1.5;margin-top:8px}.wallet-transactions{max-height:260px;overflow:auto}.wallet-tx{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:.82rem}.wallet-tx .credit{color:var(--primary)}.wallet-tx .debit{color:#ff8a80}@media(max-width:650px){.pay-options,.wallet-modal-grid{grid-template-columns:1fr}}
+  /* reviews, versions, tags, reports, discounts */
+  .rating-line{display:flex;gap:10px;align-items:center;font-size:.72rem;color:var(--muted);margin-top:4px;flex-wrap:wrap}
+  .stars{color:var(--gold);letter-spacing:1px;white-space:nowrap}
+  .tag-row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .tag-chip{display:inline-flex;align-items:center;border:1px solid var(--border);background:var(--glass);color:var(--muted);padding:3px 10px;border-radius:100px;font-size:.7rem;font-weight:700;cursor:pointer;white-space:nowrap}
+  .tag-chip:hover,.tag-chip.active{color:var(--cyan);border-color:rgba(34,211,238,.4);background:var(--cyan-dim)}
+  .tag-chip.gv{color:var(--primary);border-color:rgba(0,230,118,.25);cursor:default}
+  .filter-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-6px 0 16px}
+  .filter-row select{width:auto;padding:7px 12px;font-size:.78rem;border-radius:100px}
+  .detail-section{margin-top:22px;padding-top:18px;border-top:1px solid var(--border)}
+  .detail-section h3{margin:0 0 12px;font-size:1rem}
+  .version-item,.review-item{padding:10px 0;border-bottom:1px solid var(--border)}
+  .version-item:last-child,.review-item:last-child{border-bottom:none}
+  .version-head{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:.85rem}
+  .version-notes,.review-item p{white-space:pre-wrap;color:var(--muted);font-size:.82rem;margin:6px 0 0}
+  .review-item p{color:var(--text)}
+  .review-meta{display:flex;gap:8px;align-items:center;font-size:.75rem;color:var(--muted);flex-wrap:wrap}
+  .review-form{background:var(--glass);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px}
+  .star-input{display:flex;gap:4px;font-size:1.6rem;margin-bottom:8px}
+  .star-input button{background:none;border:none;color:#4b5568;padding:0;line-height:1}
+  .star-input button.on{color:var(--gold)}
+  .link-btn{background:none;border:none;color:var(--muted);font-size:.78rem;text-decoration:underline;padding:0}
+  .link-btn:hover{color:var(--text)}
+  .discount-row{display:flex;gap:8px;margin-top:12px}
+  .discount-row input{flex:1;text-transform:uppercase;padding:9px 12px;font-size:.85rem}
+  .summary-discount{display:flex;justify-content:space-between;color:var(--primary);font-size:.85rem;padding:6px 0}
+  .admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin:22px 0}
+  .admin-list{display:flex;flex-direction:column;gap:10px;margin-top:12px;max-height:420px;overflow:auto}
+  .admin-item{border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-size:.82rem;background:var(--glass)}
+  .admin-item .row{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+  .admin-form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .admin-form input,.admin-form select{padding:9px 11px;font-size:.82rem}
+  .badge.off{background:var(--danger-dim);color:var(--danger);border:1px solid rgba(255,92,92,.3)}
+  .badge.warn{background:var(--gold-dim);color:var(--gold);border:1px solid rgba(251,191,36,.3)}
 </style>
 </head>
 <body>
@@ -796,9 +830,15 @@
           <option value="new" data-i18n="sort_new">ใหม่ล่าสุด</option>
           <option value="priceAsc" data-i18n="sort_price_asc">ราคา ↑</option>
           <option value="priceDesc" data-i18n="sort_price_desc">ราคา ↓</option>
+          <option value="popular">ดาวน์โหลดมากสุด</option>
+          <option value="rating">คะแนนสูงสุด</option>
         </select>
       </div>
       <div class="chips reveal" id="catChips" style="margin-bottom: 18px;"></div>
+      <div class="filter-row" id="filterRow" hidden>
+        <select id="gameVersionSelect" onchange="setGameVersion(this.value)" aria-label="Minecraft version"></select>
+        <div class="tag-row" id="tagFilterRow" style="margin:0"></div>
+      </div>
       <div class="discovery-strip" id="discoveryStrip">
         <section class="discovery-panel" id="favoritesPanel" hidden>
           <div class="discovery-head"><h3>❤️ <span data-i18n="favorites_title">รายการโปรด</span></h3><span data-i18n="favorites_subtitle">สินค้าที่คุณบันทึกไว้</span></div>
@@ -846,6 +886,26 @@
       <span class="dz-icon">📦</span><h3 data-i18n="dz_title">ลาก&วางแอดออนของคุณที่นี่</h3><p data-i18n="dz_desc">.mcaddon • .mcpack • .mcworld • .zip — หรือคลิกเพื่อเลือกไฟล์</p>
       <input type="file" id="dzFile" hidden>
     </div>
+    <div class="admin-grid">
+      <section class="analytics-card">
+        <div class="analytics-head"><div><h3>🚩 รายงานจากผู้ใช้</h3><div class="analytics-sub">สินค้าที่ถูกรายงาน</div></div>
+          <select id="reportStatus" style="width:auto;padding:6px 10px;font-size:.78rem" onchange="loadReports()"><option value="open">รอตรวจ</option><option value="resolved">แก้แล้ว</option><option value="dismissed">ปัดตก</option></select></div>
+        <div class="admin-list" id="reportsList"></div>
+      </section>
+      <section class="analytics-card">
+        <div class="analytics-head"><div><h3>🏷️ โค้ดส่วนลด</h3><div class="analytics-sub">ใช้ได้กับการจ่ายแบบ PromptPay</div></div></div>
+        <form class="admin-form" id="discountForm">
+          <input id="dcCode" placeholder="โค้ด เช่น SUMMER10" maxlength="32" required style="text-transform:uppercase">
+          <select id="dcKind"><option value="percent">ลด %</option><option value="fixed">ลดเป็นบาท</option></select>
+          <input id="dcValue" type="number" step="0.01" min="0.01" placeholder="มูลค่า" required>
+          <input id="dcMin" type="number" step="0.01" min="0" placeholder="ยอดขั้นต่ำ (ไม่บังคับ)">
+          <input id="dcMax" type="number" step="1" min="1" placeholder="ใช้ได้กี่ครั้ง (ว่าง=ไม่จำกัด)">
+          <input id="dcExpires" type="datetime-local" title="วันหมดอายุ (ไม่บังคับ)">
+          <button type="submit" class="btn btn-primary btn-sm" style="grid-column:1/-1">+ สร้างโค้ด</button>
+        </form>
+        <div class="admin-list" id="discountList"></div>
+      </section>
+    </div>
     <div class="studio-head reveal"><h2 data-i18n="dash_my_addons">แอดออนของคุณ</h2><button class="btn btn-primary btn-sm" onclick="openProductModal()" data-i18n="btn_add_addon">+ เพิ่มแอดออน</button></div>
     <div class="manage" id="creatorList"></div>
   </section>
@@ -892,6 +952,7 @@
       <div class="payment-summary">
         <h3 data-i18n="summary_title">สรุปคำสั่งซื้อ</h3>
         <div class="summary-items" id="summaryItems"></div>
+        <div class="summary-discount" id="summaryDiscount" hidden><span id="summaryDiscountLabel"></span><span>-฿<span id="summaryDiscountAmount">0.00</span></span></div>
         <div class="summary-total">
           <span data-i18n="summary_total">ยอดรวมทั้งหมด</span>
           <span class="amount">฿<span id="summaryTotal">0</span></span>
@@ -906,6 +967,11 @@
         <div class="wallet-balance-box" id="walletCheckoutBox">ยอดคงเหลือ: <strong>฿<span id="checkoutWalletBalance">0.00</span></strong></div>
       </div>
       <div class="qr-section" id="promptPaySection" style="margin-top:20px;display:none">
+        <div class="discount-row">
+          <input type="text" id="discountInput" placeholder="โค้ดส่วนลด" maxlength="32" autocomplete="off">
+          <button type="button" class="btn btn-ghost btn-sm" id="discountBtn" onclick="toggleDiscount()">ใช้โค้ด</button>
+        </div>
+        <p class="hint" id="discountHint" style="margin:6px 0 14px"></p>
         <div class="qr-container">
           <img src="/qrcode.jpg" alt="PromptPay QR" class="qr-code">
           <div class="qr-info">
@@ -1075,6 +1141,10 @@
         <div><label data-i18n="label_price">ราคา (บาท)</label><input type="number" step="0.01" min="0" max="100000" id="pPrice" placeholder="0.00" required></div>
         <div><label data-i18n="label_category">หมวดหมู่</label><select id="pCategory"><option>Addons</option><option>Worlds</option><option>Items</option><option>Textures</option><option>Other</option></select></div>
       </div>
+      <div class="form-group" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div><label>แท็ก</label><input type="text" id="pTags" placeholder="เช่น ดาบ, มอนสเตอร์, survival"><p class="hint">คั่นด้วยจุลภาค สูงสุด 10 แท็ก</p></div>
+        <div><label>เวอร์ชันเกมที่รองรับ</label><input type="text" id="pGameVersions" placeholder="เช่น 1.21, 1.20.80"><p class="hint">คั่นด้วยจุลภาค</p></div>
+      </div>
       <div class="form-group"><label data-i18n="label_thumb">ภาพปก</label>
         <div class="file-zone" id="pThumbZone" onclick="event.stopPropagation();document.getElementById('pThumb').click()">
           <p id="thumbHint" data-i18n="ph_thumb_zone">🖼️ คลิกหรือวางรูป</p><img id="thumbPrev" class="prev" alt="Thumbnail preview"></div>
@@ -1084,6 +1154,10 @@
           <p id="fileHint" data-i18n="ph_file_zone">📦 คลิกหรือวางไฟล์แอดออน</p></div>
         <input type="file" id="pFile" hidden><p class="hint" data-i18n="hint_file">.mcaddon, .mcpack, .mcworld, .zip (สูงสุด 50MB)</p>
         <p class="file-error" id="fileError"></p></div>
+      <div class="form-group" style="display:grid;grid-template-columns:1fr 2fr;gap:12px">
+        <div><label>เวอร์ชันแอดออน</label><input type="text" id="pVersion" placeholder="1.0.0" maxlength="32"><p class="hint" id="pVersionHint">เวอร์ชันแรก</p></div>
+        <div><label>Changelog</label><textarea id="pChangelog" rows="2" maxlength="5000" placeholder="มีอะไรใหม่ในเวอร์ชันนี้"></textarea></div>
+      </div>
       <button type="submit" class="btn btn-primary w100" data-i18n="btn_publish">บันทึก & เผยแพร่</button>
     </form>
     <div class="media-manager" id="mediaManager" style="display:none">
@@ -1128,6 +1202,7 @@
   const normCat = c => MAIN_CATS.includes(c) ? c : 'Other';
 
   let currentUser = null, isOwner = false, isSignUp = false, allProducts = [], currentSort = 'new', currentCategory = 'All';
+  let currentTag = '', currentGameVersion = '', appliedDiscount = null;
   const STORE_PAGE_SIZE = 24;
   let storeNextOffset = 0, storeHasMore = false, storePageLoading = false;
   let storeRequestId = 0, storeAbortController = null;
@@ -1520,6 +1595,7 @@ async function initAuth() {
     $('walletCheckoutBox').style.display = method==='wallet' ? 'block' : 'none';
     $('verifyBtn').disabled = method==='promptpay' ? !uploadedSlip : false;
     $('verifyBtn').textContent = method==='wallet' ? '💳 ชำระด้วย Wallet' : t('btn_confirm_pay');
+    if ($('summaryItems')) renderPaymentSummary();
   }
 
   function saveDiscovery() {
@@ -1940,6 +2016,35 @@ async function initAuth() {
     }));
   }
 
+  // ---- tags / game version filters ----
+  async function loadFacets() {
+    try {
+      const res = await fetch('/api/products/facets');
+      if (!res.ok) return;
+      const f = await res.json();
+      const sel = $('gameVersionSelect');
+      sel.innerHTML = `<option value="">${currentLang === 'th' ? 'ทุกเวอร์ชันเกม' : 'All game versions'}</option>` +
+        (f.gameVersions || []).map(v => `<option value="${esc(v)}"${v === currentGameVersion ? ' selected' : ''}>MC ${esc(v)}</option>`).join('');
+      renderTagFilters(f.tags || []);
+      $('filterRow').hidden = !(f.tags?.length || f.gameVersions?.length);
+    } catch {}
+  }
+  let facetTags = [];
+  function renderTagFilters(tags) {
+    if (tags) facetTags = tags;
+    const list = currentTag && !facetTags.includes(currentTag) ? [currentTag, ...facetTags] : facetTags;
+    $('tagFilterRow').innerHTML = list.map(t => `<button type="button" class="tag-chip${t === currentTag ? ' active' : ''}" data-tag="${esc(t)}">#${esc(t)}</button>`).join('');
+    $('tagFilterRow').querySelectorAll('[data-tag]').forEach(b => b.addEventListener('click', () => setTagFilter(b.dataset.tag === currentTag ? '' : b.dataset.tag)));
+  }
+  function setTagFilter(tag) {
+    currentTag = tag || '';
+    renderTagFilters();
+    $('filterRow').hidden = false;
+    loadStorePage({ reset: true });
+  }
+  function setGameVersion(v) { currentGameVersion = v || ''; loadStorePage({ reset: true }); }
+  const starText = (avg) => { const n = Math.round(Number(avg) || 0); return '★'.repeat(n) + '☆'.repeat(5 - n); };
+
   function updateSearchState() {
     const hasText = $('searchInput').value.trim().length > 0;
     document.querySelector('.search').classList.toggle('has-text', hasText);
@@ -1951,6 +2056,8 @@ async function initAuth() {
     const q = $('searchInput')?.value.trim() || '';
     if (q) params.set('q', q);
     if (currentCategory !== 'All') params.set('category', currentCategory);
+    if (currentTag) params.set('tag', currentTag);
+    if (currentGameVersion) params.set('gameVersion', currentGameVersion);
     params.set('sort', currentSort);
     params.set('limit', String(STORE_PAGE_SIZE));
     return params;
@@ -2005,6 +2112,11 @@ async function initAuth() {
           <div>
             <div class="title-row"><h3>${esc(p.name)}</h3><span class="detail-cat">${esc(labels[normCat(p.category)] || normCat(p.category))}</span></div>
             <p class="creator">${esc(p.description || (currentLang === 'th' ? 'ไม่มีคำอธิบาย' : 'No description'))}</p>
+            <div class="rating-line">
+              ${p.rating_count ? `<span class="stars" title="${Number(p.rating_avg).toFixed(1)}">${starText(p.rating_avg)}</span><span>${Number(p.rating_avg).toFixed(1)} (${p.rating_count})</span>` : ''}
+              ${p.download_count ? `<span>⬇ ${Number(p.download_count).toLocaleString()}</span>` : ''}
+              ${(p.game_versions || [])[0] ? `<span>MC ${esc(p.game_versions[0])}</span>` : ''}
+            </div>
           </div>
           <div class="card-foot">
             <span class="price">${free ? (currentLang === 'th' ? '🎁 ฟรี' : '🎁 Free') : `฿${price.toFixed(2)}`}</span>
@@ -2218,6 +2330,15 @@ async function initAuth() {
         <span class="detail-cat">${esc(labels[normCat(p.category)] || normCat(p.category))}</span>
         ${owned ? `<span class="owned-tag">✓ ${currentLang === 'th' ? 'มีแล้ว' : 'Owned'}</span>` : ''}
       </div>
+      <div class="rating-line" style="font-size:.8rem;margin:2px 0 8px">
+        ${p.rating_count ? `<span class="stars">${starText(p.rating_avg)}</span><span>${Number(p.rating_avg).toFixed(1)} · ${p.rating_count} ${currentLang === 'th' ? 'รีวิว' : 'reviews'}</span>` : `<span>${currentLang === 'th' ? 'ยังไม่มีรีวิว' : 'No reviews yet'}</span>`}
+        <span>⬇ ${Number(p.download_count || 0).toLocaleString()} ${currentLang === 'th' ? 'ดาวน์โหลด' : 'downloads'}</span>
+        ${p.current_version ? `<span>v${esc(p.current_version)}</span>` : ''}
+      </div>
+      ${(p.tags || []).length || (p.game_versions || []).length ? `<div class="tag-row">
+        ${(p.game_versions || []).map(v => `<span class="tag-chip gv">MC ${esc(v)}</span>`).join('')}
+        ${(p.tags || []).map(t => `<button type="button" class="tag-chip" data-detail-tag="${esc(t)}">#${esc(t)}</button>`).join('')}
+      </div>` : ''}
       <div class="detail-actions">
         ${owned
           ? `<button class="btn btn-primary" data-action="download" data-product-id="${p.id}" data-product-name="${esc(p.name)}">⬇️ ${currentLang === 'th' ? 'ดาวน์โหลด' : 'Download'}</button>
@@ -2225,6 +2346,7 @@ async function initAuth() {
           : (free
             ? `<button class="btn btn-primary" id="claimBtn" data-product-id="${p.id}" data-product-name="${esc(p.name)}" data-product-price="0" data-product-thumb="${p.thumbnail_url || ''}">🎁 ${currentLang === 'th' ? 'รับทันที' : 'Claim Now'}</button>`
             : `<button class="btn btn-primary" id="addToCartBtn" data-product-id="${p.id}" data-product-name="${esc(p.name)}" data-product-price="${parseFloat(p.price)}" data-product-thumb="${p.thumbnail_url || ''}"> ${currentLang === 'th' ? 'เพิ่มลงตะกร้า' : 'Add to Cart'}</button>`)}
+        <button class="btn btn-ghost" id="shareBtn">🔗 ${currentLang === 'th' ? 'แชร์' : 'Share'}</button>
       </div>
       <div class="detail-specs">
         <div class="detail-spec"><small>${currentLang === 'th' ? 'หมวดหมู่' : 'Category'}</small><strong>${esc(labels[normCat(p.category)] || normCat(p.category))}</strong></div>
@@ -2232,6 +2354,16 @@ async function initAuth() {
         <div class="detail-spec"><small>${currentLang === 'th' ? 'ราคา' : 'Price'}</small><strong>${free ? (currentLang === 'th' ? 'ฟรี' : 'Free') : `฿${parseFloat(p.price).toFixed(2)}`}</strong></div>
         <div class="detail-spec"><small>${currentLang === 'th' ? 'ไฟล์' : 'Content'}</small><strong>Minecraft Bedrock</strong></div>
       </div>
+      <div class="detail-section" id="versionsSection" hidden>
+        <h3>📝 ${currentLang === 'th' ? 'เวอร์ชัน & Changelog' : 'Versions & changelog'}</h3>
+        <div id="versionsList"></div>
+      </div>
+      <div class="detail-section">
+        <h3>⭐ ${currentLang === 'th' ? 'รีวิว' : 'Reviews'}</h3>
+        <div id="reviewFormBox"></div>
+        <div id="reviewsList"><small style="color:var(--muted)">${currentLang === 'th' ? 'กำลังโหลด…' : 'Loading…'}</small></div>
+      </div>
+      <div style="margin-top:14px;text-align:right"><button type="button" class="link-btn" id="reportBtn">🚩 ${currentLang === 'th' ? 'รายงานสินค้านี้' : 'Report this product'}</button></div>
       <div class="detail-discovery">
         <h3>${currentLang === 'th' ? 'สินค้าใกล้เคียง' : 'Related products'}</h3>
         <div class="related-grid" id="relatedGrid">${allProducts.filter(x => String(x.id) !== String(p.id) && normCat(x.category) === normCat(p.category)).slice(0, 3).map(x => miniProductMarkup(x)).join('') || `<small style="color:var(--muted)">${currentLang === 'th' ? 'ยังไม่มีสินค้าใกล้เคียง' : 'No related products yet'}</small>`}</div>
@@ -2264,6 +2396,127 @@ async function initAuth() {
         closeModal('detailModal');
       });
     }
+
+    $('shareBtn').addEventListener('click', () => shareProduct(p));
+    $('reportBtn').addEventListener('click', () => reportProduct(p));
+    $('detailBody').querySelectorAll('[data-detail-tag]').forEach(b => b.addEventListener('click', () => {
+      closeModal('detailModal'); switchView('store'); setTagFilter(b.dataset.detailTag);
+    }));
+    loadVersions(p, owned);
+    loadReviews(p, owned);
+  }
+
+  // ---- share ----
+  async function shareProduct(p) {
+    const url = `${location.origin}/p/${encodeURIComponent(p.id)}`;
+    try {
+      if (navigator.share) { await navigator.share({ title: p.name, url }); return; }
+      await navigator.clipboard.writeText(url);
+      showToast(currentLang === 'th' ? 'คัดลอกลิงก์แล้ว' : 'Link copied');
+    } catch (err) {
+      if (err?.name !== 'AbortError') prompt(currentLang === 'th' ? 'คัดลอกลิงก์นี้' : 'Copy this link', url);
+    }
+  }
+
+  // Opens ?product=<id> (from a shared /p/<id> link).
+  async function openProductFromUrl() {
+    const id = new URLSearchParams(location.search).get('product');
+    if (!id) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(id)}`);
+      if (!res.ok) return;
+      const product = normalizeProduct(await res.json());
+      showStore();
+      openProductDetail(product);
+    } catch {}
+  }
+
+  // ---- report ----
+  const REPORT_REASONS = { broken: ['ใช้งานไม่ได้ / ไฟล์เสีย', 'Broken / does not work'], malware: ['ไฟล์อันตราย', 'Malware'], stolen: ['ขโมยผลงานคนอื่น', 'Stolen content'], inappropriate: ['เนื้อหาไม่เหมาะสม', 'Inappropriate'], other: ['อื่น ๆ', 'Other'] };
+  async function reportProduct(p) {
+    if (!currentUser) { openAuthModal(); return; }
+    const keys = Object.keys(REPORT_REASONS);
+    const menu = keys.map((k, i) => `${i + 1}. ${REPORT_REASONS[k][currentLang === 'th' ? 0 : 1]}`).join('\n');
+    const pick = prompt((currentLang === 'th' ? 'เหตุผลในการรายงาน (พิมพ์ตัวเลข)' : 'Reason (enter a number)') + '\n' + menu);
+    if (pick === null) return;
+    const reason = keys[Number(pick) - 1];
+    if (!reason) { showToast(currentLang === 'th' ? 'เลือกตัวเลข 1–5' : 'Choose 1–5', 'warn'); return; }
+    const details = prompt(currentLang === 'th' ? 'รายละเอียดเพิ่มเติม (ไม่บังคับ)' : 'Details (optional)') || '';
+    const session = await ensureSession(); if (!session) return;
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(p.id)}/report`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ reason, details }) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message);
+      showToast(currentLang === 'th' ? 'ส่งรายงานแล้ว ขอบคุณครับ' : 'Report sent. Thank you!');
+    } catch (err) { showToast(err.message || t('msg_network_error'), 'error'); }
+  }
+
+  // ---- versions ----
+  async function loadVersions(p, owned) {
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(p.id)}/versions`);
+      const versions = res.ok ? await res.json() : [];
+      if (window._detailProductId !== p.id || !versions.length) return;
+      $('versionsSection').hidden = false;
+      const fmt = d => new Date(d).toLocaleDateString(currentLang === 'th' ? 'th-TH' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+      $('versionsList').innerHTML = versions.map((v, i) => `
+        <div class="version-item">
+          <div class="version-head"><b>v${esc(v.version)}${i === 0 ? ` <span class="badge pub" style="margin-left:6px">${currentLang === 'th' ? 'ล่าสุด' : 'Latest'}</span>` : ''}</b>
+            <span style="display:flex;gap:10px;align-items:center"><small style="color:var(--muted)">${fmt(v.created_at)}</small>
+            ${owned && i > 0 ? `<button type="button" class="link-btn" data-version-id="${v.id}" data-version="${esc(v.version)}">⬇ ${currentLang === 'th' ? 'โหลดเวอร์ชันนี้' : 'Download'}</button>` : ''}</span></div>
+          ${v.changelog ? `<p class="version-notes">${esc(v.changelog)}</p>` : ''}
+        </div>`).join('');
+      $('versionsList').querySelectorAll('[data-version-id]').forEach(b => b.addEventListener('click', () => secureDownload(p.id, `${p.name} v${b.dataset.version}`, b.dataset.versionId)));
+    } catch {}
+  }
+
+  // ---- reviews ----
+  async function loadReviews(p, owned) {
+    const headers = {};
+    const session = currentUser ? (await supabaseClient.auth.getSession()).data.session : null;
+    if (session) headers.Authorization = `Bearer ${session.access_token}`;
+    let reviews = [];
+    try { const res = await fetch(`/api/products/${encodeURIComponent(p.id)}/reviews`, { headers, cache: 'no-store' }); if (res.ok) reviews = await res.json(); } catch {}
+    if (window._detailProductId !== p.id) return;
+    const mine = reviews.find(r => r.mine);
+    const fmt = d => new Date(d).toLocaleDateString(currentLang === 'th' ? 'th-TH' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    $('reviewsList').innerHTML = reviews.length ? reviews.map(r => `
+      <div class="review-item">
+        <div class="review-meta"><span class="stars">${starText(r.rating)}</span><b style="color:var(--text)">${esc(r.author_name || 'ผู้ใช้')}</b><span>${fmt(r.created_at)}</span>${r.mine ? `<span class="badge pub">${currentLang === 'th' ? 'ของคุณ' : 'You'}</span>` : ''}</div>
+        ${r.body ? `<p>${esc(r.body)}</p>` : ''}
+      </div>`).join('') : `<small style="color:var(--muted)">${currentLang === 'th' ? 'ยังไม่มีรีวิว' : 'No reviews yet'}</small>`;
+
+    const box = $('reviewFormBox');
+    if (!owned) { box.innerHTML = currentUser ? '' : `<small style="color:var(--muted)">${currentLang === 'th' ? 'เข้าสู่ระบบและมีสินค้านี้เพื่อรีวิว' : 'Log in and own this product to review it'}</small>`; return; }
+    let rating = mine?.rating || 0;
+    box.innerHTML = `<div class="review-form">
+      <div class="star-input" role="radiogroup" aria-label="Rating">${[1,2,3,4,5].map(n => `<button type="button" data-star="${n}" aria-label="${n}">★</button>`).join('')}</div>
+      <textarea id="reviewBody" rows="3" maxlength="2000" placeholder="${currentLang === 'th' ? 'เล่าให้คนอื่นฟังหน่อย (ไม่บังคับ)' : 'Tell others what you think (optional)'}">${esc(mine?.body || '')}</textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+        ${mine ? `<button type="button" class="btn btn-ghost btn-sm" id="reviewDelete">${currentLang === 'th' ? 'ลบรีวิว' : 'Delete'}</button>` : ''}
+        <button type="button" class="btn btn-primary btn-sm" id="reviewSave">${mine ? (currentLang === 'th' ? 'อัปเดตรีวิว' : 'Update review') : (currentLang === 'th' ? 'ส่งรีวิว' : 'Post review')}</button>
+      </div></div>`;
+    const paint = () => box.querySelectorAll('[data-star]').forEach(b => b.classList.toggle('on', Number(b.dataset.star) <= rating));
+    box.querySelectorAll('[data-star]').forEach(b => b.addEventListener('click', () => { rating = Number(b.dataset.star); paint(); }));
+    paint();
+    $('reviewSave').addEventListener('click', async () => {
+      if (!rating) { showToast(currentLang === 'th' ? 'เลือกจำนวนดาวก่อน' : 'Pick a star rating', 'warn'); return; }
+      const s2 = await ensureSession(); if (!s2) return;
+      try {
+        const res = await fetch(`/api/products/${encodeURIComponent(p.id)}/reviews`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s2.access_token}` }, body: JSON.stringify({ rating, body: $('reviewBody').value }) });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message);
+        showToast(currentLang === 'th' ? 'บันทึกรีวิวแล้ว' : 'Review saved');
+        invalidateStoreCache(); loadReviews(p, owned);
+      } catch (err) { showToast(err.message || t('msg_network_error'), 'error'); }
+    });
+    $('reviewDelete')?.addEventListener('click', async () => {
+      if (!confirm(currentLang === 'th' ? 'ลบรีวิวของคุณ?' : 'Delete your review?')) return;
+      const s2 = await ensureSession(); if (!s2) return;
+      await fetch(`/api/products/${encodeURIComponent(p.id)}/reviews/mine`, { method: 'DELETE', headers: { Authorization: `Bearer ${s2.access_token}` } }).catch(() => {});
+      invalidateStoreCache(); loadReviews(p, owned);
+    });
   }
 
   function renderGallery() {
@@ -2384,6 +2637,7 @@ async function initAuth() {
   async function goToPayment() {
     if (!cart.length) return showToast(t('msg_empty_cart'), 'warn');
     if (!currentUser) { showToast(t('msg_login_to_pay'), 'warn'); openAuthModal(); return; }
+    appliedDiscount = null; if ($('discountInput')) $('discountInput').value = '';
     if (!(await syncCartWithServer())) return;
     const freeItems = cart.filter(i => Number(i.price) <= 0);
     if (freeItems.length) {
@@ -2412,6 +2666,7 @@ async function initAuth() {
       if (q.owned.length) markProductsOwned(q.owned);
       cart = cart.filter(i => priceOf.has(String(i.id))).map(i => ({ ...i, price: priceOf.get(String(i.id)) }));
       saveCart(); renderCart();
+      if (cart.length < before) appliedDiscount = null;
       if (cart.length < before) showToast(currentLang === 'th' ? 'นำสินค้าที่มีอยู่แล้วหรือถูกลบออกจากตะกร้า' : 'Removed items you already own or that are no longer available', 'warn');
       if (!cart.length) { closeCart(); return false; }
       return true;
@@ -2439,9 +2694,41 @@ async function initAuth() {
     return ['Items', 'Payment', 'Success'][step - 1];
   }
 
+  function cartSubtotal() { return Math.round(cart.reduce((s, i) => s + Number(i.price || 0) * 100, 0)) / 100; }
+  function cartPayable() {
+    const sub = cartSubtotal();
+    return paymentMethod === 'promptpay' && appliedDiscount ? Math.max(0, Math.round((sub - appliedDiscount.amountOff) * 100) / 100) : sub;
+  }
+  async function toggleDiscount() {
+    if (appliedDiscount) { appliedDiscount = null; $('discountInput').value = ''; renderPaymentSummary(); return; }
+    const code = $('discountInput').value.trim().toUpperCase();
+    if (!code) return;
+    const session = await ensureSession(); if (!session) return;
+    const btn = $('discountBtn'); btn.disabled = true;
+    try {
+      const res = await fetch('/api/cart/quote', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ productIds: cart.map(i => i.id), discountCode: code }) });
+      const q = await res.json();
+      if (!res.ok || !q.success) throw new Error(q.message || 'ใช้โค้ดไม่ได้');
+      if (Math.abs(q.subtotal - cartSubtotal()) > 0.001) { await syncCartWithServer(); }
+      appliedDiscount = q.discount;
+      showToast(currentLang === 'th' ? 'ใช้โค้ดส่วนลดแล้ว' : 'Discount applied');
+    } catch (err) { appliedDiscount = null; showToast(err.message, 'error'); }
+    finally { btn.disabled = false; renderPaymentSummary(); }
+  }
+
   function renderPaymentSummary() {
     const summaryItems = $('summaryItems');
-    const total = cart.reduce((s, i) => s + parseFloat(i.price), 0);
+    const total = cartPayable();
+    const hasDiscount = !!appliedDiscount && paymentMethod === 'promptpay';
+    $('summaryDiscount').hidden = !hasDiscount;
+    if (hasDiscount) {
+      $('summaryDiscountLabel').textContent = `🏷️ ${appliedDiscount.code}`;
+      $('summaryDiscountAmount').textContent = Math.min(appliedDiscount.amountOff, cartSubtotal()).toFixed(2);
+    }
+    $('discountBtn').textContent = appliedDiscount ? (currentLang === 'th' ? 'ยกเลิก' : 'Remove') : (currentLang === 'th' ? 'ใช้โค้ด' : 'Apply');
+    $('discountInput').disabled = !!appliedDiscount;
+    $('discountHint').textContent = total === 0 && hasDiscount ? (currentLang === 'th' ? 'โค้ดนี้ครอบคลุมทั้งหมด ไม่ต้องโอน กดยืนยันได้เลย' : 'Fully covered — no transfer needed') : '';
+    if (paymentMethod === 'promptpay' && total === 0 && hasDiscount) $('verifyBtn').disabled = false;
     summaryItems.innerHTML = cart.map(item => `
       <div class="summary-item">
         <b>${esc(item.name)}</b>
@@ -2525,14 +2812,16 @@ async function initAuth() {
       } catch(err) { showToast(err.message||t('msg_network_error'),'error'); btn.disabled=false; btn.textContent='💳 ชำระด้วย Wallet'; }
       return;
     }
-    if (!uploadedSlip) return showToast(t('msg_upload_slip_req'), 'warn');
-    const fd = new FormData(); fd.append('slip', uploadedSlip); fd.append('productIds', JSON.stringify(cart.map(i => i.id)));
-    fd.append('expectedTotal', cart.reduce((s, i) => s + Number(i.price || 0), 0).toFixed(2));
+    const payable = cartPayable();
+    if (!uploadedSlip && payable > 0) return showToast(t('msg_upload_slip_req'), 'warn');
+    const fd = new FormData(); if (uploadedSlip) fd.append('slip', uploadedSlip); fd.append('productIds', JSON.stringify(cart.map(i => i.id)));
+    fd.append('expectedTotal', payable.toFixed(2));
+    if (appliedDiscount) fd.append('discountCode', appliedDiscount.code);
     btn.disabled=true; btn.textContent=t('msg_verifying'); status.className='status-box pending'; status.textContent=currentLang==='th'?'กำลังตรวจสอบสลิป...':'Verifying slip...';
     try {
       const res=await fetch('/api/verify-cart-payment',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`},body:fd}); const data=await res.json();
       if(res.status===409 && (data.missing || data.total!==undefined)){ await syncCartWithServer(); renderPaymentSummary(); }
-      if(data.success){ const purchasedIds=data.purchasedIds||cart.map(i=>i.id); markProductsOwned(purchasedIds); cart=[]; saveCart(); renderCart(); loadUserLibrary({silent:true}).catch(()=>{}); currentCheckoutStep=3; updateCheckoutUI(); showToast(t('msg_verify_success')); }
+      if(data.success){ const purchasedIds=data.purchasedIds||cart.map(i=>i.id); markProductsOwned(purchasedIds); appliedDiscount=null; $('discountInput').value=''; cart=[]; saveCart(); renderCart(); loadUserLibrary({silent:true}).catch(()=>{}); currentCheckoutStep=3; updateCheckoutUI(); showToast(t('msg_verify_success')); }
       else throw new Error(data.message||t('msg_verify_failed'));
     } catch(err){ status.className='status-box error'; status.textContent=err.message||t('msg_network_error'); showToast(err.message||t('msg_network_error'),'error'); btn.disabled=false; btn.textContent=t('btn_confirm_pay'); }
   });
@@ -2553,6 +2842,7 @@ async function initAuth() {
   $('dzFile').addEventListener('change', function () { if (this.files[0]) { openProductModal(); assignFile($('pFile'), this.files[0]); this.value = ''; } });
 
   async function loadCreatorStats() {
+    loadReports(); loadDiscounts();
     if (!requireOwnerClient()) return;
     
     const session = await ensureSession();
@@ -2620,6 +2910,78 @@ async function initAuth() {
     } catch { window._creatorProducts = {}; updateAuthUI(); box.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>${currentLang === 'th' ? 'โหลดไม่สำเร็จ' : 'Load Failed'}</h3></div>`; }
   }
 
+  // ---- owner: reports ----
+  async function ownerFetch(url, opts = {}) {
+    const session = await ensureSession(); if (!session) throw new Error('Login required');
+    const res = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...(opts.headers || {}) } });
+    const data = await res.json();
+    if (!res.ok || data?.success === false) throw new Error(data?.message || 'Failed');
+    return data;
+  }
+  async function loadReports() {
+    if (!isOwner) return;
+    const box = $('reportsList');
+    try {
+      const list = await ownerFetch(`/api/owner/reports?status=${$('reportStatus').value}`);
+      box.innerHTML = list.length ? list.map(r => `
+        <div class="admin-item">
+          <div class="row"><b>${esc(r.products?.name || r.product_id)}</b><span class="badge warn">${esc((REPORT_REASONS[r.reason] || [r.reason])[0])}</span></div>
+          ${r.details ? `<p style="margin:6px 0;color:var(--muted);white-space:pre-wrap">${esc(r.details)}</p>` : ''}
+          <div class="row"><small style="color:var(--muted)">${new Date(r.created_at).toLocaleString('th-TH')}</small>
+            <span style="display:flex;gap:10px">
+              <button type="button" class="link-btn" data-open-product="${esc(r.product_id)}">ดูสินค้า</button>
+              ${r.status === 'open' ? `<button type="button" class="link-btn" data-report="${r.id}" data-status="resolved">✓ แก้แล้ว</button><button type="button" class="link-btn" data-report="${r.id}" data-status="dismissed">ปัดตก</button>` : `<button type="button" class="link-btn" data-report="${r.id}" data-status="open">เปิดอีกครั้ง</button>`}
+            </span></div>
+        </div>`).join('') : '<small style="color:var(--muted)">ไม่มีรายการ</small>';
+      box.querySelectorAll('[data-report]').forEach(b => b.addEventListener('click', async () => {
+        try { await ownerFetch(`/api/owner/reports/${b.dataset.report}`, { method: 'PATCH', body: JSON.stringify({ status: b.dataset.status }) }); loadReports(); }
+        catch (err) { showToast(err.message, 'error'); }
+      }));
+      box.querySelectorAll('[data-open-product]').forEach(b => b.addEventListener('click', async () => {
+        const res = await fetch(`/api/products/${encodeURIComponent(b.dataset.openProduct)}`);
+        if (res.ok) openProductDetail(normalizeProduct(await res.json())); else showToast('สินค้าถูกลบแล้ว', 'warn');
+      }));
+    } catch (err) { box.innerHTML = `<small style="color:var(--danger)">${esc(err.message)}</small>`; }
+  }
+
+  // ---- owner: discount codes ----
+  async function loadDiscounts() {
+    if (!isOwner) return;
+    const box = $('discountList');
+    try {
+      const list = await ownerFetch('/api/owner/discounts');
+      box.innerHTML = list.length ? list.map(d => {
+        const expired = d.expires_at && new Date(d.expires_at) <= new Date();
+        const full = d.max_uses !== null && d.used_count >= d.max_uses;
+        const state = !d.active ? ['off', 'ปิดอยู่'] : expired ? ['off', 'หมดอายุ'] : full ? ['off', 'ใช้ครบ'] : ['pub', 'ใช้งานได้'];
+        return `<div class="admin-item">
+          <div class="row"><b style="font-family:monospace;font-size:.95rem">${esc(d.code)}</b><span class="badge ${state[0]}">${state[1]}</span></div>
+          <div class="row" style="margin-top:4px;color:var(--muted)">
+            <span>${d.kind === 'percent' ? `ลด ${Number(d.value)}%` : `ลด ฿${Number(d.value).toFixed(2)}`}${Number(d.min_total) ? ` • ขั้นต่ำ ฿${Number(d.min_total).toFixed(2)}` : ''}</span>
+            <span>ใช้ไป ${d.used_count}${d.max_uses !== null ? `/${d.max_uses}` : ''}${d.expires_at ? ` • ถึง ${new Date(d.expires_at).toLocaleDateString('th-TH')}` : ''}</span>
+          </div>
+          <div style="text-align:right;margin-top:4px"><button type="button" class="link-btn" data-code="${esc(d.code)}" data-active="${!d.active}">${d.active ? 'ปิดโค้ด' : 'เปิดโค้ด'}</button></div>
+        </div>`;
+      }).join('') : '<small style="color:var(--muted)">ยังไม่มีโค้ด</small>';
+      box.querySelectorAll('[data-code]').forEach(b => b.addEventListener('click', async () => {
+        try { await ownerFetch(`/api/owner/discounts/${encodeURIComponent(b.dataset.code)}`, { method: 'PATCH', body: JSON.stringify({ active: b.dataset.active === 'true' }) }); loadDiscounts(); }
+        catch (err) { showToast(err.message, 'error'); }
+      }));
+    } catch (err) { box.innerHTML = `<small style="color:var(--danger)">${esc(err.message)}</small>`; }
+  }
+  $('discountForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const expires = $('dcExpires').value;
+    try {
+      await ownerFetch('/api/owner/discounts', { method: 'POST', body: JSON.stringify({
+        code: $('dcCode').value, kind: $('dcKind').value, value: $('dcValue').value,
+        minTotal: $('dcMin').value || undefined, maxUses: $('dcMax').value || undefined,
+        expiresAt: expires ? new Date(expires).toISOString() : undefined
+      }) });
+      e.target.reset(); showToast('สร้างโค้ดแล้ว'); loadDiscounts();
+    } catch (err) { showToast(err.message, 'error'); }
+  });
+
   function openProductModal() {
     if (!requireOwnerClient()) return;
     
@@ -2628,6 +2990,8 @@ async function initAuth() {
     $('productForm').reset();
     $('pCategory').value = 'Addons';
     $('pPrice').value = '0.00';
+    $('pTags').value = ''; $('pGameVersions').value = ''; $('pVersion').value = '1.0.0'; $('pChangelog').value = '';
+    $('pVersionHint').textContent = currentLang === 'th' ? 'เวอร์ชันแรก' : 'First release';
     $('fileHint').textContent = t('ph_file_zone');
     $('thumbHint').textContent = t('ph_thumb_zone');
     $('thumbPrev').style.display = 'none';
@@ -2655,6 +3019,9 @@ async function initAuth() {
     $('pName').value = p.name || ''; $('pDesc').value = p.description || '';
     $('pPrice').value = formatPriceField(p.price);
     $('pCategory').value = normCat(p.category);
+    $('pTags').value = (p.tags || []).join(', '); $('pGameVersions').value = (p.game_versions || []).join(', ');
+    $('pVersion').value = ''; $('pChangelog').value = '';
+    $('pVersionHint').textContent = (currentLang === 'th' ? 'ปัจจุบัน ' : 'Current ') + (p.current_version || '—') + (currentLang === 'th' ? ' • ใส่เมื่ออัปไฟล์ใหม่' : ' • fill in when uploading a new file');
     $('fileHint').textContent = currentLang === 'th' ? '📦 เว้นว่างไว้เพื่อใช้ไฟล์เดิม' : '📦 Leave blank to keep existing file';
     $('fileError').style.display = 'none'; $('thumbPrev').style.display = 'none';
     pendingPreviews = []; pendingYouTube = [];
@@ -2754,7 +3121,12 @@ async function initAuth() {
       const price = formatPrice($('pPrice').value) || '0.00';
       if (!(Number(price) >= 0)) { showToast(currentLang === 'th' ? 'ราคาต้องไม่ติดลบ' : 'Price cannot be negative', 'error'); return; }
       if (!id && !$('pFile').files[0]) { showToast(currentLang === 'th' ? 'กรุณาอัปโหลดไฟล์แอดออน' : 'Please upload an addon file', 'error'); return; }
-      const body = { name: $('pName').value.trim(), description: $('pDesc').value.trim(), price, category: $('pCategory').value };
+      const body = { name: $('pName').value.trim(), description: $('pDesc').value.trim(), price, category: $('pCategory').value,
+        tags: $('pTags').value, gameVersions: $('pGameVersions').value };
+      const version = $('pVersion').value.trim();
+      if (id && $('pFile').files[0] && !version) { showToast('ใส่เลขเวอร์ชันใหม่เมื่ออัปไฟล์ใหม่ (เช่น 1.1.0)', 'error'); return; }
+      if (version) body.version = version;
+      if ($('pChangelog').value.trim()) body.changelog = $('pChangelog').value.trim();
       if ($('pFile').files[0]) {
         btn.textContent = currentLang === 'th' ? '⏳ กำลังอัปโหลดไฟล์...' : '⏳ Uploading file...';
         body.filePath = await uploadToStorage('addon', $('pFile').files[0], session);
@@ -2849,12 +3221,12 @@ async function initAuth() {
     } catch { grid.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>${currentLang === 'th' ? 'โหลดไม่สำเร็จ' : 'Load Failed'}</h3></div>`; }
   }
 
-  async function secureDownload(id, name) {
+  async function secureDownload(id, name, versionId = null) {
     try {
       showToast(`${currentLang === 'th' ? 'กำลังสร้างลิงก์ดาวน์โหลด' : 'Generating download link for'} ${name}...`);
       const session = await ensureSession();
       if (!session) return;
-      const res = await fetch('/api/downloads', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` }, body: JSON.stringify({ productId: id }) });
+      const res = await fetch('/api/downloads', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` }, body: JSON.stringify(versionId ? { productId: id, versionId } : { productId: id }) });
       const data = await res.json();
       if (data.success) { const a = document.createElement('a'); a.href = data.url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); showToast(currentLang === 'th' ? 'เริ่มดาวน์โหลด!' : 'Download started!'); }
       else showToast(data.message || (currentLang === 'th' ? 'ดาวน์โหลดไม่สำเร็จ' : 'Download failed'), 'error');
@@ -2985,6 +3357,8 @@ async function initAuth() {
     await initAuth();
     setupRealtime();
     updateLanguage(currentLang);
+    loadFacets();
+    openProductFromUrl();
   })();
   
   if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });

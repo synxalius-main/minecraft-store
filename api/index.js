@@ -126,6 +126,77 @@ function normalizeProductIds(raw) {
 
 const toSatang = (n) => Math.round(Number(n || 0) * 100);
 
+const CATALOG_FIELDS = 'id, name, description, price, thumbnail_url, created_at, updated_at, category, '
+  + 'tags, game_versions, current_version, rating_avg, rating_count, download_count';
+
+// Tags: lowercase words (Thai allowed), max 10 per product.
+function normalizeTag(raw) {
+  const t = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return /^[a-z0-9\u0E00-\u0E7F][a-z0-9\u0E00-\u0E7F _-]{0,23}$/.test(t) ? t : '';
+}
+function parseList(raw) {
+  if (Array.isArray(raw)) return raw;
+  return String(raw || '').split(',');
+}
+function normalizeTags(raw) {
+  return [...new Set(parseList(raw).map(normalizeTag).filter(Boolean))].slice(0, 10);
+}
+const GAME_VERSION_RE = /^1\.\d{1,2}(\.\d{1,3})?$/;
+function normalizeGameVersions(raw) {
+  return [...new Set(parseList(raw).map(v => String(v).trim()).filter(v => GAME_VERSION_RE.test(v)))]
+    .sort(compareVersionsDesc).slice(0, 10);
+}
+function compareVersionsDesc(a, b) {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pb[i] || 0) - (pa[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+// Addon release version, e.g. "1.2.0" or "v2-beta".
+function normalizeReleaseVersion(raw) {
+  const v = String(raw || '').trim();
+  return /^[0-9A-Za-z][0-9A-Za-z._-]{0,31}$/.test(v) ? v : '';
+}
+
+// ==========================================
+// DISCOUNT CODES
+// ==========================================
+const normalizeCode = (raw) => String(raw || '').trim().toUpperCase();
+
+// Returns { code, amountOff (baht) } for a valid code, or throws HttpError explaining why not.
+async function evaluateDiscount(rawCode, userId, paidTotal) {
+  const code = normalizeCode(rawCode);
+  if (!/^[A-Z0-9_-]{3,32}$/.test(code)) throw new HttpError(400, 'โค้ดส่วนลดไม่ถูกต้อง');
+  const { data: dc, error } = await supabase.from('discount_codes').select('*').eq('code', code).maybeSingle();
+  if (error) throw error;
+  if (!dc || !dc.active) throw new HttpError(400, 'ไม่พบโค้ดส่วนลดนี้');
+  if (dc.expires_at && new Date(dc.expires_at) <= new Date()) throw new HttpError(400, 'โค้ดนี้หมดอายุแล้ว');
+  if (dc.max_uses !== null && dc.used_count >= dc.max_uses) throw new HttpError(400, 'โค้ดนี้ถูกใช้ครบแล้ว');
+  if (toSatang(paidTotal) < toSatang(dc.min_total)) throw new HttpError(400, `โค้ดนี้ใช้ได้เมื่อยอดขั้นต่ำ ฿${Number(dc.min_total).toFixed(2)}`);
+  const { data: used } = await supabase.from('discount_redemptions').select('id').eq('code', code).eq('user_id', userId).maybeSingle();
+  if (used) throw new HttpError(400, 'คุณใช้โค้ดนี้ไปแล้ว');
+
+  const totalSatang = toSatang(paidTotal);
+  const offSatang = dc.kind === 'percent'
+    ? Math.floor(totalSatang * Number(dc.value) / 100)
+    : Math.min(totalSatang, toSatang(dc.value));
+  return { code, amountOff: offSatang / 100 };
+}
+
+// Spreads a discount over the paid items (in satang) so purchases.amount_paid adds up to what was paid.
+function applyDiscountToItems(items, amountOff) {
+  const total = items.reduce((s, p) => s + toSatang(p.price), 0);
+  let left = toSatang(amountOff);
+  return items.map((p, i) => {
+    const price = toSatang(p.price);
+    const off = i === items.length - 1 ? left : Math.min(left, Math.floor(toSatang(amountOff) * price / (total || 1)));
+    left -= off;
+    return { ...p, pay: (price - off) / 100 };
+  });
+}
+
 // ==========================================
 // SLIP VERIFICATION (SlipOK)
 // ==========================================
@@ -233,7 +304,7 @@ async function releaseSlip(transRef) {
 // CART HELPERS
 // ==========================================
 // Splits a cart into what the user still needs, using current DB prices.
-async function quoteCart(userId, productIds) {
+async function quoteCart(userId, productIds, discountCode = '') {
   const { data: products, error } = await supabase
     .from('products').select('id, name, price, thumbnail_url').in('id', productIds);
   if (error) throw error;
@@ -248,8 +319,11 @@ async function quoteCart(userId, productIds) {
   const toBuy = [...found.values()].filter(p => !ownedSet.has(String(p.id)));
   const free = toBuy.filter(p => toSatang(p.price) === 0);
   const paid = toBuy.filter(p => toSatang(p.price) > 0);
-  const total = paid.reduce((s, p) => s + toSatang(p.price), 0) / 100;
-  return { missing, owned: [...ownedSet], free, paid, total };
+  const subtotal = paid.reduce((s, p) => s + toSatang(p.price), 0) / 100;
+  let discount = null;
+  if (discountCode && paid.length) discount = await evaluateDiscount(discountCode, userId, subtotal);
+  const total = (toSatang(subtotal) - toSatang(discount?.amountOff || 0)) / 100;
+  return { missing, owned: [...ownedSet], free, paid, subtotal, discount, total };
 }
 
 // Inserts purchases, skipping any row the user already owns (unique user_id+product_id).
@@ -355,8 +429,10 @@ app.get('/api/products', async (req, res) => {
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
     const q = String(req.query.q || '').trim().slice(0, 80);
     const category = String(req.query.category || '').trim();
-    const sort = ['new', 'priceAsc', 'priceDesc'].includes(req.query.sort) ? req.query.sort : 'new';
-    const cacheKey = JSON.stringify({ limit, offset, q, category, sort });
+    const sort = ['new', 'priceAsc', 'priceDesc', 'popular', 'rating'].includes(req.query.sort) ? req.query.sort : 'new';
+    const tag = normalizeTag(req.query.tag);
+    const gameVersion = GAME_VERSION_RE.test(String(req.query.gameVersion || '')) ? String(req.query.gameVersion) : '';
+    const cacheKey = JSON.stringify({ limit, offset, q, category, sort, tag, gameVersion });
     const cached = productApiCache.get(cacheKey);
     if (cached && Date.now() - cached.time < PRODUCT_CACHE_TTL) {
       res.set('Cache-Control', 'public, max-age=5, stale-while-revalidate=30');
@@ -366,7 +442,7 @@ app.get('/api/products', async (req, res) => {
 
     let query = supabase
       .from('products')
-      .select('id, name, description, price, thumbnail_url, created_at, category');
+      .select(CATALOG_FIELDS);
 
     if (q) {
       const safe = q.replace(/[%_,]/g, c => `\\${c}`);
@@ -379,7 +455,14 @@ app.get('/api/products', async (req, res) => {
       query = query.not('category', 'in', '("Addons","Worlds","Items","Textures")');
     }
 
-    if (sort === 'priceAsc') {
+    if (tag) query = query.contains('tags', [tag]);
+    if (gameVersion) query = query.contains('game_versions', [gameVersion]);
+
+    if (sort === 'popular') {
+      query = query.order('download_count', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false });
+    } else if (sort === 'rating') {
+      query = query.order('rating_avg', { ascending: false }).order('rating_count', { ascending: false }).order('id', { ascending: false });
+    } else if (sort === 'priceAsc') {
       query = query.order('price', { ascending: true }).order('created_at', { ascending: false }).order('id', { ascending: false });
     } else if (sort === 'priceDesc') {
       query = query.order('price', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false });
@@ -405,6 +488,46 @@ app.get('/api/products', async (req, res) => {
     res.json(payload);
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Tags and game versions in use, for the store filters.
+let facetsCache = null;
+app.get('/api/products/facets', async (req, res) => {
+  try {
+    if (!facetsCache || Date.now() - facetsCache.time > 60000) {
+      const { data, error } = await supabase.from('products').select('tags, game_versions').limit(2000);
+      if (error) throw error;
+      const tagCount = new Map();
+      const versions = new Set();
+      for (const row of data || []) {
+        (row.tags || []).forEach(t => tagCount.set(t, (tagCount.get(t) || 0) + 1));
+        (row.game_versions || []).forEach(v => versions.add(v));
+      }
+      facetsCache = {
+        time: Date.now(),
+        payload: {
+          tags: [...tagCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([t]) => t),
+          gameVersions: [...versions].sort(compareVersionsDesc)
+        }
+      };
+    }
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    res.json(facetsCache.payload);
+  } catch (error) {
+    sendError(res, error, 'Could not load filters.');
+  }
+});
+
+app.get('/api/products/:id', async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('products').select(CATALOG_FIELDS).eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ success: false, message: 'Product not found.' });
+    res.set('Cache-Control', 'public, max-age=10, stale-while-revalidate=60');
+    res.json(data);
+  } catch (error) {
+    sendError(res, error, 'Could not load product.');
   }
 });
 
@@ -616,14 +739,18 @@ function readProductFields(body, existing = null) {
   if (!existing || body.category) {
     out.category = String(body.category || 'Addons').trim().slice(0, 40) || 'Addons';
   }
+  if (!existing || body.tags !== undefined) out.tags = normalizeTags(body.tags);
+  if (!existing || body.gameVersions !== undefined) out.game_versions = normalizeGameVersions(body.gameVersions);
   return out;
 }
 
 // Step 2: create the product from the uploaded paths.
-// Body: { name, description, price, category, filePath, thumbnailPath? }
+// Body: { name, description, price, category, tags, gameVersions, filePath, thumbnailPath?, version?, changelog? }
 app.post('/api/creator/products', requireOwner, async (req, res) => {
   try {
     const fields = readProductFields(req.body || {});
+    const version = req.body.version ? normalizeReleaseVersion(req.body.version) : '1.0.0';
+    if (!version) return res.status(400).json({ success: false, message: 'เวอร์ชันใช้ได้แค่ A-Z, 0-9, . - _ (เช่น 1.0.0)' });
     if (!req.body?.filePath) return res.status(400).json({ success: false, message: 'Addon file is required.' });
     const filePath = await verifyUpload('addon', req.body.filePath, req.user.id);
 
@@ -637,17 +764,24 @@ app.post('/api/creator/products', requireOwner, async (req, res) => {
       creator_id: req.user.id,
       ...fields,
       thumbnail_url: thumbnailUrl,
-      file_path: filePath
+      file_path: filePath,
+      current_version: version
     }]).select('id, name, description, price, thumbnail_url');
     if (error) throw error;
-    productApiCache.clear();
+    const { error: vErr } = await supabase.from('product_versions').insert([{
+      product_id: data[0].id, version, file_path: filePath,
+      changelog: String(req.body.changelog || '').trim().slice(0, 5000)
+    }]);
+    if (vErr) console.error('version row failed', vErr.message);
+    productApiCache.clear(); facetsCache = null;
     res.json({ success: true, product: data[0] });
   } catch (error) {
     sendError(res, error, 'Could not create product.');
   }
 });
 
-// Body: any of { name, description, price, category, filePath, thumbnailPath }
+// Body: any of { name, description, price, category, tags, gameVersions, thumbnailPath }
+// plus { filePath, version, changelog } to publish a new release.
 app.put('/api/creator/products/:id', requireOwner, async (req, res) => {
   try {
     const { id } = req.params;
@@ -656,12 +790,20 @@ app.put('/api/creator/products/:id', requireOwner, async (req, res) => {
     if (findErr || !existing) return res.status(403).json({ success: false, message: 'Not your product.' });
 
     const updates = readProductFields(req.body || {}, existing);
-    const oldObjects = { addon: null, thumb: null };
+    const oldObjects = { thumb: null };
+    let newVersion = null;
 
     if (req.body.filePath && req.body.filePath !== existing.file_path) {
+      const version = normalizeReleaseVersion(req.body.version);
+      if (!version) return res.status(400).json({ success: false, message: 'ใส่เลขเวอร์ชันใหม่เมื่ออัปไฟล์ใหม่ (เช่น 1.1.0)' });
+      if (version === existing.current_version) return res.status(400).json({ success: false, message: 'เวอร์ชันใหม่ต้องไม่ซ้ำกับเวอร์ชันปัจจุบัน' });
+      const { data: dup } = await supabase.from('product_versions').select('id').eq('product_id', id).eq('version', version).maybeSingle();
+      if (dup) return res.status(400).json({ success: false, message: 'มีเวอร์ชันนี้อยู่แล้ว' });
       updates.file_path = await verifyUpload('addon', req.body.filePath, req.user.id);
-      oldObjects.addon = existing.file_path;
+      updates.current_version = version;
+      newVersion = { product_id: id, version, file_path: updates.file_path, changelog: String(req.body.changelog || '').trim().slice(0, 5000) };
     }
+    updates.updated_at = new Date().toISOString();
     if (req.body.thumbnailPath) {
       const thumbPath = await verifyUpload('thumbnail', req.body.thumbnailPath, req.user.id);
       updates.thumbnail_url = supabase.storage.from('thumbnails').getPublicUrl(thumbPath).data.publicUrl;
@@ -671,10 +813,13 @@ app.put('/api/creator/products/:id', requireOwner, async (req, res) => {
     const { data, error } = await supabase.from('products').update(updates).eq('id', id).select('id, name, description, price, thumbnail_url');
     if (error) throw error;
 
-    // Only remove the old files once the row points at the new ones.
-    await removeObjects('addons', [oldObjects.addon]);
+    // Older addon files stay: they belong to earlier rows in product_versions.
+    if (newVersion) {
+      const { error: vErr } = await supabase.from('product_versions').insert([newVersion]);
+      if (vErr) console.error('version row failed', vErr.message);
+    }
     await removeObjects('thumbnails', [oldObjects.thumb]);
-    productApiCache.clear();
+    productApiCache.clear(); facetsCache = null;
     res.json({ success: true, product: data[0] });
   } catch (error) {
     sendError(res, error, 'Could not update product.');
@@ -731,9 +876,15 @@ app.delete('/api/creator/products/:id', requireOwner, async (req, res) => {
       .select('id, file_path, thumbnail_url').eq('id', req.params.id).eq('creator_id', req.user.id).maybeSingle();
     if (!existing) return res.status(404).json({ success: false, message: 'Product not found.' });
 
+    const { count: sold } = await supabase.from('purchases')
+      .select('id', { count: 'exact', head: true }).eq('product_id', existing.id);
+    if (sold) return res.status(409).json({ success: false, message: `สินค้านี้มีคนซื้อแล้ว ${sold} คน ลบไม่ได้ (ลูกค้าจะเสียสิทธิ์ดาวน์โหลด)` });
+
     const { data: media, error: mediaErr } = await supabase
       .from('product_media').select('*').eq('product_id', existing.id);
     if (mediaErr) throw mediaErr;
+    const { data: versions } = await supabase
+      .from('product_versions').select('file_path').eq('product_id', existing.id);
 
     // Delete DB rows first; files are removed only after the product row is really gone,
     // so a failed delete never leaves a live product without its files.
@@ -743,16 +894,19 @@ app.delete('/api/creator/products/:id', requireOwner, async (req, res) => {
     }
     const { error } = await supabase.from('products').delete().eq('id', existing.id).eq('creator_id', req.user.id);
     if (error) {
-      if (media?.length) await supabase.from('product_media').insert(media);
+      if (media?.length) await supabase.from('product_media').insert(media.map(({ id, ...m }) => m));
+      if (error.code === '23503') {
+        return res.status(409).json({ success: false, message: 'สินค้านี้มีคนซื้อแล้ว ลบไม่ได้ (ลูกค้าจะเสียสิทธิ์ดาวน์โหลด)' });
+      }
       throw error;
     }
 
-    await removeObjects('addons', [existing.file_path]);
+    await removeObjects('addons', [existing.file_path, ...(versions || []).map(v => v.file_path)]);
     await removeObjects('thumbnails', [
       thumbnailPathFromUrl(existing.thumbnail_url),
       ...(media || []).filter(m => m.media_type === 'image').map(m => thumbnailPathFromUrl(m.media_url))
     ]);
-    productApiCache.clear();
+    productApiCache.clear(); facetsCache = null;
     res.json({ success: true, message: 'Product deleted.' });
   } catch (error) {
     sendError(res, error, 'Could not delete product.');
@@ -794,6 +948,8 @@ app.post('/api/wallet/pay', requireAuth, async (req, res) => {
   try {
     const productIds = normalizeProductIds(req.body.productIds);
     if (!productIds) return res.status(400).json({ success: false, message: 'Cart is empty.' });
+    // wallet_pay_for_products charges list prices inside the database, so codes are PromptPay-only for now.
+    if (req.body.discountCode) return res.status(400).json({ success: false, message: 'โค้ดส่วนลดใช้ได้กับการจ่ายด้วย PromptPay เท่านั้น' });
 
     const quote = await quoteCart(req.user.id, productIds);
     if (quote.missing.length) return res.status(409).json({ success: false, message: 'Some items are no longer available.', missing: quote.missing });
@@ -818,8 +974,8 @@ app.post('/api/cart/quote', requireAuth, async (req, res) => {
   try {
     const productIds = normalizeProductIds(req.body.productIds);
     if (!productIds) return res.status(400).json({ success: false, message: 'Cart is empty.' });
-    const q = await quoteCart(req.user.id, productIds);
-    res.json({ success: true, missing: q.missing, owned: q.owned, free: q.free, paid: q.paid, total: q.total });
+    const q = await quoteCart(req.user.id, productIds, req.body.discountCode);
+    res.json({ success: true, missing: q.missing, owned: q.owned, free: q.free, paid: q.paid, subtotal: q.subtotal, discount: q.discount, total: q.total });
   } catch (error) {
     sendError(res, error, 'Could not price the cart.');
   }
@@ -831,7 +987,7 @@ app.post('/api/verify-cart-payment', requireAuth, upload.single('slip'), async (
     const productIds = normalizeProductIds(req.body.productIds);
     if (!productIds) return res.status(400).json({ success: false, message: 'Missing cart.' });
 
-    const quote = await quoteCart(req.user.id, productIds);
+    const quote = await quoteCart(req.user.id, productIds, req.body.discountCode);
     if (quote.missing.length) {
       return res.status(409).json({ success: false, message: 'Some items are no longer available. Please review your cart.', missing: quote.missing });
     }
@@ -845,21 +1001,37 @@ app.post('/api/verify-cart-payment', requireAuth, upload.single('slip'), async (
     if (!quote.paid.length) {
       return res.json({ success: true, message: 'Nothing to pay for.', count: 0, purchasedIds: alreadyOwned });
     }
-    if (!req.file) return res.status(400).json({ success: false, message: 'Missing slip.' });
+    const paidItems = applyDiscountToItems(quote.paid, quote.discount?.amountOff || 0);
+    const purchasedIds = [...alreadyOwned, ...quote.paid.map(p => String(p.id))];
+    const rowsFor = (transRef) => paidItems.map(item => ({
+      user_id: req.user.id, product_id: item.id, trans_ref: transRef, amount_paid: item.pay
+    }));
 
+    // A code that covers the whole cart: nothing to transfer, the redemption is the payment.
+    if (toSatang(quote.total) === 0) {
+      const ref = `DISCOUNT-${quote.discount.code}-${req.user.id}-${Date.now()}`;
+      const { data: ok, error } = await supabase.rpc('redeem_discount', { p_code: quote.discount.code, p_user_id: req.user.id, p_trans_ref: ref, p_amount_off: quote.discount.amountOff });
+      if (error) throw error;
+      if (!ok) return res.status(400).json({ success: false, message: 'โค้ดนี้ใช้ไม่ได้แล้ว' });
+      await grantPurchases(rowsFor(ref));
+      return res.json({ success: true, message: 'Redeemed!', count: quote.paid.length, purchasedIds });
+    }
+
+    if (!req.file) return res.status(400).json({ success: false, message: 'Missing slip.' });
     const { transRef } = await verifySlip(req.file, quote.total);
     await claimSlip(transRef, req.user.id, 'cart', quote.total);
     claimed = transRef;
 
-    await grantPurchases(quote.paid.map(item => ({
-      user_id: req.user.id,
-      product_id: item.id,
-      trans_ref: transRef,
-      amount_paid: item.price
-    })));
+    await grantPurchases(rowsFor(transRef));
     claimed = null;
 
-    res.json({ success: true, message: 'Payment verified!', count: quote.paid.length, purchasedIds: [...alreadyOwned, ...quote.paid.map(p => String(p.id))] });
+    if (quote.discount) {
+      // The buyer already paid the discounted price, so a code that ran out in the meantime is only logged.
+      const { data: ok, error } = await supabase.rpc('redeem_discount', { p_code: quote.discount.code, p_user_id: req.user.id, p_trans_ref: transRef, p_amount_off: quote.discount.amountOff });
+      if (error || !ok) console.warn('Discount redemption after payment failed', quote.discount.code, transRef, error?.message);
+    }
+
+    res.json({ success: true, message: 'Payment verified!', count: quote.paid.length, purchasedIds });
   } catch (error) {
     if (claimed && !error?.partial) await releaseSlip(claimed);
     sendError(res, error, 'Server verification error.');
@@ -881,24 +1053,245 @@ app.get('/api/user/library', requireAuth, async (req, res) => {
   }
 });
 
+// Body: { productId, versionId? } — versionId downloads an older release.
 app.post('/api/downloads', requireAuth, async (req, res) => {
   try {
-    const { productId } = req.body;
+    const { productId, versionId } = req.body;
+    if (!productId) return res.status(400).json({ success: false, message: 'Missing product.' });
     const { data: owned } = await supabase.from('purchases')
       .select('id').eq('user_id', req.user.id).eq('product_id', productId).maybeSingle();
     if (!owned) return res.status(403).json({ success: false, message: 'Purchase not found.' });
 
     const { data: product } = await supabase.from('products')
-      .select('file_path, name').eq('id', productId).single();
-    if (!product?.file_path) return res.status(404).json({ success: false, message: 'File missing.' });
+      .select('file_path, name, current_version').eq('id', productId).single();
+    let filePath = product?.file_path;
+    let version = product?.current_version || '';
+    if (versionId) {
+      const { data: v } = await supabase.from('product_versions')
+        .select('file_path, version').eq('id', versionId).eq('product_id', productId).maybeSingle();
+      if (!v) return res.status(404).json({ success: false, message: 'Version not found.' });
+      filePath = v.file_path; version = v.version;
+    }
+    if (!filePath) return res.status(404).json({ success: false, message: 'File missing.' });
 
     const { data: signed, error } = await supabase.storage
-      .from('addons').createSignedUrl(product.file_path, 3600);
+      .from('addons').createSignedUrl(filePath, 3600);
     if (error) throw error;
 
-    res.json({ success: true, name: product.name, url: signed.signedUrl });
+    // Counts each user once per product (see product_downloads trigger).
+    const { error: dlErr } = await supabase.from('product_downloads')
+      .insert([{ product_id: productId, user_id: req.user.id }]);
+    if (dlErr && dlErr.code !== '23505') console.error('download count failed', dlErr.message);
+
+    res.json({ success: true, name: product.name, version, url: signed.signedUrl });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendError(res, error, 'Download failed.');
+  }
+});
+
+// ========== VERSIONS / CHANGELOG ==========
+app.get('/api/products/:id/versions', async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('product_versions')
+      .select('id, version, changelog, created_at')
+      .eq('product_id', req.params.id).order('created_at', { ascending: false }).limit(50);
+    if (error) throw error;
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    res.json(data || []);
+  } catch (error) {
+    sendError(res, error, 'Could not load versions.');
+  }
+});
+
+// ========== REVIEWS ==========
+app.get('/api/products/:id/reviews', optionalAuth, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('product_reviews')
+      .select('id, user_id, author_name, rating, body, created_at, updated_at')
+      .eq('product_id', req.params.id).order('created_at', { ascending: false }).limit(50);
+    if (error) throw error;
+    const reviews = (data || []).map(({ user_id, ...r }) => ({ ...r, mine: !!req.user && user_id === req.user.id }));
+    res.json(reviews);
+  } catch (error) {
+    sendError(res, error, 'Could not load reviews.');
+  }
+});
+
+// Body: { rating: 1-5, body }. Only people who own the product can review it; one review each (editable).
+app.post('/api/products/:id/reviews', requireAuth, async (req, res) => {
+  try {
+    const rating = Number(req.body.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ success: false, message: 'ให้คะแนน 1–5 ดาว' });
+    const body = String(req.body.body || '').trim().slice(0, 2000);
+
+    const { data: owned } = await supabase.from('purchases')
+      .select('id').eq('user_id', req.user.id).eq('product_id', req.params.id).maybeSingle();
+    if (!owned) return res.status(403).json({ success: false, message: 'รีวิวได้เฉพาะคนที่มีสินค้านี้แล้ว' });
+
+    const meta = req.user.user_metadata || {};
+    const authorName = String(meta.username || meta.minecraft_ign || 'ผู้ใช้').slice(0, 40);
+    const { error } = await supabase.from('product_reviews').upsert([{
+      product_id: req.params.id, user_id: req.user.id, author_name: authorName,
+      rating, body, updated_at: new Date().toISOString()
+    }], { onConflict: 'product_id,user_id' });
+    if (error) throw error;
+    productApiCache.clear();
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not save review.');
+  }
+});
+
+app.delete('/api/products/:id/reviews/mine', requireAuth, async (req, res) => {
+  try {
+    const { error } = await supabase.from('product_reviews').delete().eq('product_id', req.params.id).eq('user_id', req.user.id);
+    if (error) throw error;
+    productApiCache.clear();
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not delete review.');
+  }
+});
+
+// ========== REPORTS ==========
+const REPORT_REASONS = ['broken', 'malware', 'stolen', 'inappropriate', 'other'];
+
+// Body: { reason, details }
+app.post('/api/products/:id/report', requireAuth, async (req, res) => {
+  try {
+    const reason = String(req.body.reason || '');
+    if (!REPORT_REASONS.includes(reason)) return res.status(400).json({ success: false, message: 'เลือกเหตุผลในการรายงาน' });
+    const details = String(req.body.details || '').trim().slice(0, 1000);
+    const { data: product } = await supabase.from('products').select('id').eq('id', req.params.id).maybeSingle();
+    if (!product) return res.status(404).json({ success: false, message: 'Product not found.' });
+
+    const { error } = await supabase.from('product_reports').insert([{ product_id: product.id, user_id: req.user.id, reason, details }]);
+    if (error?.code === '23505') return res.json({ success: true, already: true });
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not send report.');
+  }
+});
+
+app.get('/api/owner/reports', requireOwner, async (req, res) => {
+  try {
+    const status = ['open', 'resolved', 'dismissed'].includes(req.query.status) ? req.query.status : 'open';
+    const { data, error } = await supabase.from('product_reports')
+      .select('id, product_id, reason, details, status, created_at, resolved_at, products(name, thumbnail_url)')
+      .eq('status', status).order('created_at', { ascending: false }).limit(100);
+    if (error) throw error;
+    res.json(data || []);
+  } catch (error) {
+    sendError(res, error, 'Could not load reports.');
+  }
+});
+
+// Body: { status: 'resolved' | 'dismissed' | 'open' }
+app.patch('/api/owner/reports/:id', requireOwner, async (req, res) => {
+  try {
+    const status = String(req.body.status || '');
+    if (!['open', 'resolved', 'dismissed'].includes(status)) return res.status(400).json({ success: false, message: 'Invalid status.' });
+    const { error } = await supabase.from('product_reports')
+      .update({ status, resolved_at: status === 'open' ? null : new Date().toISOString() }).eq('id', req.params.id);
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not update report.');
+  }
+});
+
+// ========== DISCOUNT CODES (owner) ==========
+app.get('/api/owner/discounts', requireOwner, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('discount_codes').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    res.json(data || []);
+  } catch (error) {
+    sendError(res, error, 'Could not load discount codes.');
+  }
+});
+
+// Body: { code, kind: 'percent'|'fixed', value, minTotal?, maxUses?, expiresAt? }
+app.post('/api/owner/discounts', requireOwner, async (req, res) => {
+  try {
+    const code = normalizeCode(req.body.code);
+    if (!/^[A-Z0-9_-]{3,32}$/.test(code)) return res.status(400).json({ success: false, message: 'โค้ดต้องเป็น A-Z, 0-9, - หรือ _ ยาว 3–32 ตัว' });
+    const kind = req.body.kind === 'fixed' ? 'fixed' : 'percent';
+    const value = parsePrice(req.body.value);
+    if (!value || (kind === 'percent' && value > 100)) return res.status(400).json({ success: false, message: kind === 'percent' ? 'ส่วนลดต้องอยู่ระหว่าง 1–100%' : 'จำนวนเงินส่วนลดไม่ถูกต้อง' });
+    const minTotal = req.body.minTotal ? parsePrice(req.body.minTotal) : 0;
+    if (minTotal === null) return res.status(400).json({ success: false, message: 'ยอดขั้นต่ำไม่ถูกต้อง' });
+    const maxUses = req.body.maxUses ? Number(req.body.maxUses) : null;
+    if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) return res.status(400).json({ success: false, message: 'จำนวนครั้งไม่ถูกต้อง' });
+    let expiresAt = null;
+    if (req.body.expiresAt) {
+      const d = new Date(req.body.expiresAt);
+      if (Number.isNaN(d.getTime())) return res.status(400).json({ success: false, message: 'วันหมดอายุไม่ถูกต้อง' });
+      expiresAt = d.toISOString();
+    }
+    const { data, error } = await supabase.from('discount_codes')
+      .insert([{ code, kind, value, min_total: minTotal, max_uses: maxUses, expires_at: expiresAt }]).select().single();
+    if (error?.code === '23505') return res.status(409).json({ success: false, message: 'มีโค้ดนี้อยู่แล้ว' });
+    if (error) throw error;
+    res.json({ success: true, discount: data });
+  } catch (error) {
+    sendError(res, error, 'Could not create discount code.');
+  }
+});
+
+// Body: { active: boolean }
+app.patch('/api/owner/discounts/:code', requireOwner, async (req, res) => {
+  try {
+    const { error } = await supabase.from('discount_codes')
+      .update({ active: !!req.body.active }).eq('code', normalizeCode(req.params.code));
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not update discount code.');
+  }
+});
+
+// ========== SHARE PAGE (link previews) ==========
+// /p/:id is rewritten to this function (vercel.json); Vercel keeps the original path. Crawlers (Discord, Facebook, LINE, X) read the
+// Open Graph tags; people are sent straight on to the store with the product open.
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+app.get(['/p/:id', '/api/share/:id'], async (req, res) => {
+  const origin = `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+  const target = `/?product=${encodeURIComponent(req.params.id)}`;
+  try {
+    const { data: p } = await supabase.from('products')
+      .select('id, name, description, price, thumbnail_url, rating_avg, rating_count').eq('id', req.params.id).maybeSingle();
+    if (!p) return res.redirect(302, '/');
+
+    const price = Number(p.price) > 0 ? `฿${Number(p.price).toFixed(2)}` : 'ฟรี';
+    const rating = p.rating_count ? ` • ★ ${Number(p.rating_avg).toFixed(1)} (${p.rating_count})` : '';
+    const desc = `${price}${rating} — ${String(p.description || '').replace(/\s+/g, ' ').slice(0, 180)}`;
+    const title = `${p.name} | Minecraft Addons`;
+    const url = `${origin}/p/${encodeURIComponent(p.id)}`;
+    res.set('Cache-Control', 'public, max-age=300, s-maxage=300');
+    res.type('html').send(`<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<title>${escHtml(title)}</title>
+<meta name="description" content="${escHtml(desc)}">
+<meta property="og:type" content="product">
+<meta property="og:title" content="${escHtml(p.name)}">
+<meta property="og:description" content="${escHtml(desc)}">
+<meta property="og:url" content="${escHtml(url)}">
+${p.thumbnail_url ? `<meta property="og:image" content="${escHtml(p.thumbnail_url)}">` : ''}
+<meta name="twitter:card" content="${p.thumbnail_url ? 'summary_large_image' : 'summary'}">
+<meta name="twitter:title" content="${escHtml(p.name)}">
+<meta name="twitter:description" content="${escHtml(desc)}">
+${p.thumbnail_url ? `<meta name="twitter:image" content="${escHtml(p.thumbnail_url)}">` : ''}
+<meta name="theme-color" content="#00e676">
+<meta http-equiv="refresh" content="0; url=${escHtml(target)}">
+<link rel="canonical" href="${escHtml(url)}">
+</head><body><p><a href="${escHtml(target)}">${escHtml(p.name)}</a></p>
+<script>location.replace(${JSON.stringify(target)});</script></body></html>`);
+  } catch (error) {
+    console.error(error);
+    res.redirect(302, target);
   }
 });
 
