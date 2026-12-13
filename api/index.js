@@ -283,36 +283,71 @@ function maskTail(v, keep = 4) { return v.length <= keep ? v : 'x'.repeat(v.leng
 
 // --- ProxVoice (proximity voice chat, runs on Cloudflare) ---
 // PROXVOICE_URL: the ProxVoice site, shown inside the store's "ไมค์" page.
-// PROXVOICE_PRODUCT_ID: the store product that unlocks Premium (making your own room).
+// PROXVOICE_PRODUCT_ID (optional): a store product that gives Premium for life.
+// PROXVOICE_MONTHLY_PRICE: price of 1 month (30 days) of Premium, paid from MC Wallet. 0 = not on sale.
 const PROXVOICE_URL = String(process.env.PROXVOICE_URL || '').trim().replace(/\/+$/, '');
 const PROXVOICE_PRODUCT_ID = String(process.env.PROXVOICE_PRODUCT_ID || '').trim();
+const PROXVOICE_MONTHLY_PRICE = (() => {
+  const v = Number(process.env.PROXVOICE_MONTHLY_PRICE ?? 49);
+  return Number.isFinite(v) && v > 0 && v <= 100000 ? Math.round(v * 100) / 100 : 0;
+})();
+const PROXVOICE_DAYS = 30;
 
 app.get('/api/voice/config', (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
-  res.json({ url: /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$)/.test(PROXVOICE_URL) ? PROXVOICE_URL : null, productId: PROXVOICE_PRODUCT_ID || null });
+  res.json({
+    url: /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$)/.test(PROXVOICE_URL) ? PROXVOICE_URL : null,
+    productId: PROXVOICE_PRODUCT_ID || null,
+    monthlyPrice: PROXVOICE_MONTHLY_PRICE || null,
+    days: PROXVOICE_DAYS
+  });
 });
 
 // Who is signed in, for ProxVoice: it calls this with the user's store session.
+// Premium = store owner, or bought the lifetime product, or a monthly subscription that has not run out.
 app.get('/api/voice/me', requireAuth, async (req, res) => {
   const user = req.user;
   const meta = user.user_metadata || {};
   const owner = !!OWNER_USER_ID && String(user.id) === OWNER_USER_ID;
-  let premium = owner;
-  if (!premium && PROXVOICE_PRODUCT_ID) {
-    const { data, error } = await supabase.from('purchases').select('id')
-      .eq('user_id', user.id).eq('product_id', PROXVOICE_PRODUCT_ID).limit(1);
-    if (error) return res.status(500).json({ success: false, message: 'Could not check purchases.' });
-    premium = !!data?.length;
-  }
+  let lifetime = false, until = null;
+  const [life, sub] = await Promise.all([
+    PROXVOICE_PRODUCT_ID
+      ? supabase.from('purchases').select('id').eq('user_id', user.id).eq('product_id', PROXVOICE_PRODUCT_ID).limit(1)
+      : Promise.resolve({ data: [] }),
+    supabase.from('voice_premium').select('expires_at').eq('user_id', user.id).maybeSingle()
+  ]);
+  if (life.error) return res.status(500).json({ success: false, message: 'Could not check purchases.' });
+  lifetime = !!life.data?.length;
+  // the table may not exist yet (SQL not run): then there are just no subscriptions
+  if (!sub.error && sub.data?.expires_at) until = new Date(sub.data.expires_at).toISOString();
+  const monthly = !!until && Date.parse(until) > Date.now();
   res.set('Cache-Control', 'no-store');
   res.json({
     id: user.id,
     name: String(meta.username || '').slice(0, 32),
     ign: String(meta.minecraft_ign || '').slice(0, 32),
-    premium,
+    premium: owner || lifetime || monthly,
+    premiumUntil: until, // last day of the monthly subscription (may be in the past)
+    lifetime,
     owner, // the store owner can see and delete every voice room
-    productId: PROXVOICE_PRODUCT_ID || null
+    productId: PROXVOICE_PRODUCT_ID || null,
+    monthlyPrice: PROXVOICE_MONTHLY_PRICE || null
   });
+});
+
+// Buy (or extend) 1 month of ProxVoice Premium with MC Wallet.
+app.post('/api/voice/subscribe', requireAuth, async (req, res) => {
+  try {
+    if (!PROXVOICE_MONTHLY_PRICE) return res.status(400).json({ success: false, message: 'ยังไม่เปิดขาย Premium รายเดือน' });
+    const { data, error } = await supabase.rpc('voice_premium_buy', { p_user_id: req.user.id, p_price: PROXVOICE_MONTHLY_PRICE, p_days: PROXVOICE_DAYS });
+    if (error) throw error;
+    if (!data?.success) {
+      return res.status(402).json({ success: false, message: 'ยอดเงินใน Wallet ไม่พอ — เติมเงินก่อน', balance: Number(data?.balance || 0), required: PROXVOICE_MONTHLY_PRICE });
+    }
+    res.json({ success: true, balance: Number(data.balance), premiumUntil: new Date(data.expiresAt).toISOString(), amount: Number(data.amount) });
+  } catch (error) {
+    sendError(res, error, 'สมัคร Premium ไม่สำเร็จ');
+  }
 });
 
 app.get('/api/payment-info', (req, res) => {

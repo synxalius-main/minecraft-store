@@ -1132,6 +1132,14 @@
   </div>
 </aside>
 
+<!-- PROXVOICE PREMIUM (monthly, paid from MC Wallet) -->
+<div class="modal" id="voicePremiumModal">
+  <div class="modal-box" style="max-width:460px">
+    <div class="modal-head"><h2>⭐ ProxVoice Premium</h2><button class="x" onclick="closeModal('voicePremiumModal')">✕</button></div>
+    <div class="modal-body" id="voicePremiumBody"></div>
+  </div>
+</div>
+
 <!-- WALLET MODAL -->
 <div class="modal" id="walletModal">
   <div class="modal-box" style="max-width:760px">
@@ -2600,14 +2608,74 @@ async function initAuth() {
     else if (type === 'pv:login') openAuthModal();
     else if (type === 'pv:buy-premium') openVoicePremium();
   });
+  // ProxVoice Premium: monthly, paid from MC Wallet (30 days per payment, adds to the days left)
+  const fmtThaiDate = (iso) => new Date(iso).toLocaleDateString(currentLang === 'th' ? 'th-TH' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   async function openVoicePremium() {
+    if (!currentUser) return openAuthModal();
     const cfg = await getVoiceConfig();
-    if (!cfg.productId) { showToast(currentLang === 'th' ? 'ยังไม่เปิดขาย Premium' : 'Premium is not on sale yet', 'error'); return; }
+    if (!cfg.monthlyPrice && cfg.productId) {
+      // only the lifetime product is on sale
+      try {
+        const r = await fetch(`/api/products/${encodeURIComponent(cfg.productId)}`);
+        if (!r.ok) throw new Error();
+        return openProductDetail(normalizeProduct(await r.json()));
+      } catch { return showToast(currentLang === 'th' ? 'เปิดสินค้าไม่ได้' : 'Could not open the product', 'error'); }
+    }
+    if (!cfg.monthlyPrice) return showToast(currentLang === 'th' ? 'ยังไม่เปิดขาย Premium' : 'Premium is not on sale yet', 'error');
+    $('voicePremiumModal').classList.add('active');
+    document.body.style.overflow = 'hidden';
+    renderVoicePremium();
+    await Promise.all([fetchVoiceMe(), refreshWallet().catch(() => {})]);
+    renderVoicePremium();
+  }
+  function renderVoicePremium(msg) {
+    const box = $('voicePremiumBody');
+    if (!box) return;
+    const th = currentLang === 'th';
+    const price = Number(voiceCfg?.monthlyPrice || 0);
+    const days = Number(voiceCfg?.days || 30);
+    const until = voiceMe?.premiumUntil && Date.parse(voiceMe.premiumUntil) > Date.now() ? voiceMe.premiumUntil : null;
+    const forever = !!(voiceMe?.owner || voiceMe?.lifetime);
+    const enough = Number(walletBalance || 0) >= price;
+    const perks = th
+      ? ['สร้างห้องได้ถึง 10 ห้อง (ฟรี 1 ห้อง)', 'ตั้งระยะได้ยินเอง 8–64 บล็อก', 'ช่องทีม / วิทยุ คุยกับทีมได้ทุกระยะ ทุกมิติ', 'ป้ายบอกว่าใครกำลังพูดในเกม', 'ไอเทมไมค์ในเกม กดเปิด/ปิดไมค์ได้เลย']
+      : ['Up to 10 rooms (free: 1)', 'Custom hearing range 8–64 blocks', 'Team radio: hear your team at any distance', 'See who is talking in game', 'Mic item in game to mute / unmute'];
+    const status = forever
+      ? `<div class="status-box success">✅ ${th ? 'บัญชีนี้มี Premium ถาวรอยู่แล้ว' : 'This account has Premium for life'}</div>`
+      : until
+        ? `<div class="status-box success">✅ ${th ? 'Premium ใช้ได้ถึง' : 'Premium until'} <b>${fmtThaiDate(until)}</b>${th ? ' — ต่ออายุตอนนี้ วันที่เหลือจะถูกบวกต่อ' : ' — renewing now adds to the days left'}</div>`
+        : '';
+    box.innerHTML = `
+      <div style="font-size:1.6rem;font-weight:800">฿${price.toFixed(2)} <small style="font-size:.9rem;color:var(--muted);font-weight:600">/ ${days} ${th ? 'วัน' : 'days'}</small></div>
+      <ul style="margin:10px 0 14px;padding-left:20px;line-height:1.8">${perks.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+      ${status}
+      <div style="display:flex;justify-content:space-between;margin:12px 0 8px;color:var(--muted)"><span>💳 ${th ? 'ยอดใน Wallet' : 'Wallet balance'}</span><b style="color:var(--text)">฿${Number(walletBalance || 0).toFixed(2)}</b></div>
+      ${forever ? '' : enough
+        ? `<button class="btn btn-primary w100" id="voiceSubBtn" onclick="buyVoicePremium()">${until ? (th ? 'ต่ออายุ' : 'Renew') : (th ? 'สมัคร' : 'Subscribe')} ฿${price.toFixed(2)} ${th ? 'ด้วย Wallet' : 'with Wallet'}</button>`
+        : `<button class="btn btn-primary w100" onclick="closeModal('voicePremiumModal');openWalletModal()">${th ? 'เติมเงินเข้า Wallet' : 'Top up Wallet'} (${th ? 'ขาดอีก' : 'need'} ฿${(price - Number(walletBalance || 0)).toFixed(2)})</button>`}
+      <p style="color:var(--muted);font-size:.8rem;margin:10px 0 0">${th ? 'ไม่ตัดเงินอัตโนมัติ — หมดอายุแล้วห้องจะกลับเป็นแบบฟรี (ห้องไม่หาย) กดต่ออายุเองเมื่อต้องการ' : 'No auto-renew. When it ends your rooms go back to free (they are kept).'}</p>
+      ${msg ? `<div class="status-box" style="margin-top:10px">${esc(msg)}</div>` : ''}`;
+  }
+  async function buyVoicePremium() {
+    const btn = $('voiceSubBtn');
+    const session = await ensureSession(); if (!session) return;
+    if (btn) { btn.disabled = true; btn.textContent = currentLang === 'th' ? 'กำลังชำระ...' : 'Paying...'; }
     try {
-      const r = await fetch(`/api/products/${encodeURIComponent(cfg.productId)}`);
-      if (!r.ok) throw new Error();
-      openProductDetail(normalizeProduct(await r.json()));
-    } catch { showToast(currentLang === 'th' ? 'เปิดสินค้าไม่ได้' : 'Could not open the product', 'error'); }
+      const r = await fetch('/api/voice/subscribe', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.success) { if (typeof d.balance === 'number') walletBalance = d.balance; throw new Error(d.message || 'ชำระไม่สำเร็จ'); }
+      walletBalance = Number(d.balance || 0);
+      updateWalletUI();
+      refreshWallet().catch(() => {});
+      await fetchVoiceMe();
+      renderVoicePremium();
+      renderVoiceSide();
+      sendVoiceToken();
+      showToast(`⭐ ProxVoice Premium ${currentLang === 'th' ? 'ใช้ได้ถึง' : 'until'} ${fmtThaiDate(d.premiumUntil)}`);
+    } catch (e) {
+      renderVoicePremium(e.message);
+      showToast(e.message, 'error');
+    }
   }
   function renderVoiceSide() {
     const th = currentLang === 'th';
@@ -2615,7 +2683,8 @@ async function initAuth() {
     if (!side) return;
     const signedIn = !!currentUser;
     const premium = !!voiceMe?.premium;
-    const canBuy = !!voiceCfg?.productId;
+    const canBuy = !!(voiceCfg?.monthlyPrice || voiceCfg?.productId);
+    const until = voiceMe?.premiumUntil && Date.parse(voiceMe.premiumUntil) > Date.now() && !voiceMe.owner && !voiceMe.lifetime ? voiceMe.premiumUntil : null;
     side.innerHTML = `
       <div class="voice-card">
         <h3>${th ? 'คุยเสียงตามระยะในเกม' : 'Proximity voice in game'}</h3>
@@ -2633,9 +2702,12 @@ async function initAuth() {
       <div class="voice-card ${premium ? 'is-premium' : ''}">
         <h3>${premium ? '✅ ProxVoice Premium' : '⭐ ProxVoice Premium'}</h3>
         ${premium
-          ? (th ? 'คุณสร้างห้องของเซิร์ฟตัวเองได้ที่เมนู "สร้างห้องใหม่" ด้านล่างหน้าไมค์' : 'You can create your own server room from "create a new room" in the voice page.')
-          : (th ? 'สร้างห้องเสียงของเซิร์ฟคุณเอง เพื่อนเข้าห้องได้ฟรี' : 'Create a voice room for your own server; friends join free.')}
-        ${premium ? '' : (canBuy ? `<button class="btn btn-primary" onclick="openVoicePremium()">${th ? 'ดู Premium' : 'Get Premium'}</button>`
+          ? (th ? 'สร้างได้ถึง 10 ห้อง ตั้งระยะเสียงเอง ช่องทีม ป้ายกำลังพูด และไอเทมไมค์' : 'Up to 10 rooms, custom range, team radio, talking labels and the mic item.')
+            + (until ? `<br>${th ? 'ใช้ได้ถึง' : 'Until'} <b>${fmtThaiDate(until)}</b>` : '')
+          : (th ? 'สร้างได้ถึง 10 ห้อง (ฟรี 1 ห้อง) ตั้งระยะเสียงเอง ช่องทีม ป้ายกำลังพูด ไอเทมไมค์' : 'Up to 10 rooms (free: 1), custom range, team radio, talking labels, mic item.')
+            + (voiceCfg?.monthlyPrice ? `<br><b>฿${Number(voiceCfg.monthlyPrice).toFixed(0)} / ${th ? 'เดือน' : 'month'}</b>` : '')}
+        ${until ? `<button class="btn btn-ghost" onclick="openVoicePremium()">${th ? 'ต่ออายุ' : 'Renew'}</button>` : ''}
+        ${premium ? '' : (canBuy ? `<button class="btn btn-primary" onclick="openVoicePremium()">${th ? 'สมัคร Premium' : 'Get Premium'}</button>`
                                  : `<div style="margin-top:6px">${th ? 'เร็ว ๆ นี้' : 'Coming soon'}</div>`)}
       </div>`;
   }
