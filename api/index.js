@@ -281,6 +281,38 @@ export function promptPayPayload(id, amount) {
 
 function maskTail(v, keep = 4) { return v.length <= keep ? v : 'x'.repeat(v.length - keep) + v.slice(-keep); }
 
+// --- ProxVoice (proximity voice chat, runs on Cloudflare) ---
+// PROXVOICE_URL: the ProxVoice site, shown inside the store's "ไมค์" page.
+// PROXVOICE_PRODUCT_ID: the store product that unlocks Premium (making your own room).
+const PROXVOICE_URL = String(process.env.PROXVOICE_URL || '').trim().replace(/\/+$/, '');
+const PROXVOICE_PRODUCT_ID = String(process.env.PROXVOICE_PRODUCT_ID || '').trim();
+
+app.get('/api/voice/config', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({ url: /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$)/.test(PROXVOICE_URL) ? PROXVOICE_URL : null, productId: PROXVOICE_PRODUCT_ID || null });
+});
+
+// Who is signed in, for ProxVoice: it calls this with the user's store session.
+app.get('/api/voice/me', requireAuth, async (req, res) => {
+  const user = req.user;
+  const meta = user.user_metadata || {};
+  let premium = !!OWNER_USER_ID && String(user.id) === OWNER_USER_ID;
+  if (!premium && PROXVOICE_PRODUCT_ID) {
+    const { data, error } = await supabase.from('purchases').select('id')
+      .eq('user_id', user.id).eq('product_id', PROXVOICE_PRODUCT_ID).limit(1);
+    if (error) return res.status(500).json({ success: false, message: 'Could not check purchases.' });
+    premium = !!data?.length;
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    id: user.id,
+    name: String(meta.username || '').slice(0, 32),
+    ign: String(meta.minecraft_ign || '').slice(0, 32),
+    premium,
+    productId: PROXVOICE_PRODUCT_ID || null
+  });
+});
+
 app.get('/api/payment-info', (req, res) => {
   const account = String(process.env.PAYMENT_BANK_ACCOUNT || '').replace(/[^\d-]/g, '');
   res.set('Cache-Control', 'public, max-age=300');

@@ -140,6 +140,21 @@
   .page-head,.studio-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:32px 0 18px}
   .studio-head h2{margin:0;font-size:1.35rem;font-weight:800;letter-spacing:-.01em}
 
+  /* ---------- voice (ProxVoice) ---------- */
+  .voice-wrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+  .voice-frame{width:100%;height:min(860px,calc(100dvh - var(--header-h) - 150px));min-height:560px;border:1px solid var(--line);border-radius:18px;background:#0b0d16;display:block}
+  .voice-side{display:flex;flex-direction:column;gap:12px}
+  .voice-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;font-size:.86rem;color:var(--muted);line-height:1.6}
+  .voice-card h3{margin:0 0 6px;font-size:.98rem;color:var(--text)}
+  .voice-card .btn{margin-top:10px;width:100%}
+  .voice-card.is-premium{border-color:color-mix(in srgb,var(--primary) 45%,var(--line))}
+  .voice-empty{padding:40px 20px;text-align:center;color:var(--muted)}
+  @media (max-width:900px){
+    .voice-wrap{grid-template-columns:1fr}
+    .voice-side{order:2}
+    .voice-frame{height:calc(100dvh - var(--header-h) - var(--tabbar-h) - 110px);min-height:520px}
+  }
+
   /* ---------- store ---------- */
   .landing{display:none}
   .store-content{position:relative;padding-top:24px}
@@ -732,6 +747,7 @@
       <button onclick="switchView('store');closeMenu()" data-i18n="menu_explore"><span>🧭</span> สำรวจ</button>
       <button id="mDashboard" style="display:none" onclick="switchView('dashboard');closeMenu()" data-i18n="menu_studio"><span>🛠️</span> แผงเจ้าของร้าน</button>
       <button id="mProfile" style="display:none" onclick="switchView('profile');closeMenu()" data-i18n="menu_library"><span>📚</span> คลังของฉัน</button>
+      <button onclick="tabGo('voice');closeMenu()" data-i18n="menu_voice"><span>🎙️</span> ไมค์ ProxVoice</button>
       <button id="mAccount" style="display:none" onclick="switchView('account');closeMenu()" data-i18n="menu_profile"><span>👤</span> โปรไฟล์</button>
       <button onclick="toggleLanguage();closeMenu()"><span>🌐</span> <span id="mLang">English</span></button>
       <div class="dd-divider" id="mDivider" style="display:none"></div>
@@ -742,6 +758,7 @@
     <button data-view="store" class="active" onclick="switchView('store',this)" data-i18n="nav_explore">สำรวจ</button>
     <button data-view="dashboard" id="navDashboard" style="display:none" onclick="switchView('dashboard',this)" data-i18n="nav_studio">เจ้าของร้าน</button>
     <button data-view="profile" id="navProfile" style="display:none" onclick="switchView('profile',this)" data-i18n="nav_library">คลัง</button>
+    <button data-view="voice" onclick="tabGo('voice')" data-i18n="nav_voice">ไมค์</button>
     <button data-view="account" id="navAccount" style="display:none" onclick="switchView('account',this)" data-i18n="nav_profile">โปรไฟล์</button>
   </nav>
   <div class="header-right">
@@ -983,6 +1000,14 @@
   <section id="profileView" class="view">
     <div class="studio-head reveal"><h2 data-i18n="lib_title">แอดออนที่ซื้อแล้ว</h2></div>
     <div id="libraryGrid" class="grid"></div>
+  </section>
+
+  <section id="voiceView" class="view">
+    <div class="studio-head"><h2 data-i18n="voice_title">🎙️ ไมค์ ProxVoice</h2></div>
+    <div class="voice-wrap">
+      <div id="voiceMain"><div class="voice-empty" id="voiceEmpty">กำลังโหลด…</div></div>
+      <aside class="voice-side" id="voiceSide"></aside>
+    </div>
   </section>
 
   <section id="accountView" class="view">
@@ -1277,6 +1302,7 @@
 <nav class="tabbar" id="tabbar" aria-label="Main">
   <button type="button" data-view="store" class="active" onclick="tabGo('store')"><span class="ti">🧭</span><span data-i18n="nav_explore">สำรวจ</span></button>
   <button type="button" data-view="profile" onclick="tabGo('profile')"><span class="ti">📚</span><span data-i18n="nav_library">คลัง</span></button>
+  <button type="button" data-view="voice" onclick="tabGo('voice')"><span class="ti">🎙️</span><span data-i18n="nav_voice">ไมค์</span></button>
   <button type="button" id="tabCart" onclick="openCart()"><span class="ti">🛒</span><span data-i18n="cart_btn">ตะกร้า</span><span class="tab-badge" id="tabCartCount" data-n="0"></span></button>
   <button type="button" data-view="dashboard" id="tabDashboard" hidden onclick="tabGo('dashboard')"><span class="ti">🛠️</span><span data-i18n="nav_studio">เจ้าของร้าน</span></button>
   <button type="button" data-view="account" onclick="tabGo('account')"><span class="ti">👤</span><span id="tabAccountLabel">เข้าสู่ระบบ</span></button>
@@ -1320,7 +1346,7 @@
   const translations = {
     th: {
       menu_explore: "สำรวจ", menu_studio: "แผงเจ้าของ", menu_library: "คลังของฉัน", menu_profile: "โปรไฟล์", menu_login: "เข้าสู่ระบบ / สมัครสมาชิก",
-      nav_explore: "สำรวจ", nav_studio: "เจ้าของร้าน", nav_library: "คลัง", nav_profile: "โปรไฟล์",
+      nav_explore: "สำรวจ", nav_studio: "เจ้าของร้าน", nav_library: "คลัง", nav_profile: "โปรไฟล์", nav_voice: "ไมค์", menu_voice: "🎙️ ไมค์ ProxVoice", voice_title: "🎙️ ไมค์ ProxVoice",
       store_hero_title: "แอดออน Minecraft Bedrock <em>คุณภาพ</em>", store_hero_sub: "ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ",
       store_pt_1: "ได้ไฟล์ทันที", store_pt_2: "จ่ายปลอดภัย", store_pt_3: "อยู่ในคลังตลอดไป",
       btn_login: "เข้าสู่ระบบ", cart_btn: "ตะกร้า", btn_skip: "ข้าม →",
@@ -1384,7 +1410,7 @@
     },
     en: {
       menu_explore: "Explore", menu_studio: "Creator Studio", menu_library: "My Library", menu_profile: "Profile", menu_login: "Login / Sign Up",
-      nav_explore: "Explore", nav_studio: "Studio", nav_library: "Library", nav_profile: "Profile",
+      nav_explore: "Explore", nav_studio: "Studio", nav_library: "Library", nav_profile: "Profile", nav_voice: "Voice", menu_voice: "🎙️ ProxVoice", voice_title: "🎙️ ProxVoice voice chat",
       store_hero_title: "Quality <em>Minecraft Bedrock</em> add-ons", store_hero_sub: "Buy once, download forever. Pay with PromptPay or MC Wallet — slips are verified automatically.",
       store_pt_1: "Instant download", store_pt_2: "Secure payment", store_pt_3: "Yours forever",
       btn_login: "Login", cart_btn: "Cart", btn_skip: "Skip →",
@@ -1454,6 +1480,7 @@
     currentLang = lang;
     localStorage.setItem('mc_lang', lang);
     document.documentElement.lang = lang;
+    if (typeof renderVoiceSide === 'function' && $('voiceView')?.classList.contains('active')) renderVoiceSide();
     document.querySelectorAll('[data-i18n]').forEach(el => {
       const key = el.getAttribute('data-i18n');
       if (translations[lang][key]) {
@@ -1522,6 +1549,7 @@ async function initAuth() {
       refreshOwnershipState({ refreshLibrary: true }).catch(() => {});
       refreshWallet().catch(() => {});
       if (isOwner) loadCreatorProducts();
+      voiceSessionChanged();
     } else if (event === 'SIGNED_OUT') {
       currentUser = null;
       isOwner = false;
@@ -1538,9 +1566,11 @@ async function initAuth() {
       // Leave signed-in-only pages so the old account's details don't stay on screen.
       if (['account', 'profile', 'dashboard'].some(v => $(v + 'View')?.classList.contains('active'))) switchView('store');
       showToast(t('msg_logout'));
+      voiceSessionChanged();
     } else if (event === 'TOKEN_REFRESHED' && session?.user) {
       currentUser = session.user;
       updateAuthUI();
+      voiceSessionChanged();
     }
   });
 }
@@ -2003,12 +2033,13 @@ async function initAuth() {
     if (name === 'dashboard') { loadCreatorProducts(); loadCreatorStats(); }
     if (name === 'profile') loadUserLibrary();
     if (name === 'account') loadProfile();
+    if (name === 'voice') loadVoice();
     observeReveals($(name + 'View'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function tabGo(view) {
-    if (view !== 'store' && !currentUser) { openAuthModal(); return; }
+    if (view !== 'store' && view !== 'voice' && !currentUser) { openAuthModal(); return; }
     if ($('introView').classList.contains('active')) showStore();
     switchView(view);
   }
@@ -2529,6 +2560,119 @@ async function initAuth() {
   }
 
   // Opens ?product=<id> (from a shared /p/<id> link).
+  // ---- ProxVoice (voice chat page from Cloudflare, shown in an iframe) ----
+  // The iframe asks for the store sign-in with postMessage; we answer only to the ProxVoice origin.
+  let voiceCfg = null, voiceOrigin = '', voiceMe = null, voiceMeP = null;
+  async function getVoiceConfig() {
+    if (!voiceCfg) {
+      try { const r = await fetch('/api/voice/config'); voiceCfg = r.ok ? await r.json() : { url: null }; } catch { voiceCfg = { url: null }; }
+      try { voiceOrigin = voiceCfg.url ? new URL(voiceCfg.url).origin : ''; } catch { voiceOrigin = ''; }
+    }
+    return voiceCfg;
+  }
+  function fetchVoiceMe() {
+    voiceMeP = voiceMeP || loadVoiceMe().finally(() => { voiceMeP = null; });
+    return voiceMeP;
+  }
+  async function loadVoiceMe() {
+    voiceMe = null;
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    if (!session) return null;
+    try {
+      const r = await fetch('/api/voice/me', { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
+      if (r.ok) voiceMe = await r.json();
+    } catch {}
+    return voiceMe;
+  }
+  async function sendVoiceToken() {
+    const frame = $('voiceFrame');
+    if (!frame?.contentWindow || !voiceOrigin) return;
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    if (session && !voiceMe) await fetchVoiceMe();
+    const user = session && voiceMe ? { name: voiceMe.ign || voiceMe.name || '', premium: !!voiceMe.premium } : null;
+    frame.contentWindow.postMessage({ type: 'pv:token', token: session?.access_token || '', user }, voiceOrigin);
+  }
+  window.addEventListener('message', (e) => {
+    const frame = $('voiceFrame');
+    if (!voiceOrigin || e.origin !== voiceOrigin || !frame || e.source !== frame.contentWindow) return;
+    const type = e.data?.type;
+    if (type === 'pv:need-token') sendVoiceToken();
+    else if (type === 'pv:login') openAuthModal();
+    else if (type === 'pv:buy-premium') openVoicePremium();
+  });
+  async function openVoicePremium() {
+    const cfg = await getVoiceConfig();
+    if (!cfg.productId) { showToast(currentLang === 'th' ? 'ยังไม่เปิดขาย Premium' : 'Premium is not on sale yet', 'error'); return; }
+    try {
+      const r = await fetch(`/api/products/${encodeURIComponent(cfg.productId)}`);
+      if (!r.ok) throw new Error();
+      openProductDetail(normalizeProduct(await r.json()));
+    } catch { showToast(currentLang === 'th' ? 'เปิดสินค้าไม่ได้' : 'Could not open the product', 'error'); }
+  }
+  function renderVoiceSide() {
+    const th = currentLang === 'th';
+    const side = $('voiceSide');
+    if (!side) return;
+    const signedIn = !!currentUser;
+    const premium = !!voiceMe?.premium;
+    const canBuy = !!voiceCfg?.productId;
+    side.innerHTML = `
+      <div class="voice-card">
+        <h3>${th ? 'คุยเสียงตามระยะในเกม' : 'Proximity voice in game'}</h3>
+        ${th ? 'ได้ยินเพื่อนเฉพาะคนที่ยืนใกล้กันใน Minecraft Bedrock ยิ่งไกลเสียงยิ่งเบา ใช้ได้ทั้งเซิร์ฟ BDS และโลกส่วนตัว'
+             : 'Hear only players near you in Minecraft Bedrock; voices fade with distance. Works on BDS servers and private worlds.'}
+        <br>${th ? 'เปิดหน้านี้ค้างไว้ได้ เลือกดูร้านต่อได้ เสียงไม่หลุด' : 'You can keep browsing the store; voice stays connected.'}
+      </div>
+      <div class="voice-card">
+        <h3>${th ? 'เข้าด้วยบัญชีร้าน' : 'Join with your store account'}</h3>
+        ${signedIn
+          ? (th ? 'เชื่อมรหัสในเกมแค่ครั้งแรก ครั้งต่อไปกด "เข้าด้วยบัญชีร้าน" ได้เลย' : 'Link with a code once; after that just press "Join with store account".')
+          : (th ? 'เข้าสู่ระบบแล้วไม่ต้องใส่รหัสทุกครั้ง' : 'Sign in so you don\'t need a code every time.') }
+        ${signedIn ? '' : `<button class="btn btn-ghost" onclick="openAuthModal()">${th ? 'เข้าสู่ระบบ' : 'Sign in'}</button>`}
+      </div>
+      <div class="voice-card ${premium ? 'is-premium' : ''}">
+        <h3>${premium ? '✅ ProxVoice Premium' : '⭐ ProxVoice Premium'}</h3>
+        ${premium
+          ? (th ? 'คุณสร้างห้องของเซิร์ฟตัวเองได้ที่เมนู "สร้างห้องใหม่" ด้านล่างหน้าไมค์' : 'You can create your own server room from "create a new room" in the voice page.')
+          : (th ? 'สร้างห้องเสียงของเซิร์ฟคุณเอง เพื่อนเข้าห้องได้ฟรี' : 'Create a voice room for your own server; friends join free.')}
+        ${premium ? '' : (canBuy ? `<button class="btn btn-primary" onclick="openVoicePremium()">${th ? 'ดู Premium' : 'Get Premium'}</button>`
+                                 : `<div style="margin-top:6px">${th ? 'เร็ว ๆ นี้' : 'Coming soon'}</div>`)}
+      </div>`;
+  }
+  async function loadVoice() {
+    const cfg = await getVoiceConfig();
+    const main = $('voiceMain');
+    if (!cfg.url) {
+      main.innerHTML = `<div class="voice-empty">${currentLang === 'th' ? 'ยังไม่ได้ตั้งค่า ProxVoice' : 'ProxVoice is not set up yet'}</div>`;
+      renderVoiceSide();
+      return;
+    }
+    if (!$('voiceFrame')) {
+      const f = document.createElement('iframe');
+      f.id = 'voiceFrame';
+      f.className = 'voice-frame';
+      f.title = 'ProxVoice';
+      f.allow = 'microphone; autoplay; clipboard-write';
+      f.src = cfg.url + '/?embed=1';
+      main.replaceChildren(f);
+    }
+    if (currentUser && !voiceMe) await fetchVoiceMe();
+    renderVoiceSide();
+    sendVoiceToken();
+  }
+  async function voiceSessionChanged() {
+    if (!$('voiceFrame') && !$('voiceView')?.classList.contains('active')) return;
+    if (currentUser) await fetchVoiceMe(); else voiceMe = null;
+    renderVoiceSide();
+    sendVoiceToken();
+  }
+  function openVoiceFromHash() {
+    if (location.hash !== '#voice') return;
+    history.replaceState(null, '', location.pathname + location.search);
+    showStore();
+    switchView('voice');
+  }
+
   async function openProductFromUrl() {
     const id = new URLSearchParams(location.search).get('product');
     if (!id) return;
@@ -3504,6 +3648,7 @@ async function initAuth() {
     updateLanguage(currentLang);
     loadFacets();
     openProductFromUrl();
+    openVoiceFromHash();
   })();
   
   if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
