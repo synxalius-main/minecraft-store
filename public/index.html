@@ -1532,8 +1532,11 @@ async function initAuth() {
       // Revoke client-side ownership immediately. Do not leave the previous
       // account's library or Owned buttons visible after logout.
       clearUserLibraryUI();
+      if ($('profileCard')) $('profileCard').replaceChildren();
       renderProductCards();
       updateAuthUI();
+      // Leave signed-in-only pages so the old account's details don't stay on screen.
+      if (['account', 'profile', 'dashboard'].some(v => $(v + 'View')?.classList.contains('active'))) switchView('store');
       showToast(t('msg_logout'));
     } else if (event === 'TOKEN_REFRESHED' && session?.user) {
       currentUser = session.user;
