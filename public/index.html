@@ -2589,7 +2589,7 @@ async function initAuth() {
     if (!frame?.contentWindow || !voiceOrigin) return;
     const { data: { session } } = await supabaseClient.auth.getSession();
     if (session && !voiceMe) await fetchVoiceMe();
-    const user = session && voiceMe ? { name: voiceMe.ign || voiceMe.name || '', premium: !!voiceMe.premium } : null;
+    const user = session && voiceMe ? { name: voiceMe.ign || voiceMe.name || '', premium: !!voiceMe.premium, owner: !!voiceMe.owner } : null;
     frame.contentWindow.postMessage({ type: 'pv:token', token: session?.access_token || '', user }, voiceOrigin);
   }
   window.addEventListener('message', (e) => {

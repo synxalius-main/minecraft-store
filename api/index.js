@@ -296,7 +296,8 @@ app.get('/api/voice/config', (req, res) => {
 app.get('/api/voice/me', requireAuth, async (req, res) => {
   const user = req.user;
   const meta = user.user_metadata || {};
-  let premium = !!OWNER_USER_ID && String(user.id) === OWNER_USER_ID;
+  const owner = !!OWNER_USER_ID && String(user.id) === OWNER_USER_ID;
+  let premium = owner;
   if (!premium && PROXVOICE_PRODUCT_ID) {
     const { data, error } = await supabase.from('purchases').select('id')
       .eq('user_id', user.id).eq('product_id', PROXVOICE_PRODUCT_ID).limit(1);
@@ -309,6 +310,7 @@ app.get('/api/voice/me', requireAuth, async (req, res) => {
     name: String(meta.username || '').slice(0, 32),
     ign: String(meta.minecraft_ign || '').slice(0, 32),
     premium,
+    owner, // the store owner can see and delete every voice room
     productId: PROXVOICE_PRODUCT_ID || null
   });
 });
