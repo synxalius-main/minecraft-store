@@ -493,6 +493,29 @@ app.get('/api/products', async (req, res) => {
 
 // Tags and game versions in use, for the store filters.
 let facetsCache = null;
+let statsCache = null;
+app.get('/api/stats', async (req, res) => {
+  try {
+    if (!statsCache || Date.now() - statsCache.time > 300000) {
+      const { data, error } = await supabase.from('products').select('price, download_count, rating_count').limit(5000);
+      if (error) throw error;
+      const rows = data || [];
+      statsCache = {
+        time: Date.now(),
+        payload: {
+          addons: rows.length,
+          free: rows.filter(r => Number(r.price) === 0).length,
+          downloads: rows.reduce((n, r) => n + (Number(r.download_count) || 0), 0),
+          reviews: rows.reduce((n, r) => n + (Number(r.rating_count) || 0), 0)
+        }
+      };
+    }
+    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+    res.json(statsCache.payload);
+  } catch (error) {
+    sendError(res, error, 'Could not load stats.');
+  }
+});
 app.get('/api/products/facets', async (req, res) => {
   try {
     if (!facetsCache || Date.now() - facetsCache.time > 60000) {

@@ -727,7 +727,7 @@
     <button class="logo" id="logoBtn" onclick="toggleMenu(event)" aria-label="Open menu"><div class="logo-tile">⛏️</div>MC STORE<span class="caret">▼</span></button>
     <div class="dropdown" id="logoMenu">
       <button onclick="switchView('store');closeMenu()" data-i18n="menu_explore"><span>🧭</span> สำรวจ</button>
-      <button id="mDashboard" style="display:none" onclick="switchView('dashboard');closeMenu()" data-i18n="menu_studio"><span>🛠️</span> สตูดิโอผู้สร้าง</button>
+      <button id="mDashboard" style="display:none" onclick="switchView('dashboard');closeMenu()" data-i18n="menu_studio"><span>🛠️</span> แผงเจ้าของร้าน</button>
       <button id="mProfile" style="display:none" onclick="switchView('profile');closeMenu()" data-i18n="menu_library"><span>📚</span> คลังของฉัน</button>
       <button id="mAccount" style="display:none" onclick="switchView('account');closeMenu()" data-i18n="menu_profile"><span>👤</span> โปรไฟล์</button>
       <button onclick="toggleLanguage();closeMenu()"><span>🌐</span> <span id="mLang">English</span></button>
@@ -737,7 +737,7 @@
   </div>
   <nav>
     <button data-view="store" class="active" onclick="switchView('store',this)" data-i18n="nav_explore">สำรวจ</button>
-    <button data-view="dashboard" id="navDashboard" style="display:none" onclick="switchView('dashboard',this)" data-i18n="nav_studio">สตูดิโอ</button>
+    <button data-view="dashboard" id="navDashboard" style="display:none" onclick="switchView('dashboard',this)" data-i18n="nav_studio">เจ้าของร้าน</button>
     <button data-view="profile" id="navProfile" style="display:none" onclick="switchView('profile',this)" data-i18n="nav_library">คลัง</button>
     <button data-view="account" id="navAccount" style="display:none" onclick="switchView('account',this)" data-i18n="nav_profile">โปรไฟล์</button>
   </nav>
@@ -762,7 +762,7 @@
       
       <div class="hero-icon fade-up d1">⛏️</div>
       <h1 class="hero-title fade-up d2">MC STORE</h1>
-      <p class="hero-subtitle fade-up d3" data-i18n="hero_subtitle">ตลาดกลางแอดออน Minecraft ที่ใหญ่ที่สุดในไทย<br>ดาวน์โหลดง่าย ปลอดภัย จ่ายผ่าน PromptPay</p>
+      <p class="hero-subtitle fade-up d3" data-i18n="hero_subtitle">ร้านแอดออน Minecraft Bedrock คัดมาให้แล้ว<br>ดาวน์โหลดง่าย ปลอดภัย จ่ายผ่าน PromptPay หรือ MC Wallet</p>
       
       <div class="hero-cta fade-up d4">
         <button class="btn-hero btn-hero-primary" onclick="showStore()">
@@ -782,29 +782,29 @@
     <div class="intro-section" id="features">
       <div class="section-title reveal">
         <h2 data-i18n="feat_title">ทำไมต้อง MC Store?</h2>
-        <p data-i18n="feat_subtitle">แพลตฟอร์มที่ออกแบบมาเพื่อชุมชน Minecraft โดยเฉพาะ</p>
+        <p data-i18n="feat_subtitle">ร้านเล็ก ๆ ที่ตั้งใจทำเพื่อคนเล่น Minecraft Bedrock</p>
       </div>
       
       <div class="features-grid">
         <div class="feature-card reveal">
           <div class="feature-icon">✅</div>
-          <h3 data-i18n="feat_1_title">ผู้สร้างยืนยันตัวตน</h3>
-          <p data-i18n="feat_1_desc">ทุกแอดออนมาจากผู้สร้างที่ผ่านการตรวจสอบ ไม่มีไวรัสหรือมัลแวร์แฝง ปลอดภัย 100%</p>
+          <h3 data-i18n="feat_1_title">คัดโดยเจ้าของร้าน</h3>
+          <p data-i18n="feat_1_desc">ทุกแอดออนลงขายโดยเจ้าของร้านเท่านั้น ไม่ใช่ใครก็อัปโหลดได้ ถ้าเจอปัญหากดรายงานได้ที่หน้าสินค้า</p>
         </div>
         <div class="feature-card reveal" style="animation-delay:.1s">
           <div class="feature-icon">⚡</div>
           <h3 data-i18n="feat_2_title">ดาวน์โหลดทันที</h3>
-          <p data-i18n="feat_2_desc">ชำระเงินเสร็จ รับไฟล์ทันที ไม่ต้องรอ ไม่ต้องกดรับของ ระบบอัตโนมัติ 24/7</p>
+          <p data-i18n="feat_2_desc">ชำระเงินเสร็จ แอดออนเข้าคลังทันที ไม่ต้องรอแอดมิน ระบบทำงานอัตโนมัติ 24 ชม.</p>
         </div>
         <div class="feature-card reveal" style="animation-delay:.2s">
           <div class="feature-icon">🔒</div>
           <h3 data-i18n="feat_3_title">ชำระเงินปลอดภัย</h3>
-          <p data-i18n="feat_3_desc">รองรับ PromptPay ตรวจสอบสลิปอัตโนมัติ ไม่ต้องส่งเลขที่บัญชีให้วุ่นวาย</p>
+          <p data-i18n="feat_3_desc">จ่ายผ่าน PromptPay หรือ MC Wallet ระบบตรวจสลิปอัตโนมัติ สลิปหนึ่งใบใช้ได้ครั้งเดียว</p>
         </div>
         <div class="feature-card reveal" style="animation-delay:.3s">
           <div class="feature-icon">🎁</div>
           <h3 data-i18n="feat_4_title">มีแอดออนฟรี</h3>
-          <p data-i18n="feat_4_desc">มีแอดออนคุณภาพให้ดาวน์โหลดฟรีมากมาย ไม่ต้องเสียเงินก็สนุกได้</p>
+          <p data-i18n="feat_4_desc">มีแอดออนให้โหลดฟรีด้วย แค่สมัครสมาชิกก็กดรับเข้าคลังได้เลย</p>
         </div>
         <div class="feature-card reveal" style="animation-delay:.4s">
           <div class="feature-icon">📚</div>
@@ -812,9 +812,9 @@
           <p data-i18n="feat_5_desc">เข้าถึงแอดออนที่ซื้อแล้วได้ตลอดชีพ ดาวน์โหลดซ้ำได้ไม่จำกัด</p>
         </div>
         <div class="feature-card reveal" style="animation-delay:.5s">
-          <div class="feature-icon">🛠️</div>
-          <h3 data-i18n="feat_6_title">สำหรับผู้สร้าง</h3>
-          <p data-i18n="feat_6_desc">ขายแอดออนของคุณเอง รับรายได้จริง ระบบจัดการง่าย มี Dashboard ครบครัน</p>
+          <div class="feature-icon">🔄</div>
+          <h3 data-i18n="feat_6_title">อัปเดตเวอร์ชันใหม่</h3>
+          <p data-i18n="feat_6_desc">เมื่อแอดออนออกเวอร์ชันใหม่ กดดาวน์โหลดจากคลังได้เลยโดยไม่ต้องซื้อซ้ำ พร้อม changelog บอกว่ามีอะไรเปลี่ยน</p>
         </div>
       </div>
     </div>
@@ -845,17 +845,17 @@
     
     <div class="stats-section">
       <div class="stats-grid">
-        <div class="stat-card reveal"><div class="stat-value" data-target="500">0</div><div class="stat-label" data-i18n="stat_addons">แอดออน</div></div>
-        <div class="stat-card reveal" style="animation-delay:.1s"><div class="stat-value" data-target="50">0</div><div class="stat-label" data-i18n="stat_creators">ผู้สร้าง</div></div>
-        <div class="stat-card reveal" style="animation-delay:.2s"><div class="stat-value" data-target="10000">0</div><div class="stat-label" data-i18n="stat_downloads">ดาวน์โหลด</div></div>
-        <div class="stat-card reveal" style="animation-delay:.3s"><div class="stat-value" data-target="1000">0</div><div class="stat-label" data-i18n="stat_users">ผู้ใช้</div></div>
+        <div class="stat-card reveal"><div class="stat-value" data-stat="addons">—</div><div class="stat-label" data-i18n="stat_addons">แอดออนในร้าน</div></div>
+        <div class="stat-card reveal" style="animation-delay:.1s"><div class="stat-value" data-stat="free">—</div><div class="stat-label" data-i18n="stat_free">แอดออนฟรี</div></div>
+        <div class="stat-card reveal" style="animation-delay:.2s"><div class="stat-value" data-stat="downloads">—</div><div class="stat-label" data-i18n="stat_downloads">ยอดดาวน์โหลด</div></div>
+        <div class="stat-card reveal" style="animation-delay:.3s"><div class="stat-value" data-stat="reviews">—</div><div class="stat-label" data-i18n="stat_reviews">รีวิว</div></div>
       </div>
     </div>
     
     <div class="featured-preview">
       <div class="section-title reveal">
-        <h2 data-i18n="feat_preview_title">แอดออนยอดนิยม</h2>
-        <p data-i18n="feat_preview_subtitle">ตัวอย่างแอดออนที่น่าสนใจจากร้านค้าของเรา</p>
+        <h2 data-i18n="feat_preview_title">แอดออนล่าสุด</h2>
+        <p data-i18n="feat_preview_subtitle">ของใหม่ที่เพิ่งลงร้าน</p>
       </div>
       <div class="preview-grid" id="featuredPreview">
         <div class="skeleton" style="height:280px"></div>
@@ -867,7 +867,7 @@
     <div class="community-cta">
       <div class="cta-box reveal">
         <h2 data-i18n="cta_title">พร้อมเริ่มผจญภัยหรือยัง?</h2>
-        <p data-i18n="cta_desc">เข้าร่วมชุมชน Minecraft ที่ใหญ่ที่สุดในไทย<br>ค้นหาแอดออนใหม่ๆ และอัปเกรดประสบการณ์การเล่นของคุณ</p>
+        <p data-i18n="cta_desc">เลือกแอดออนที่ชอบ แล้วอัปเกรดโลก Minecraft ของคุณได้เลย</p>
         <button class="btn-hero btn-hero-primary" onclick="showStore()">
           <span>🧭</span> <span data-i18n="cta_btn">เข้าสู่ MC Store</span>
         </button>
@@ -1140,7 +1140,7 @@
     <h2 id="authTitle" data-i18n="auth_login_title">เข้าสู่ระบบ</h2>
     <div id="signUpFields" style="display:none">
       <div class="form-group"><label data-i18n="label_profile">โปรไฟล์</label>
-        <input type="text" id="authUsername" data-i18n-placeholder="ph_username" placeholder="ชื่อผู้ใช้ / ชื่อผู้สร้าง">
+        <input type="text" id="authUsername" data-i18n-placeholder="ph_username" placeholder="ชื่อผู้ใช้">
         <input type="text" id="authIgn" data-i18n-placeholder="ph_ign" placeholder="Minecraft IGN" style="margin-top:8px">
         <input type="tel" id="authPhone" data-i18n-placeholder="ph_phone" placeholder="เบอร์โทรศัพท์ (เช่น 0812345678)" style="margin-top:8px" inputmode="tel"></div>
       <div class="form-group">
@@ -1172,8 +1172,8 @@
       <p data-i18n="terms_p2">สินค้าที่ซื้อแล้วจะอยู่ในคลังของคุณเพื่อการใช้งานส่วนตัว ห้ามแจกจ่ายหรือขายต่อไฟล์แอดออนโดยไม่ได้รับอนุญาตจากเจ้าของผลงาน</p>
       <h4 data-i18n="terms_h2">2. การชำระเงิน</h4>
       <p data-i18n="terms_p3">การชำระเงินดำเนินการผ่าน PromptPay และตรวจสอบด้วยสลิปการโอน ยอดเงินต้องตรงกับราคาสินค้า</p>
-      <h4 data-i18n="terms_h3">3. ผู้สร้างและเนื้อหา</h4>
-      <p data-i18n="terms_p4">ผู้สร้างต้องเป็นเจ้าของลิขสิทธิ์ในเนื้อหาที่อัปโหลด ทีมงานขอสงวนสิทธิ์นำเนื้อหาที่ละเมิดลิขสิทธิ์ออกจากระบบ</p>
+      <h4 data-i18n="terms_h3">3. เนื้อหาในร้าน</h4>
+      <p data-i18n="terms_p4">แอดออนทั้งหมดลงขายโดยเจ้าของร้าน หากพบเนื้อหาที่ละเมิดลิขสิทธิ์ แจ้งได้ผ่านปุ่มรายงานในหน้าสินค้า ร้านจะตรวจสอบและนำออกหากละเมิดจริง</p>
       <h4 data-i18n="terms_h4">4. บัญชีผู้ใช้</h4>
       <p data-i18n="terms_p5">คุณรับผิดชอบในการเก็บรักษารหัสผ่านและข้อมูลบัญชีของตนเอง รวมถึงเบอร์โทรศัพท์ที่ลงทะเบียนไว้</p>
       <h4 data-i18n="terms_h5">5. การคืนเงิน</h4>
@@ -1203,7 +1203,7 @@
       <div class="form-group"><label data-i18n="label_addon_name">ชื่อแอดออน</label><input type="text" id="pName" data-i18n-placeholder="ph_addon_name" placeholder="เช่น Epic Swords Pack" required></div>
       <div class="form-group"><label data-i18n="label_desc">คำอธิบาย</label>
         <textarea id="pDesc" rows="4" data-i18n-placeholder="ph_desc" placeholder="อธิบายแอดออนของคุณ...&#10;&#10;- จุดเด่นหนึ่ง&#10;- จุดเด่นสอง"></textarea>
-        <p class="hint" data-i18n="hint_desc">ขึ้นบรรทัดใหม่ได้ • เริ่มบรรทัดด้วย "- " เพื่อทำหัวข้อย่อย</p></div>
+        <p class="hint" data-i18n="hint_desc">ขึ้นบรรทัดใหม่ได้ • เริ่มบรรทัดด้วย '- ' เพื่อทำหัวข้อย่อย</p></div>
       <div class="form-group" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <div><label data-i18n="label_price">ราคา (บาท)</label><input type="number" step="0.01" min="0" max="100000" id="pPrice" placeholder="0.00" required></div>
         <div><label data-i18n="label_category">หมวดหมู่</label><select id="pCategory"><option>Addons</option><option>Worlds</option><option>Items</option><option>Textures</option><option>Other</option></select></div>
@@ -1273,7 +1273,7 @@
   <button type="button" data-view="store" class="active" onclick="tabGo('store')"><span class="ti">🧭</span><span data-i18n="nav_explore">สำรวจ</span></button>
   <button type="button" data-view="profile" onclick="tabGo('profile')"><span class="ti">📚</span><span data-i18n="nav_library">คลัง</span></button>
   <button type="button" id="tabCart" onclick="openCart()"><span class="ti">🛒</span><span data-i18n="cart_btn">ตะกร้า</span><span class="tab-badge" id="tabCartCount" data-n="0"></span></button>
-  <button type="button" data-view="dashboard" id="tabDashboard" hidden onclick="tabGo('dashboard')"><span class="ti">🛠️</span><span data-i18n="nav_studio">สตูดิโอ</span></button>
+  <button type="button" data-view="dashboard" id="tabDashboard" hidden onclick="tabGo('dashboard')"><span class="ti">🛠️</span><span data-i18n="nav_studio">เจ้าของร้าน</span></button>
   <button type="button" data-view="account" onclick="tabGo('account')"><span class="ti">👤</span><span id="tabAccountLabel">เข้าสู่ระบบ</span></button>
 </nav>
 
@@ -1319,23 +1319,23 @@
       store_hero_title: "แอดออน Minecraft Bedrock <em>คุณภาพ</em>", store_hero_sub: "ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ",
       store_pt_1: "ได้ไฟล์ทันที", store_pt_2: "จ่ายปลอดภัย", store_pt_3: "อยู่ในคลังตลอดไป",
       btn_login: "เข้าสู่ระบบ", cart_btn: "ตะกร้า", btn_skip: "ข้าม →",
-      hero_subtitle: "ตลาดกลางแอดออน Minecraft ที่ใหญ่ที่สุดในไทย<br>ดาวน์โหลดง่าย ปลอดภัย จ่ายผ่าน PromptPay",
+      hero_subtitle: "ร้านแอดออน Minecraft Bedrock คัดมาให้แล้ว<br>ดาวน์โหลดง่าย ปลอดภัย จ่ายผ่าน PromptPay หรือ MC Wallet",
       hero_cta_explore: "เริ่มสำรวจร้านค้า", hero_cta_learn: "เรียนรู้เพิ่มเติม", hero_scroll: "เลื่อนลงเพื่อดูเพิ่มเติม",
-      feat_title: "ทำไมต้อง MC Store?", feat_subtitle: "แพลตฟอร์มที่ออกแบบมาเพื่อชุมชน Minecraft โดยเฉพาะ",
-      feat_1_title: "ผู้สร้างยืนยันตัวตน", feat_1_desc: "ทุกแอดออนมาจากผู้สร้างที่ผ่านการตรวจสอบ ไม่มีไวรัสหรือมัลแวร์แฝง ปลอดภัย 100%",
-      feat_2_title: "ดาวน์โหลดทันที", feat_2_desc: "ชำระเงินเสร็จ รับไฟล์ทันที ไม่ต้องรอ ไม่ต้องกดรับของ ระบบอัตโนมัติ 24/7",
-      feat_3_title: "ชำระเงินปลอดภัย", feat_3_desc: "รองรับ PromptPay ตรวจสอบสลิปอัตโนมัติ ไม่ต้องส่งเลขที่บัญชีให้วุ่นวาย",
-      feat_4_title: "มีแอดออนฟรี", feat_4_desc: "มีแอดออนคุณภาพให้ดาวน์โหลดฟรีมากมาย ไม่ต้องเสียเงินก็สนุกได้",
+      feat_title: "ทำไมต้อง MC Store?", feat_subtitle: "ร้านเล็ก ๆ ที่ตั้งใจทำเพื่อคนเล่น Minecraft Bedrock",
+      feat_1_title: "คัดโดยเจ้าของร้าน", feat_1_desc: "ทุกแอดออนลงขายโดยเจ้าของร้านเท่านั้น ไม่ใช่ใครก็อัปโหลดได้ ถ้าเจอปัญหากดรายงานได้ที่หน้าสินค้า",
+      feat_2_title: "ดาวน์โหลดทันที", feat_2_desc: "ชำระเงินเสร็จ แอดออนเข้าคลังทันที ไม่ต้องรอแอดมิน ระบบทำงานอัตโนมัติ 24 ชม.",
+      feat_3_title: "ชำระเงินปลอดภัย", feat_3_desc: "จ่ายผ่าน PromptPay หรือ MC Wallet ระบบตรวจสลิปอัตโนมัติ สลิปหนึ่งใบใช้ได้ครั้งเดียว",
+      feat_4_title: "มีแอดออนฟรี", feat_4_desc: "มีแอดออนให้โหลดฟรีด้วย แค่สมัครสมาชิกก็กดรับเข้าคลังได้เลย",
       feat_5_title: "คลังส่วนตัว", feat_5_desc: "เข้าถึงแอดออนที่ซื้อแล้วได้ตลอดชีพ ดาวน์โหลดซ้ำได้ไม่จำกัด",
-      feat_6_title: "ดูแลโดยเจ้าของร้าน", feat_6_desc: "สินค้าทั้งหมดได้รับการจัดการโดยเจ้าของ MC Store เพื่อให้ข้อมูลสินค้าและไฟล์เป็นมาตรฐานเดียวกัน",
+      feat_6_title: "อัปเดตเวอร์ชันใหม่", feat_6_desc: "เมื่อแอดออนออกเวอร์ชันใหม่ กดดาวน์โหลดจากคลังได้เลยโดยไม่ต้องซื้อซ้ำ พร้อม changelog บอกว่ามีอะไรเปลี่ยน",
       how_title: "วิธีใช้งาน", how_subtitle: "เพียง 3 ขั้นตอน ก็เริ่มสนุกกับแอดออนใหม่ๆ ได้แล้ว",
       how_1_title: "ค้นหาแอดออน", how_1_desc: "เรียกดูแอดออนจากหมวดหมู่ต่างๆ หรือใช้ช่องค้นหาเพื่อหาสิ่งที่คุณต้องการ",
       how_2_title: "ชำระเงิน", how_2_desc: "สแกน QR PromptPay โอนเงิน แล้วอัปโหลดสลิป ระบบจะตรวจสอบอัตโนมัติ",
       how_3_title: "ดาวน์โหลด", how_3_desc: "รับไฟล์ทันทีหลังตรวจสอบเสร็จ นำไปใส่ใน Minecraft และเริ่มเล่น!",
-      stat_addons: "แอดออน", stat_creators: "ผู้สร้าง", stat_downloads: "ดาวน์โหลด", stat_users: "ผู้ใช้",
-      feat_preview_title: "แอดออนยอดนิยม", feat_preview_subtitle: "ตัวอย่างแอดออนที่น่าสนใจจากร้านค้าของเรา",
+      stat_addons: "แอดออนในร้าน", stat_free: "แอดออนฟรี", stat_downloads: "ยอดดาวน์โหลด", stat_reviews: "รีวิว",
+      feat_preview_title: "แอดออนล่าสุด", feat_preview_subtitle: "ของใหม่ที่เพิ่งลงร้าน",
       favorites_title: "รายการโปรด", favorites_subtitle: "สินค้าที่คุณบันทึกไว้", recent_title: "ดูล่าสุด", recent_subtitle: "กลับไปดูสินค้าที่คุณสนใจ",
-      cta_title: "พร้อมเริ่มผจญภัยหรือยัง?", cta_desc: "เข้าร่วมชุมชน Minecraft ที่ใหญ่ที่สุดในไทย<br>ค้นหาแอดออนใหม่ๆ และอัปเกรดประสบการณ์การเล่นของคุณ", cta_btn: "เข้าสู่ MC Store",
+      cta_title: "พร้อมเริ่มผจญภัยหรือยัง?", cta_desc: "เลือกแอดออนที่ชอบ แล้วอัปเกรดโลก Minecraft ของคุณได้เลย", cta_btn: "เข้าสู่ MC Store",
       search_placeholder: "ค้นหาแอดออน...", sort_new: "ใหม่ล่าสุด", sort_price_asc: "ราคา ↑", sort_price_desc: "ราคา ↓",
       dash_revenue: "รายได้รวม", dash_revenue_desc: "รายได้สะสมทั้งหมด", dash_downloads: "ยอดดาวน์โหลด", dash_downloads_desc: "คำสั่งซื้อที่ตรวจสอบแล้ว", dash_active: "แอดออนที่ขายอยู่", dash_active_desc: "เปิดขายในร้าน", dash_weekly_sales: "ยอดขาย 7 วันล่าสุด", dash_weekly_sales_sub: "ดูแนวโน้มคำสั่งซื้อรายวัน", dash_top_products: "สินค้าขายดี", dash_top_products_sub: "จัดอันดับจากยอดขายทั้งหมด",
       dz_title: "ลาก&วางแอดออนของคุณที่นี่", dz_desc: ".mcaddon • .mcpack • .mcworld • .zip — หรือคลิกเพื่อเลือกไฟล์",
@@ -1348,7 +1348,7 @@
       success_title: "ชำระเงินสำเร็จ! 🎉", success_desc: "ระบบกำลังตรวจสอบสลิปการโอน<br>แอดออนจะปรากฏในคลังของคุณทันที",
       btn_go_library: "📚 ไปที่คลังของฉัน", btn_shop_more: "🛍️ ซื้อเพิ่ม",
       total_items: "ยอดรวม", total_items_unit: "รายการ", btn_proceed: "ดำเนินการชำระเงิน →", btn_back: "← กลับไปแก้ไข", btn_confirm_pay: "ยืนยันการชำระเงิน ✓", footer_thanks: "ขอบคุณที่ใช้บริการ MC Store ❤️",
-      auth_login_title: "เข้าสู่ระบบ", label_profile: "โปรไฟล์", ph_username: "ชื่อผู้ใช้ / ชื่อผู้สร้าง", ph_ign: "Minecraft IGN", ph_phone: "เบอร์โทรศัพท์ (เช่น 0812345678)",
+      auth_login_title: "เข้าสู่ระบบ", label_profile: "โปรไฟล์", ph_username: "ชื่อผู้ใช้", ph_ign: "Minecraft IGN", ph_phone: "เบอร์โทรศัพท์ (เช่น 0812345678)",
       label_account_type: "ประเภทบัญชี", role_member: "สมาชิก", role_creator: "🛠️ ผู้สร้าง", hint_creator: "ผู้สร้างสามารถอัปโหลดและขายแอดออนได้",
       terms_check: 'ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และนโยบายความเป็นส่วนตัว',
       label_login_info: "ข้อมูลเข้าสู่ระบบ", ph_email: "ที่อยู่อีเมล", ph_password: "รหัสผ่าน", ph_confirm_password: "ยืนยันรหัสผ่าน",
@@ -1356,7 +1356,7 @@
       terms_title: "📜 ข้อตกลงการใช้งาน", terms_p1: "ยินดีต้อนรับสู่ MC Store การใช้งานเว็บไซต์นี้ถือว่าคุณยอมรับข้อตกลงต่อไปนี้",
       terms_h1: "1. การซื้อและดาวน์โหลด", terms_p2: "สินค้าที่ซื้อแล้วจะอยู่ในคลังของคุณเพื่อการใช้งานส่วนตัว ห้ามแจกจ่ายหรือขายต่อไฟล์แอดออนโดยไม่ได้รับอนุญาตจากเจ้าของผลงาน",
       terms_h2: "2. การชำระเงิน", terms_p3: "การชำระเงินดำเนินการผ่าน PromptPay และตรวจสอบด้วยสลิปการโอน ยอดเงินต้องตรงกับราคาสินค้า",
-      terms_h3: "3. ผู้สร้างและเนื้อหา", terms_p4: "ผู้สร้างต้องเป็นเจ้าของลิขสิทธิ์ในเนื้อหาที่อัปโหลด ทีมงานขอสงวนสิทธิ์นำเนื้อหาที่ละเมิดลิขสิทธิ์ออกจากระบบ",
+      terms_h3: "3. เนื้อหาในร้าน", terms_p4: "แอดออนทั้งหมดลงขายโดยเจ้าของร้าน หากพบเนื้อหาที่ละเมิดลิขสิทธิ์ แจ้งได้ผ่านปุ่มรายงานในหน้าสินค้า ร้านจะตรวจสอบและนำออกหากละเมิดจริง",
       terms_h4: "4. บัญชีผู้ใช้", terms_p5: "คุณรับผิดชอบในการเก็บรักษารหัสผ่านและข้อมูลบัญชีของตนเอง รวมถึงเบอร์โทรศัพท์ที่ลงทะเบียนไว้",
       terms_h5: "5. การคืนเงิน", terms_p6: "สินค้าเป็นเนื้อหาดิจิทัล ไม่สามารถขอคืนเงินได้หลังจากดาวน์โหลดแล้ว ยกเว้นกรณีที่ไฟล์เสียหายหรือไม่ตรงกับคำอธิบาย",
       btn_understand: "เข้าใจแล้ว ✓", edit_profile_title: "✏️ แก้ไขโปรไฟล์", label_username: "ชื่อผู้ใช้", label_phone: "เบอร์โทรศัพท์", btn_save: "บันทึก",
@@ -1383,23 +1383,23 @@
       store_hero_title: "Quality <em>Minecraft Bedrock</em> add-ons", store_hero_sub: "Buy once, download forever. Pay with PromptPay or MC Wallet — slips are verified automatically.",
       store_pt_1: "Instant download", store_pt_2: "Secure payment", store_pt_3: "Yours forever",
       btn_login: "Login", cart_btn: "Cart", btn_skip: "Skip →",
-      hero_subtitle: "The largest Minecraft Addon marketplace in Thailand<br>Easy download, safe, pay via PromptPay",
+      hero_subtitle: "Hand-picked Minecraft Bedrock add-ons<br>Easy downloads, safe payments via PromptPay or MC Wallet",
       hero_cta_explore: "Start Exploring", hero_cta_learn: "Learn More", hero_scroll: "Scroll down to see more",
-      feat_title: "Why MC Store?", feat_subtitle: "A platform designed specifically for the Minecraft community",
-      feat_1_title: "Verified Creators", feat_1_desc: "Every addon comes from verified creators. No viruses or malware, 100% safe.",
-      feat_2_title: "Instant Download", feat_2_desc: "Get files immediately after payment. No waiting, fully automated 24/7.",
-      feat_3_title: "Secure Payment", feat_3_desc: "Supports PromptPay with automatic slip verification. No hassle.",
-      feat_4_title: "Free Addons", feat_4_desc: "Lots of high-quality free addons available. Have fun without spending.",
+      feat_title: "Why MC Store?", feat_subtitle: "A small shop made for Minecraft Bedrock players",
+      feat_1_title: "Curated by the owner", feat_1_desc: "Only the store owner can publish add-ons — not just anyone can upload. Found a problem? Report it from the product page.",
+      feat_2_title: "Instant Download", feat_2_desc: "Your add-on lands in your library right after payment. No waiting for an admin — fully automatic, 24/7.",
+      feat_3_title: "Secure Payment", feat_3_desc: "Pay with PromptPay or MC Wallet. Slips are verified automatically and each slip can only be used once.",
+      feat_4_title: "Free Addons", feat_4_desc: "Some add-ons are free — sign up and claim them straight into your library.",
       feat_5_title: "Personal Library", feat_5_desc: "Lifetime access to purchased addons. Unlimited redownloads.",
-      feat_6_title: "For Creators", feat_6_desc: "Sell your own addons, earn real revenue. Easy management with a full Dashboard.",
+      feat_6_title: "Version updates", feat_6_desc: "When an add-on gets a new version, download it from your library without paying again — with a changelog of what changed.",
       how_title: "How It Works", how_subtitle: "Just 3 steps to start enjoying new addons",
       how_1_title: "Find Addons", how_1_desc: "Browse categories or use the search bar to find what you need.",
       how_2_title: "Payment", how_2_desc: "Scan QR PromptPay, transfer, and upload the slip. The system verifies automatically.",
       how_3_title: "Download", how_3_desc: "Get the file instantly after verification, put it in Minecraft, and start playing!",
-      stat_addons: "Addons", stat_creators: "Creators", stat_downloads: "Downloads", stat_users: "Users",
-      feat_preview_title: "Popular Addons", feat_preview_subtitle: "Interesting addons from our store",
+      stat_addons: "Add-ons", stat_free: "Free add-ons", stat_downloads: "Downloads", stat_reviews: "Reviews",
+      feat_preview_title: "Latest add-ons", feat_preview_subtitle: "Fresh in the store",
       favorites_title: "Favorites", favorites_subtitle: "Products you saved", recent_title: "Recently viewed", recent_subtitle: "Pick up where you left off",
-      cta_title: "Ready for an adventure?", cta_desc: "Join the largest Minecraft community in Thailand<br>Find new addons and upgrade your gameplay experience.", cta_btn: "Enter MC Store",
+      cta_title: "Ready for an adventure?", cta_desc: "Pick the add-ons you like and upgrade your Minecraft world.", cta_btn: "Enter MC Store",
       search_placeholder: "Search addons...", sort_new: "Newest", sort_price_asc: "Price ↑", sort_price_desc: "Price ↓",
       dash_revenue: "Total Revenue", dash_revenue_desc: "All-time earnings", dash_downloads: "Downloads", dash_downloads_desc: "Verified orders", dash_active: "Active Addons", dash_active_desc: "Currently selling", dash_weekly_sales: "Last 7 days", dash_weekly_sales_sub: "Daily order trend", dash_top_products: "Top products", dash_top_products_sub: "Ranked by total sales",
       dz_title: "Drag & Drop your addon here", dz_desc: ".mcaddon • .mcpack • .mcworld • .zip — or click to select",
@@ -1420,7 +1420,7 @@
       terms_title: "📜 Terms of Service", terms_p1: "Welcome to MC Store. By using this website, you agree to the following terms.",
       terms_h1: "1. Purchase and Download", terms_p2: "Purchased items are in your library for personal use. Do not distribute or resell addon files without the creator's permission.",
       terms_h2: "2. Payment", terms_p3: "Payments are processed via PromptPay and verified by transfer slip. The amount must match the product price.",
-      terms_h3: "3. Creators and Content", terms_p4: "Creators must own the copyright to the uploaded content. We reserve the right to remove infringing content.",
+      terms_h3: "3. Store content", terms_p4: "All add-ons are published by the store owner. If you find infringing content, report it from the product page and it will be reviewed and removed if confirmed.",
       terms_h4: "4. User Accounts", terms_p5: "You are responsible for keeping your password and account information, including registered phone numbers, secure.",
       terms_h5: "5. Refunds", terms_p6: "Products are digital goods. No refunds after download, except in cases of corrupted files or misrepresentation.",
       btn_understand: "Understood ✓", edit_profile_title: "✏️ Edit Profile", label_username: "Username", label_phone: "Phone Number", btn_save: "Save",
@@ -1802,21 +1802,21 @@ async function initAuth() {
     if (el) el.scrollIntoView({ behavior: 'smooth' });
   }
 
+  let statsPromise = null;
   function animateStats() {
-    document.querySelectorAll('.stat-value').forEach(stat => {
-      const target = parseInt(stat.dataset.target);
-      const duration = 2000;
-      const step = target / (duration / 16);
-      let current = 0;
-      const timer = setInterval(() => {
-        current += step;
-        if (current >= target) {
-          stat.textContent = target >= 1000 ? (target/1000).toFixed(0) + 'k+' : target + '+';
-          clearInterval(timer);
-        } else {
-          stat.textContent = Math.floor(current);
-        }
-      }, 16);
+    statsPromise = statsPromise || fetch('/api/stats').then(r => r.ok ? r.json() : null).catch(() => null);
+    statsPromise.then(stats => {
+      if (!stats) return;
+      document.querySelectorAll('.stat-value[data-stat]').forEach(el => {
+        const target = Number(stats[el.dataset.stat]) || 0;
+        const start = performance.now(), dur = 1200;
+        const tick = (now) => {
+          const k = Math.min(1, (now - start) / dur), eased = 1 - Math.pow(1 - k, 3);
+          el.textContent = Math.round(target * eased).toLocaleString();
+          if (k < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
     });
   }
 
