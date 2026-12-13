@@ -203,8 +203,11 @@ function applyDiscountToItems(items, amountOff) {
 // SLIP_RECEIVER_ACCOUNTS: comma-separated full numbers of the store's receiving accounts
 //   (bank account and/or PromptPay phone / national ID / e-wallet id), e.g. "1234567890,0812345678".
 // SLIP_RECEIVER_NAMES (optional): comma-separated names; if set, the receiver name must also match.
-const RECEIVER_ACCOUNTS = String(process.env.SLIP_RECEIVER_ACCOUNTS || '')
-  .split(',').map(s => s.replace(/\D/g, '')).filter(s => s.length >= 4);
+// The PromptPay id and bank account shown to buyers (PAYMENT_PROMPTPAY / PAYMENT_BANK_ACCOUNT) are accepted too.
+const RECEIVER_ACCOUNTS = [...new Set(
+  [process.env.SLIP_RECEIVER_ACCOUNTS, process.env.PAYMENT_PROMPTPAY, process.env.PAYMENT_BANK_ACCOUNT]
+    .join(',').split(',').map(s => s.replace(/\D/g, '')).filter(s => s.length >= 4)
+)];
 const RECEIVER_NAMES = String(process.env.SLIP_RECEIVER_NAMES || '')
   .split(',').map(s => s.trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean);
 
@@ -241,6 +244,70 @@ function receiverMatches(receiver) {
     .filter(Boolean).map(s => String(s).toLowerCase().replace(/\s+/g, ' '));
   return names.some(n => RECEIVER_NAMES.some(want => n.includes(want) || want.includes(n)));
 }
+
+// ==========================================
+// PAYMENT DETAILS SHOWN TO BUYERS
+// ==========================================
+// PAYMENT_PROMPTPAY: PromptPay phone (10 digits), national id (13) or e-wallet id (15). When set, checkout shows
+//   a PromptPay QR with the exact amount instead of /qrcode.jpg.
+// PAYMENT_BANK_NAME / PAYMENT_BANK_ACCOUNT / PAYMENT_ACCOUNT_NAME: optional account shown for manual transfers.
+const PROMPTPAY_ID = String(process.env.PAYMENT_PROMPTPAY || '').replace(/\D/g, '');
+
+function emv(tag, value) { return tag + String(value.length).padStart(2, '0') + value; }
+function crc16(str) {
+  let crc = 0xffff;
+  for (const ch of Buffer.from(str, 'utf8')) {
+    crc ^= ch << 8;
+    for (let i = 0; i < 8; i++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+export function promptPayPayload(id, amount) {
+  let proxy;
+  if (/^0\d{9}$/.test(id)) proxy = emv('01', '0066' + id.slice(1));
+  else if (/^\d{13}$/.test(id)) proxy = emv('02', id);
+  else if (/^\d{15}$/.test(id)) proxy = emv('03', id);
+  else throw new Error('Invalid PAYMENT_PROMPTPAY');
+  const parts = [
+    emv('00', '01'),
+    emv('01', amount ? '12' : '11'),
+    emv('29', emv('00', 'A000000677010111') + proxy),
+    emv('53', '764'),
+    amount ? emv('54', amount.toFixed(2)) : '',
+    emv('58', 'TH')
+  ].join('') + '6304';
+  return parts + crc16(parts);
+}
+
+function maskTail(v, keep = 4) { return v.length <= keep ? v : 'x'.repeat(v.length - keep) + v.slice(-keep); }
+
+app.get('/api/payment-info', (req, res) => {
+  const account = String(process.env.PAYMENT_BANK_ACCOUNT || '').replace(/[^\d-]/g, '');
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({
+    promptpay: PROMPTPAY_ID ? { masked: maskTail(PROMPTPAY_ID) } : null,
+    bank: account ? {
+      name: String(process.env.PAYMENT_BANK_NAME || '').slice(0, 60),
+      account,
+      holder: String(process.env.PAYMENT_ACCOUNT_NAME || '').slice(0, 80)
+    } : null
+  });
+});
+
+app.get('/api/promptpay-qr.svg', async (req, res) => {
+  try {
+    if (!PROMPTPAY_ID) return res.status(404).json({ success: false, message: 'PromptPay is not configured.' });
+    const amount = Number(req.query.amount);
+    if (!Number.isFinite(amount) || amount < 0.01 || amount > 100000) return res.status(400).json({ success: false, message: 'Invalid amount' });
+    const { default: QRCode } = await import('qrcode');
+    const svg = await QRCode.toString(promptPayPayload(PROMPTPAY_ID, Math.round(amount * 100) / 100), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    res.set('Content-Type', 'image/svg+xml');
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.send(svg);
+  } catch (error) {
+    sendError(res, error, 'Could not create QR.');
+  }
+});
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }

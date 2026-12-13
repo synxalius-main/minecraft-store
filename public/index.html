@@ -447,6 +447,9 @@
   .qr-container{display:flex;gap:16px;align-items:center;margin-bottom:14px;padding:16px;border-radius:var(--r);background:#fff;color:#111}
   .qr-code{width:128px;height:128px;object-fit:contain;flex-shrink:0;border-radius:6px}
   .qr-info{flex:1}
+  .bank-box{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin-bottom:14px;border:1px solid var(--line-2);border-radius:var(--r);background:var(--bg-2)}
+  .bank-box small{display:block;color:var(--muted);font-size:.74rem}
+  .bank-box b{display:block;font-size:1.05rem;letter-spacing:.04em;font-variant-numeric:tabular-nums}
   .upload-area{border:1.5px dashed var(--line-2);border-radius:var(--r);padding:22px 16px;text-align:center;background:var(--bg-2);cursor:pointer;transition:.15s}
   .upload-area:hover,.upload-area.dragover{border-color:var(--primary);background:var(--primary-dim)}
   .upload-icon{font-size:1.8rem;margin-bottom:6px}
@@ -1040,12 +1043,13 @@
         </div>
         <p class="hint" id="discountHint" style="margin:6px 0 14px"></p>
         <div class="qr-container">
-          <img src="/qrcode.jpg" alt="PromptPay QR" class="qr-code">
+          <img src="/qrcode.jpg" alt="PromptPay QR" class="qr-code" id="cartQrImg">
           <div class="qr-info">
             <p class="qr-amount" style="margin:0 0 6px;font-size:.9rem;color:#1a1a1a"><span data-i18n="qr_amount">ยอดที่ต้องโอน</span>: <b style="color:#00b359;font-size:1.2rem;font-weight:900">฿<span id="qrAmount">0</span></b></p>
             <p class="qr-hint" style="margin:0;font-size:.75rem;color:#666" data-i18n="qr_hint">⏱️ กรุณาโอนให้ตรงยอดภายใน 15 นาที</p>
           </div>
         </div>
+        <div class="bank-box" data-bank-box hidden></div>
         <div class="upload-slip">
           <label class="slip-upload-label" style="cursor:pointer;display:block">
             <input type="file" id="slipFile" accept="image/*" hidden onchange="handleSlipUpload(this)">
@@ -1115,7 +1119,8 @@
           <input class="input" id="walletTopupAmount" type="number" min="1" step="0.01" placeholder="จำนวนเงิน เช่น 100">
           <button class="btn btn-primary w100" style="margin-top:10px" onclick="startWalletTopup()">เติมเงินด้วย PromptPay</button>
           <div id="walletTopupArea" style="display:none;margin-top:14px">
-            <div class="wallet-qr"><img src="/qrcode.jpg" alt="PromptPay QR"></div>
+            <div class="wallet-qr"><img src="/qrcode.jpg" alt="PromptPay QR" id="walletQrImg"></div>
+            <div class="bank-box" data-bank-box hidden style="margin-top:10px"></div>
             <div class="wallet-topup-amount">ยอดที่ต้องโอน: ฿<span id="walletQrAmount">0.00</span></div>
             <p class="wallet-topup-note">สแกน QR แล้วโอนให้ตรงกับยอดด้านบน จากนั้นอัปโหลดสลิป ระบบจะตรวจสอบกับ SlipOK ก่อนเครดิตเข้ากระเป๋า</p>
             <input type="file" id="walletSlipFile" accept="image/jpeg,image/png,image/webp" hidden onchange="handleWalletSlip(this)">
@@ -1674,7 +1679,7 @@ async function initAuth() {
     const amount = Number($('walletTopupAmount')?.value || 0);
     if (!Number.isFinite(amount) || amount < 1) return showToast('กรุณาระบุจำนวนเงินที่ถูกต้อง','warn');
     walletTopupAmount = Math.round(amount * 100) / 100;
-    $('walletTopupArea').style.display = 'block'; $('walletQrAmount').textContent = walletTopupAmount.toFixed(2); $('walletTopupStatus').className='status-box'; $('walletTopupStatus').textContent = `ยอดเติมเงิน: ฿${walletTopupAmount.toFixed(2)} — พร้อมสแกน PromptPay`; window.scrollTo?.({top: $('walletTopupArea').getBoundingClientRect().top + window.scrollY - 120, behavior:'smooth'});
+    $('walletTopupArea').style.display = 'block'; $('walletQrAmount').textContent = walletTopupAmount.toFixed(2); setPayQr('walletQrImg', walletTopupAmount); $('walletTopupStatus').className='status-box'; $('walletTopupStatus').textContent = `ยอดเติมเงิน: ฿${walletTopupAmount.toFixed(2)} — พร้อมสแกน PromptPay`; window.scrollTo?.({top: $('walletTopupArea').getBoundingClientRect().top + window.scrollY - 120, behavior:'smooth'});
   }
   function handleWalletSlip(input) { const file=input.files?.[0]; if(!file) return; if(!['image/jpeg','image/png','image/webp'].includes(file.type)) return showToast('กรุณาเลือกไฟล์ JPG, PNG หรือ WebP','error'); if(file.size > 8*1024*1024) return showToast('ไฟล์สลิปต้องไม่เกิน 8 MB','error'); walletTopupSlip=file; $('walletVerifyBtn').disabled=false; $('walletTopupStatus').textContent='เลือกสลิปแล้ว'; }
   async function verifyWalletTopup() {
@@ -2849,7 +2854,30 @@ async function initAuth() {
     `).join('');
     $('summaryTotal').textContent = total.toFixed(2);
     $('qrAmount').textContent = total.toFixed(2);
+    setPayQr('cartQrImg', total);
     if ($('checkoutWalletBalance')) $('checkoutWalletBalance').textContent = Number(walletBalance||0).toFixed(2);
+  }
+
+  // ---- payment details (dynamic PromptPay QR + bank account) ----
+  let paymentInfoPromise = null;
+  function loadPaymentInfo() {
+    paymentInfoPromise = paymentInfoPromise || fetch('/api/payment-info').then(r => r.ok ? r.json() : {}).catch(() => ({}));
+    return paymentInfoPromise;
+  }
+  async function setPayQr(imgId, amount) {
+    const info = await loadPaymentInfo();
+    const img = $(imgId);
+    if (img && info.promptpay && amount > 0) img.src = `/api/promptpay-qr.svg?amount=${Number(amount).toFixed(2)}`;
+    document.querySelectorAll('[data-bank-box]').forEach(box => {
+      if (!info.bank) { box.hidden = true; return; }
+      const th = currentLang === 'th';
+      box.hidden = false;
+      box.innerHTML = `<div><small>${th ? 'หรือโอนเข้าบัญชี' : 'Or transfer to'} ${esc(info.bank.name || '')}</small>
+        <b>${esc(info.bank.account)}</b>${info.bank.holder ? `<small>${esc(info.bank.holder)}</small>` : ''}</div>
+        <button type="button" class="btn btn-ghost btn-sm">${th ? 'คัดลอก' : 'Copy'}</button>`;
+      box.querySelector('button').onclick = () => navigator.clipboard?.writeText(info.bank.account.replace(/\D/g, ''))
+        .then(() => showToast(th ? 'คัดลอกเลขบัญชีแล้ว' : 'Account number copied')).catch(() => {});
+    });
   }
 
   function handleSlipUpload(input) {
