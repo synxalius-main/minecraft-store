@@ -36,7 +36,7 @@ v_bought := array_append(v_bought, v_pid);
 end loop;
 v_after := v_before - v_total;
 update wallet_accounts wa set balance = v_after, updated_at = now() where wa.user_id = p_user_id;
-insert into wallet_transactions (user_id, type, amount, balance_before, balance_after, reference_id, description) values (p_user_id, 'purchase', -v_total, v_before, v_after, v_ref, 'Minecraft addon purchase');
+insert into wallet_transactions (user_id, type, amount, balance_before, balance_after, reference_id, description) values (p_user_id, 'purchase', v_total, v_before, v_after, v_ref, 'Minecraft addon purchase');
 return jsonb_build_object('success', true, 'balance', v_after, 'purchasedIds', v_bought, 'amount', v_total);
 end $$;
 
