@@ -7,6 +7,14 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Press+Start+2P&family=Noto+Sans+Thai:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<!-- installable app (Add to Home Screen / Install app) -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#07090d">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MC Store">
 <style>
   /* =========================================================
      MC STORE — design system v3
@@ -135,6 +143,14 @@
 
   /* ---------- layout ---------- */
   main{max-width:1288px;margin:0 auto;padding:0 24px calc(96px + var(--tabbar-h))}
+  .install-bar{position:fixed;left:12px;right:12px;bottom:calc(var(--tabbar-h, 0px) + 12px + env(safe-area-inset-bottom));z-index:60;display:none;align-items:center;gap:10px;
+    padding:10px 10px 10px 12px;border-radius:16px;background:var(--surface-2, #161b24);border:1px solid rgba(75,224,143,.35);box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:520px;margin:0 auto}
+  .install-bar.show{display:flex}
+  .install-bar img{width:40px;height:40px;border-radius:10px;flex:none}
+  .install-bar .t{flex:1;font-size:.84rem;line-height:1.35}
+  .install-bar .t small{display:block;color:var(--muted);font-size:.74rem}
+  .install-bar .x{background:none;border:none;color:var(--muted);font-size:1rem;padding:6px;cursor:pointer}
+  .install-steps{margin:10px 0 0;padding-left:20px;line-height:1.9}
   .site-foot{margin:48px 0 0;padding:18px 0 0;border-top:1px solid var(--line, rgba(255,255,255,.08));color:var(--muted);font-size:.78rem;text-align:center;line-height:1.7}
   .site-foot a{color:var(--muted);text-decoration:underline;cursor:pointer;margin:0 6px}
   .site-foot .disc{display:block;margin-top:6px;opacity:.8;letter-spacing:.02em}
@@ -756,6 +772,7 @@
       <button onclick="tabGo('voice');closeMenu()" data-i18n="menu_voice"><span>🎙️</span> ไมค์ ProxVoice</button>
       <button id="mAccount" style="display:none" onclick="switchView('account');closeMenu()" data-i18n="menu_profile"><span>👤</span> โปรไฟล์</button>
       <button onclick="toggleLanguage();closeMenu()"><span>🌐</span> <span id="mLang">English</span></button>
+      <button id="mInstall" onclick="openInstall();closeMenu()"><span>📲</span> <span data-i18n="menu_install">ติดตั้งแอป</span></button>
       <div class="dd-divider" id="mDivider" style="display:none"></div>
       <button id="mAuth" onclick="openAuthModal();closeMenu()" data-i18n="menu_login"><span>🔑</span> เข้าสู่ระบบ / สมัครสมาชิก</button>
     </div>
@@ -1237,6 +1254,22 @@
   </div>
 </div>
 
+<div class="install-bar" id="installBar">
+  <img src="/icon-192.png" alt="">
+  <div class="t"><b data-i18n="install_bar_t">ติดตั้ง MC Store เป็นแอป</b><small data-i18n="install_bar_s">ร้าน + ไมค์ ProxVoice ในแอปเดียว เปิดจากหน้าจอโฮมได้เลย</small></div>
+  <button class="btn btn-primary btn-sm" onclick="openInstall()" data-i18n="install_btn">ติดตั้ง</button>
+  <button class="x" onclick="dismissInstall()" aria-label="Close">✕</button>
+</div>
+
+<div id="installModal" class="modal" onclick="if(event.target===this)closeModal('installModal')">
+  <div class="modal-box" style="max-width:440px">
+    <button class="x modal-close" onclick="closeModal('installModal')" aria-label="Close modal">✕</button>
+    <h2>📲 <span data-i18n="install_title">ติดตั้ง MC Store เป็นแอป</span></h2>
+    <div id="installBody"></div>
+    <button class="btn btn-primary w100" style="margin-top:16px" onclick="closeModal('installModal')" data-i18n="btn_understand">เข้าใจแล้ว ✓</button>
+  </div>
+</div>
+
 <div id="privacyModal" class="modal" onclick="if(event.target===this)closeModal('privacyModal')">
   <div class="modal-box">
     <button class="x modal-close" onclick="closeModal('privacyModal')" aria-label="Close modal">✕</button>
@@ -1458,6 +1491,7 @@
       terms_check: 'ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และ<a onclick="event.stopPropagation();openPrivacyModal()">นโยบายความเป็นส่วนตัว</a>',
       terms_h6: "6. ProxVoice Premium", terms_p7: "Premium เป็นบริการรายเดือน ชำระด้วย MC Wallet ครั้งละ 30 วัน ไม่ตัดเงินอัตโนมัติ ต่ออายุแล้ววันที่เหลือจะถูกบวกต่อ เมื่อหมดอายุห้องจะกลับเป็นแบบฟรี (ห้องไม่ถูกลบ)",
       terms_h7: "7. Minecraft", terms_p8: "MC Store และ ProxVoice ไม่ใช่ผลิตภัณฑ์ทางการของ Minecraft ไม่ได้รับการรับรองหรือเกี่ยวข้องกับ Mojang หรือ Microsoft · Minecraft เป็นเครื่องหมายการค้าของ Mojang AB",
+      menu_install: "ติดตั้งแอป", install_bar_t: "ติดตั้ง MC Store เป็นแอป", install_bar_s: "ร้าน + ไมค์ ProxVoice ในแอปเดียว เปิดจากหน้าจอโฮมได้เลย", install_btn: "ติดตั้ง", install_title: "ติดตั้ง MC Store เป็นแอป",
       foot_terms: "ข้อตกลงการใช้งาน", foot_privacy: "นโยบายความเป็นส่วนตัว", privacy_title: "🔒 นโยบายความเป็นส่วนตัว",
       foot_disc: "MC Store และ ProxVoice ไม่ใช่ผลิตภัณฑ์ทางการของ Minecraft ไม่ได้รับการรับรองหรือเกี่ยวข้องกับ Mojang หรือ Microsoft · Minecraft เป็นเครื่องหมายการค้าของ Mojang AB",
       label_login_info: "ข้อมูลเข้าสู่ระบบ", ph_email: "ที่อยู่อีเมล", ph_password: "รหัสผ่าน", ph_confirm_password: "ยืนยันรหัสผ่าน",
@@ -1526,6 +1560,7 @@
       terms_check: 'I have read and agree to the <a onclick="event.stopPropagation();openTermsModal()">Terms of Service</a> and <a onclick="event.stopPropagation();openPrivacyModal()">Privacy Policy</a>',
       terms_h6: "6. ProxVoice Premium", terms_p7: "Premium is a monthly service paid with MC Wallet, 30 days per payment. Nothing is charged automatically; renewing adds to the days left. When it ends, rooms go back to free (they are not deleted).",
       terms_h7: "7. Minecraft", terms_p8: "MC Store and ProxVoice are not official Minecraft products and are not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB.",
+      menu_install: "Install app", install_bar_t: "Install MC Store as an app", install_bar_s: "Store + ProxVoice voice chat in one app, right on your home screen", install_btn: "Install", install_title: "Install MC Store as an app",
       foot_terms: "Terms of Service", foot_privacy: "Privacy Policy", privacy_title: "🔒 Privacy Policy",
       foot_disc: "Minecraft is a trademark of Mojang AB.",
       label_login_info: "Login Information", ph_email: "Email Address", ph_password: "Password", ph_confirm_password: "Confirm Password",
@@ -2226,6 +2261,41 @@ async function initAuth() {
     }
   }
   function openTermsModal() { $('termsModal').classList.add('active'); document.body.style.overflow = 'hidden'; }
+  // ---- installable app (PWA) ----
+  let installEvt = null;
+  const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; maybeShowInstallBar(); });
+  window.addEventListener('appinstalled', () => { installEvt = null; $('installBar')?.classList.remove('show'); showToast(currentLang === 'th' ? 'ติดตั้งแอปแล้ว 🎉' : 'App installed 🎉'); });
+  function maybeShowInstallBar() {
+    if (isStandalone()) { $('mInstall') && ($('mInstall').style.display = 'none'); return; }
+    if (localStorage.getItem('mc_install_dismissed')) return;
+    if (!installEvt && !isIOS()) return; // desktop browsers without install support: keep it in the menu only
+    $('installBar')?.classList.add('show');
+  }
+  function dismissInstall() { localStorage.setItem('mc_install_dismissed', '1'); $('installBar')?.classList.remove('show'); }
+  async function openInstall() {
+    if (installEvt) {
+      installEvt.prompt();
+      const { outcome } = await installEvt.userChoice.catch(() => ({}));
+      installEvt = null;
+      if (outcome === 'accepted') $('installBar')?.classList.remove('show');
+      return;
+    }
+    const th = currentLang === 'th';
+    const steps = isIOS()
+      ? (th ? ['เปิดหน้านี้ใน <b>Safari</b>', 'กดปุ่ม <b>แชร์</b> ⬆️ (ด้านล่างจอ)', 'เลือก <b>เพิ่มไปยังหน้าจอโฮม</b>', 'กด <b>เพิ่ม</b> — ไอคอน MC Store จะอยู่บนหน้าจอโฮม']
+            : ['Open this page in <b>Safari</b>', 'Tap <b>Share</b> ⬆️', 'Choose <b>Add to Home Screen</b>', 'Tap <b>Add</b>'])
+      : (th ? ['เปิดหน้านี้ใน <b>Chrome</b>', 'กดเมนู <b>⋮</b> มุมขวาบน', 'เลือก <b>ติดตั้งแอป</b> หรือ <b>เพิ่มไปยังหน้าจอหลัก</b>']
+            : ['Open this page in <b>Chrome</b>', 'Tap the <b>⋮</b> menu', 'Choose <b>Install app</b> or <b>Add to Home screen</b>']);
+    $('installBody').innerHTML = `<ol class="install-steps">${steps.map(x => `<li>${x}</li>`).join('')}</ol>
+      <p style="color:var(--muted);font-size:.82rem;margin:12px 0 0">${th ? 'ในแอปมีแท็บ <b>ไมค์</b> ใช้คุยเสียงตามระยะได้เลย ล็อกอินครั้งเดียวใช้ได้ทั้งร้านและไมค์' : 'The app has the <b>Voice</b> tab for proximity voice chat; one sign-in for both.'}</p>`;
+    $('installModal').classList.add('active');
+    document.body.style.overflow = 'hidden';
+  }
+  setTimeout(maybeShowInstallBar, 2500);
+  if (isStandalone() && $('mInstall')) $('mInstall').style.display = 'none';
+
   function openPrivacyModal() { $('privacyModal').classList.add('active'); document.body.style.overflow = 'hidden'; }
 
   function buildChips() {
