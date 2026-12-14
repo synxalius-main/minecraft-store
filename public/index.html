@@ -135,6 +135,12 @@
 
   /* ---------- layout ---------- */
   main{max-width:1288px;margin:0 auto;padding:0 24px calc(96px + var(--tabbar-h))}
+  .site-foot{margin:48px 0 0;padding:18px 0 0;border-top:1px solid var(--line, rgba(255,255,255,.08));color:var(--muted);font-size:.78rem;text-align:center;line-height:1.7}
+  .site-foot a{color:var(--muted);text-decoration:underline;cursor:pointer;margin:0 6px}
+  .site-foot .disc{display:block;margin-top:6px;opacity:.8;letter-spacing:.02em}
+  .privacy-body .lang-en{display:none}
+  html[lang=en] .privacy-body .lang-th{display:none}
+  html[lang=en] .privacy-body .lang-en{display:block}
   .view{display:none}
   .view.active{display:block;animation:fadeIn .25s ease}
   .page-head,.studio-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:32px 0 18px}
@@ -1015,6 +1021,11 @@
     <div class="profile-card reveal" id="profileCard"></div>
     <div id="roleSection"></div>
   </section>
+  <footer class="site-foot">
+    <a onclick="openTermsModal()" data-i18n="foot_terms">ข้อตกลงการใช้งาน</a>·<a onclick="openPrivacyModal()" data-i18n="foot_privacy">นโยบายความเป็นส่วนตัว</a>
+    <span class="disc">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</span>
+    <span class="disc" data-i18n="foot_disc">MC Store และ ProxVoice ไม่ใช่ผลิตภัณฑ์ทางการของ Minecraft ไม่ได้รับการรับรองหรือเกี่ยวข้องกับ Mojang หรือ Microsoft · Minecraft เป็นเครื่องหมายการค้าของ Mojang AB</span>
+  </footer>
 </main>
 
 <div class="overlay" id="overlay" onclick="closeCart()"></div>
@@ -1188,7 +1199,7 @@
         </div>
       </div>
       <div class="form-group">
-        <label class="terms-check"><input type="checkbox" id="authTerms"> <span data-i18n="terms_check">ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และนโยบายความเป็นส่วนตัว</span></label>
+        <label class="terms-check"><input type="checkbox" id="authTerms"> <span data-i18n="terms_check">ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และ<a onclick="event.stopPropagation();openPrivacyModal()">นโยบายความเป็นส่วนตัว</a></span></label>
       </div>
     </div>
     <div class="form-group"><label data-i18n="label_login_info">ข้อมูลเข้าสู่ระบบ</label>
@@ -1216,8 +1227,63 @@
       <p data-i18n="terms_p5">คุณรับผิดชอบในการเก็บรักษารหัสผ่านและข้อมูลบัญชีของตนเอง รวมถึงเบอร์โทรศัพท์ที่ลงทะเบียนไว้</p>
       <h4 data-i18n="terms_h5">5. การคืนเงิน</h4>
       <p data-i18n="terms_p6">สินค้าเป็นเนื้อหาดิจิทัล ไม่สามารถขอคืนเงินได้หลังจากดาวน์โหลดแล้ว ยกเว้นกรณีที่ไฟล์เสียหายหรือไม่ตรงกับคำอธิบาย</p>
+      <h4 data-i18n="terms_h6">6. ProxVoice Premium</h4>
+      <p data-i18n="terms_p7">Premium เป็นบริการรายเดือน ชำระด้วย MC Wallet ครั้งละ 30 วัน ไม่ตัดเงินอัตโนมัติ ต่ออายุแล้ววันที่เหลือจะถูกบวกต่อ เมื่อหมดอายุห้องจะกลับเป็นแบบฟรี (ห้องไม่ถูกลบ)</p>
+      <h4 data-i18n="terms_h7">7. Minecraft</h4>
+      <p data-i18n="terms_p8">MC Store และ ProxVoice ไม่ใช่ผลิตภัณฑ์ทางการของ Minecraft ไม่ได้รับการรับรองหรือเกี่ยวข้องกับ Mojang หรือ Microsoft · Minecraft เป็นเครื่องหมายการค้าของ Mojang AB</p>
+      <p style="font-size:.78rem;opacity:.8">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p>
     </div>
     <button class="btn btn-primary w100" style="margin-top:16px" onclick="closeModal('termsModal')" data-i18n="btn_understand">เข้าใจแล้ว ✓</button>
+  </div>
+</div>
+
+<div id="privacyModal" class="modal" onclick="if(event.target===this)closeModal('privacyModal')">
+  <div class="modal-box">
+    <button class="x modal-close" onclick="closeModal('privacyModal')" aria-label="Close modal">✕</button>
+    <h2 data-i18n="privacy_title">🔒 นโยบายความเป็นส่วนตัว</h2>
+    <div class="terms-body privacy-body">
+      <div class="lang-th">
+        <p>นโยบายนี้อธิบายว่า MC Store และระบบไมค์ ProxVoice เก็บข้อมูลอะไรของคุณ ใช้ทำอะไร และคุณมีสิทธิ์อะไรบ้าง ตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล (PDPA)</p>
+        <h4>1. ข้อมูลที่เราเก็บ</h4>
+        <p><b>บัญชีร้าน:</b> อีเมล ชื่อผู้ใช้ ชื่อในเกม (IGN) เบอร์โทรศัพท์ และรหัสผ่าน (เก็บแบบเข้ารหัสโดย Supabase เราไม่เห็นรหัสผ่านจริง)<br>
+        <b>การซื้อและ Wallet:</b> รายการที่ซื้อ ยอดเงิน ประวัติ Wallet เลขอ้างอิงและยอดเงินจากสลิปโอนเงิน (ไม่เก็บรูปสลิป)<br>
+        <b>รีวิวและการรายงาน:</b> ข้อความที่คุณเขียนในร้าน<br>
+        <b>ProxVoice:</b> ชื่อในเกมและตำแหน่งในเกมของผู้เล่น (ใช้ขณะเล่นเท่านั้น ไม่บันทึกย้อนหลัง) ชื่อห้องและเจ้าของห้อง IP ของเซิร์ฟเวอร์เกมที่ต่อเข้ามา การจับคู่บัญชีร้าน/Discord กับผู้เล่นในเกม</p>
+        <h4>2. เสียงพูด</h4>
+        <p>เสียงส่งตรงระหว่างผู้เล่นด้วย WebRTC และเข้ารหัสตลอดทาง เซิร์ฟเวอร์ของเราไม่ได้รับ ไม่ได้ฟัง และไม่ได้บันทึกเสียงของคุณ ถ้าใช้ห้องเสียง Discord เสียงจะอยู่ในระบบของ Discord ตามนโยบายของ Discord</p>
+        <h4>3. ใช้ข้อมูลทำอะไร</h4>
+        <p>เพื่อให้บริการร้านและระบบไมค์ เช่น ส่งสินค้า ตรวจสลิป จัดการ Wallet และ Premium เชื่อมเสียงกับผู้เล่นในเกม และป้องกันการโกง เราไม่ขายข้อมูลของคุณ</p>
+        <h4>4. ผู้ให้บริการที่เราใช้</h4>
+        <p>Supabase (ฐานข้อมูลและบัญชี) · Vercel (เว็บร้าน) · Cloudflare (ระบบไมค์) · SlipOK (ตรวจสลิปโอนเงิน: รูปสลิปถูกส่งไปตรวจแล้วไม่เก็บที่ร้าน) · Discord (เฉพาะเมื่อใช้บอท)</p>
+        <h4>5. เก็บนานแค่ไหน</h4>
+        <p>เก็บข้อมูลบัญชีและการซื้อไว้ตราบที่บัญชียังอยู่ เพื่อให้คุณดาวน์โหลดซ้ำได้ ข้อมูลห้องเสียงจะหายเมื่อห้องถูกลบ ตำแหน่งในเกมเก็บไว้ในหน่วยความจำเพียงไม่กี่วินาที</p>
+        <h4>6. สิทธิ์ของคุณ</h4>
+        <p>คุณขอดู แก้ไข หรือลบข้อมูลของคุณ หรือขอลบบัญชีได้ โดยติดต่อเจ้าของร้านผ่านช่องทางติดต่อของร้าน (การลบบัญชีจะทำให้เสียสิทธิ์ดาวน์โหลดสินค้าที่ซื้อแล้ว)</p>
+        <h4>7. Minecraft</h4>
+        <p>MC Store และ ProxVoice ไม่ใช่ผลิตภัณฑ์ทางการของ Minecraft ไม่ได้รับการรับรองหรือเกี่ยวข้องกับ Mojang หรือ Microsoft</p>
+      </div>
+      <div class="lang-en">
+        <p>This policy explains what MC Store and the ProxVoice voice chat collect about you, why, and your rights under Thailand's Personal Data Protection Act (PDPA).</p>
+        <h4>1. What we collect</h4>
+        <p><b>Store account:</b> email, username, in-game name (IGN), phone number and password (hashed by Supabase; we never see it).<br>
+        <b>Purchases and Wallet:</b> what you bought, amounts, Wallet history, and the reference number and amount of transfer slips (slip images are not kept).<br>
+        <b>Reviews and reports:</b> what you write in the store.<br>
+        <b>ProxVoice:</b> players' in-game names and positions (used live only, not stored as history), room names and owners, the IP of game servers that connect, and which store/Discord account is linked to which player.</p>
+        <h4>2. Voice</h4>
+        <p>Voice goes directly between players over WebRTC and is encrypted end to end. Our servers never receive, listen to or record it. In Discord voice channels, your voice is handled by Discord under Discord's policy.</p>
+        <h4>3. How we use it</h4>
+        <p>To run the store and voice chat: deliver purchases, check slips, manage Wallet and Premium, connect voice to players in game, and prevent fraud. We do not sell your data.</p>
+        <h4>4. Services we use</h4>
+        <p>Supabase (database and accounts) · Vercel (store website) · Cloudflare (voice chat) · SlipOK (slip checks: the image is sent for checking and not kept by the store) · Discord (only if you use the bot).</p>
+        <h4>5. How long we keep it</h4>
+        <p>Account and purchase data stays while your account exists, so you can download again. Voice room data is gone when the room is deleted. In-game positions are kept in memory for a few seconds only.</p>
+        <h4>6. Your rights</h4>
+        <p>You can ask to see, correct or delete your data, or delete your account, by contacting the store owner through the store's contact channels (deleting your account removes access to purchased downloads).</p>
+        <h4>7. Minecraft</h4>
+        <p>MC Store and ProxVoice are not official Minecraft products and are not approved by or associated with Mojang or Microsoft.</p>
+      </div>
+    </div>
+    <button class="btn btn-primary w100" style="margin-top:16px" onclick="closeModal('privacyModal')" data-i18n="btn_understand">เข้าใจแล้ว ✓</button>
   </div>
 </div>
 
@@ -1389,7 +1455,11 @@
       total_items: "ยอดรวม", total_items_unit: "รายการ", btn_proceed: "ดำเนินการชำระเงิน →", btn_back: "← กลับไปแก้ไข", btn_confirm_pay: "ยืนยันการชำระเงิน ✓", footer_thanks: "ขอบคุณที่ใช้บริการ MC Store ❤️",
       auth_login_title: "เข้าสู่ระบบ", label_profile: "โปรไฟล์", ph_username: "ชื่อผู้ใช้", ph_ign: "Minecraft IGN", ph_phone: "เบอร์โทรศัพท์ (เช่น 0812345678)",
       label_account_type: "ประเภทบัญชี", role_member: "สมาชิก", role_creator: "🛠️ ผู้สร้าง", hint_creator: "ผู้สร้างสามารถอัปโหลดและขายแอดออนได้",
-      terms_check: 'ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และนโยบายความเป็นส่วนตัว',
+      terms_check: 'ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และ<a onclick="event.stopPropagation();openPrivacyModal()">นโยบายความเป็นส่วนตัว</a>',
+      terms_h6: "6. ProxVoice Premium", terms_p7: "Premium เป็นบริการรายเดือน ชำระด้วย MC Wallet ครั้งละ 30 วัน ไม่ตัดเงินอัตโนมัติ ต่ออายุแล้ววันที่เหลือจะถูกบวกต่อ เมื่อหมดอายุห้องจะกลับเป็นแบบฟรี (ห้องไม่ถูกลบ)",
+      terms_h7: "7. Minecraft", terms_p8: "MC Store และ ProxVoice ไม่ใช่ผลิตภัณฑ์ทางการของ Minecraft ไม่ได้รับการรับรองหรือเกี่ยวข้องกับ Mojang หรือ Microsoft · Minecraft เป็นเครื่องหมายการค้าของ Mojang AB",
+      foot_terms: "ข้อตกลงการใช้งาน", foot_privacy: "นโยบายความเป็นส่วนตัว", privacy_title: "🔒 นโยบายความเป็นส่วนตัว",
+      foot_disc: "MC Store และ ProxVoice ไม่ใช่ผลิตภัณฑ์ทางการของ Minecraft ไม่ได้รับการรับรองหรือเกี่ยวข้องกับ Mojang หรือ Microsoft · Minecraft เป็นเครื่องหมายการค้าของ Mojang AB",
       label_login_info: "ข้อมูลเข้าสู่ระบบ", ph_email: "ที่อยู่อีเมล", ph_password: "รหัสผ่าน", ph_confirm_password: "ยืนยันรหัสผ่าน",
       btn_confirm: "ยืนยัน", auth_toggle_signup: "ยังไม่มีบัญชี? สมัครสมาชิก", auth_toggle_login: "มีบัญชีแล้ว? เข้าสู่ระบบ",
       terms_title: "📜 ข้อตกลงการใช้งาน", terms_p1: "ยินดีต้อนรับสู่ MC Store การใช้งานเว็บไซต์นี้ถือว่าคุณยอมรับข้อตกลงต่อไปนี้",
@@ -1453,7 +1523,11 @@
       total_items: "Total", total_items_unit: "items", btn_proceed: "Proceed to Payment →", btn_back: "← Back to Edit", btn_confirm_pay: "Confirm Payment ✓", footer_thanks: "Thank you for using MC Store ❤️",
       auth_login_title: "Login", label_profile: "Profile", ph_username: "Username / Creator Name", ph_ign: "Minecraft IGN", ph_phone: "Phone Number (e.g., 0812345678)",
       label_account_type: "Account Type", role_member: "Member", role_creator: "🛠️ Creator", hint_creator: "Creators can upload and sell addons.",
-      terms_check: 'I have read and agree to the <a onclick="event.stopPropagation();openTermsModal()">Terms of Service</a> and Privacy Policy',
+      terms_check: 'I have read and agree to the <a onclick="event.stopPropagation();openTermsModal()">Terms of Service</a> and <a onclick="event.stopPropagation();openPrivacyModal()">Privacy Policy</a>',
+      terms_h6: "6. ProxVoice Premium", terms_p7: "Premium is a monthly service paid with MC Wallet, 30 days per payment. Nothing is charged automatically; renewing adds to the days left. When it ends, rooms go back to free (they are not deleted).",
+      terms_h7: "7. Minecraft", terms_p8: "MC Store and ProxVoice are not official Minecraft products and are not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB.",
+      foot_terms: "Terms of Service", foot_privacy: "Privacy Policy", privacy_title: "🔒 Privacy Policy",
+      foot_disc: "Minecraft is a trademark of Mojang AB.",
       label_login_info: "Login Information", ph_email: "Email Address", ph_password: "Password", ph_confirm_password: "Confirm Password",
       btn_confirm: "Confirm", auth_toggle_signup: "Don't have an account? Sign up", auth_toggle_login: "Already have an account? Login",
       terms_title: "📜 Terms of Service", terms_p1: "Welcome to MC Store. By using this website, you agree to the following terms.",
@@ -2152,6 +2226,7 @@ async function initAuth() {
     }
   }
   function openTermsModal() { $('termsModal').classList.add('active'); document.body.style.overflow = 'hidden'; }
+  function openPrivacyModal() { $('privacyModal').classList.add('active'); document.body.style.overflow = 'hidden'; }
 
   function buildChips() {
     const labels = currentLang === 'th' ? CAT_LABELS : CAT_LABELS_EN;
@@ -3721,6 +3796,11 @@ async function initAuth() {
     loadFacets();
     openProductFromUrl();
     openVoiceFromHash();
+    if (location.hash === '#privacy' || location.hash === '#terms') {
+      const which = location.hash;
+      history.replaceState(null, '', location.pathname + location.search);
+      which === '#privacy' ? openPrivacyModal() : openTermsModal();
+    }
   })();
   
   if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
