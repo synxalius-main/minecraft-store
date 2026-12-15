@@ -1200,6 +1200,12 @@ app.post('/api/verify-cart-payment', requireAuth, upload.single('slip'), async (
 // ========== LIBRARY & DOWNLOADS ==========
 app.get('/api/user/library', requireAuth, async (req, res) => {
   try {
+    // The store owner has every product without buying it (no purchase rows, so sales stats stay correct).
+    if (OWNER_USER_ID && String(req.user.id) === OWNER_USER_ID) {
+      const { data, error } = await supabase.from('products').select('id, name, thumbnail_url');
+      if (error) throw error;
+      return res.json(data.map(p => ({ created_at: new Date().toISOString(), products: p })));
+    }
     const { data, error } = await supabase
       .from('purchases')
       .select('created_at, products(id, name, thumbnail_url)')
@@ -1217,9 +1223,12 @@ app.post('/api/downloads', requireAuth, async (req, res) => {
   try {
     const { productId, versionId } = req.body;
     if (!productId) return res.status(400).json({ success: false, message: 'Missing product.' });
-    const { data: owned } = await supabase.from('purchases')
-      .select('id').eq('user_id', req.user.id).eq('product_id', productId).maybeSingle();
-    if (!owned) return res.status(403).json({ success: false, message: 'Purchase not found.' });
+    const isOwner = !!OWNER_USER_ID && String(req.user.id) === OWNER_USER_ID;
+    if (!isOwner) {
+      const { data: owned } = await supabase.from('purchases')
+        .select('id').eq('user_id', req.user.id).eq('product_id', productId).maybeSingle();
+      if (!owned) return res.status(403).json({ success: false, message: 'Purchase not found.' });
+    }
 
     const { data: product } = await supabase.from('products')
       .select('file_path, name, current_version').eq('id', productId).single();
