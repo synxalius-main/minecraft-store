@@ -1,0 +1,1609 @@
+import express from 'express';
+import multer from 'multer';
+import fetch, { Blob, FormData } from 'node-fetch';
+import { createClient } from '@supabase/supabase-js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const app = express();
+
+app.use(express.json());
+
+// --- ENVIRONMENT CHECK ---
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
+
+if (!supabaseUrl || !supabaseKey) {
+  console.error('❌ MISSING ENV VARS: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set in Vercel.');
+  throw new Error('Missing Supabase credentials. Please check Vercel Environment Variables.');
+}
+
+const supabase = createClient(supabaseUrl, supabaseKey);
+
+// Only payment slips still go through the API (they are small images). Addon files and
+// product images are uploaded straight to Supabase Storage with signed upload URLs.
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 }
+});
+
+// The marketplace is single-owner. Set OWNER_USER_ID in Vercel to the
+// Supabase Auth user id that owns the store. Never trust a client-provided role.
+const OWNER_USER_ID = String(process.env.OWNER_USER_ID || '').trim();
+
+// --- AUTH MIDDLEWARE ---
+async function requireAuth(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader?.startsWith('Bearer ')) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
+    }
+    const token = authHeader.split(' ')[1];
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+    if (error || !user) {
+      return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    res.status(401).json({ success: false, message: 'Authentication failed.' });
+  }
+}
+
+
+async function requireOwner(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader?.startsWith('Bearer ')) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
+    }
+    if (!OWNER_USER_ID) {
+      console.error('OWNER_USER_ID is not configured.');
+      return res.status(503).json({ success: false, message: 'Owner access is not configured.' });
+    }
+
+    const token = authHeader.split(' ')[1];
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+    if (error || !user) {
+      return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+    }
+    if (String(user.id) !== OWNER_USER_ID) {
+      return res.status(403).json({ success: false, message: 'Owner access required.' });
+    }
+
+    req.user = user;
+    next();
+  } catch (err) {
+    res.status(401).json({ success: false, message: 'Authentication failed.' });
+  }
+}
+
+async function optionalAuth(req, res, next) {
+  req.user = null;
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith('Bearer ')) {
+    const token = authHeader.split(' ')[1];
+    const { data: { user } } = await supabase.auth.getUser(token);
+    req.user = user || null;
+  }
+  next();
+}
+
+const sanitizeFilename = (name) => String(name || 'file').replace(/[^a-zA-Z0-9.\-_]+/g, '_').slice(-120);
+const randomId = () => Math.random().toString(36).slice(2, 10);
+
+// Authenticated API responses must never be cached by the browser, a proxy or the service worker.
+// Public catalog routes override this with their own Cache-Control header.
+app.use('/api', (req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
+
+// ==========================================
+// VALIDATION HELPERS
+// ==========================================
+const MAX_PRICE = 100000;
+
+// Returns a non-negative price with at most 2 decimals, or null if invalid.
+function parsePrice(value) {
+  const s = String(value ?? '').trim();
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 && n <= MAX_PRICE ? n : null;
+}
+
+// Cart product ids: unique, non-empty, bounded.
+function normalizeProductIds(raw) {
+  let list = raw;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { return null; } }
+  if (!Array.isArray(list)) return null;
+  const ids = [...new Set(list.map(v => String(v ?? '').trim()).filter(Boolean))];
+  if (!ids.length || ids.length > 50 || ids.some(id => id.length > 64)) return null;
+  return ids;
+}
+
+const toSatang = (n) => Math.round(Number(n || 0) * 100);
+
+const CATALOG_FIELDS = 'id, name, description, price, thumbnail_url, created_at, updated_at, category, '
+  + 'tags, game_versions, current_version, rating_avg, rating_count, download_count';
+
+// Tags: lowercase words (Thai allowed), max 10 per product.
+function normalizeTag(raw) {
+  const t = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return /^[a-z0-9\u0E00-\u0E7F][a-z0-9\u0E00-\u0E7F _-]{0,23}$/.test(t) ? t : '';
+}
+function parseList(raw) {
+  if (Array.isArray(raw)) return raw;
+  return String(raw || '').split(',');
+}
+function normalizeTags(raw) {
+  return [...new Set(parseList(raw).map(normalizeTag).filter(Boolean))].slice(0, 10);
+}
+const GAME_VERSION_RE = /^1\.\d{1,2}(\.\d{1,3})?$/;
+function normalizeGameVersions(raw) {
+  return [...new Set(parseList(raw).map(v => String(v).trim()).filter(v => GAME_VERSION_RE.test(v)))]
+    .sort(compareVersionsDesc).slice(0, 10);
+}
+function compareVersionsDesc(a, b) {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pb[i] || 0) - (pa[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+// Addon release version, e.g. "1.2.0" or "v2-beta".
+function normalizeReleaseVersion(raw) {
+  const v = String(raw || '').trim();
+  return /^[0-9A-Za-z][0-9A-Za-z._-]{0,31}$/.test(v) ? v : '';
+}
+
+// ==========================================
+// DISCOUNT CODES
+// ==========================================
+const normalizeCode = (raw) => String(raw || '').trim().toUpperCase();
+
+// Returns { code, amountOff (baht) } for a valid code, or throws HttpError explaining why not.
+async function evaluateDiscount(rawCode, userId, paidTotal) {
+  const code = normalizeCode(rawCode);
+  if (!/^[A-Z0-9_-]{3,32}$/.test(code)) throw new HttpError(400, 'โค้ดส่วนลดไม่ถูกต้อง');
+  const { data: dc, error } = await supabase.from('discount_codes').select('*').eq('code', code).maybeSingle();
+  if (error) throw error;
+  if (!dc || !dc.active) throw new HttpError(400, 'ไม่พบโค้ดส่วนลดนี้');
+  if (dc.expires_at && new Date(dc.expires_at) <= new Date()) throw new HttpError(400, 'โค้ดนี้หมดอายุแล้ว');
+  if (dc.max_uses !== null && dc.used_count >= dc.max_uses) throw new HttpError(400, 'โค้ดนี้ถูกใช้ครบแล้ว');
+  if (toSatang(paidTotal) < toSatang(dc.min_total)) throw new HttpError(400, `โค้ดนี้ใช้ได้เมื่อยอดขั้นต่ำ ฿${Number(dc.min_total).toFixed(2)}`);
+  const { data: used } = await supabase.from('discount_redemptions').select('id').eq('code', code).eq('user_id', userId).maybeSingle();
+  if (used) throw new HttpError(400, 'คุณใช้โค้ดนี้ไปแล้ว');
+
+  const totalSatang = toSatang(paidTotal);
+  const offSatang = dc.kind === 'percent'
+    ? Math.floor(totalSatang * Number(dc.value) / 100)
+    : Math.min(totalSatang, toSatang(dc.value));
+  return { code, amountOff: offSatang / 100 };
+}
+
+// Spreads a discount over the paid items (in satang) so purchases.amount_paid adds up to what was paid.
+function applyDiscountToItems(items, amountOff) {
+  const total = items.reduce((s, p) => s + toSatang(p.price), 0);
+  let left = toSatang(amountOff);
+  return items.map((p, i) => {
+    const price = toSatang(p.price);
+    const off = i === items.length - 1 ? left : Math.min(left, Math.floor(toSatang(amountOff) * price / (total || 1)));
+    left -= off;
+    return { ...p, pay: (price - off) / 100 };
+  });
+}
+
+// ==========================================
+// SLIP VERIFICATION (SlipOK)
+// ==========================================
+// SLIP_RECEIVER_ACCOUNTS: comma-separated full numbers of the store's receiving accounts
+//   (bank account and/or PromptPay phone / national ID / e-wallet id), e.g. "1234567890,0812345678".
+// SLIP_RECEIVER_NAMES (optional): comma-separated names; if set, the receiver name must also match.
+// The PromptPay id and bank account shown to buyers (PAYMENT_PROMPTPAY / PAYMENT_BANK_ACCOUNT) are accepted too.
+const RECEIVER_ACCOUNTS = [...new Set(
+  [process.env.SLIP_RECEIVER_ACCOUNTS, process.env.PAYMENT_PROMPTPAY, process.env.PAYMENT_BANK_ACCOUNT]
+    .join(',').split(',').map(s => s.replace(/\D/g, '')).filter(s => s.length >= 4)
+)];
+const RECEIVER_NAMES = String(process.env.SLIP_RECEIVER_NAMES || '')
+  .split(',').map(s => s.trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean);
+
+function accountVariants(full) {
+  const v = [full];
+  if (/^0\d{9}$/.test(full)) v.push('66' + full.slice(1));   // PromptPay phone 08x… ↔ 668x…
+  if (/^66\d{9}$/.test(full)) v.push('0' + full.slice(2));
+  return v;
+}
+
+// SlipOK masks numbers, e.g. "xxx-x-x5678-x" or "xxx-xxx-5678". Compare the visible digits right-aligned.
+function maskedNumberMatches(masked, full) {
+  const m = String(masked || '').toLowerCase().replace(/[^0-9x]/g, '');
+  if (!m) return false;
+  return accountVariants(full).some(f => {
+    if (m.length !== f.length) return false;
+    let visible = 0;
+    for (let i = 0; i < m.length; i++) {
+      if (m[i] === 'x') continue;
+      if (m[i] !== f[i]) return false;
+      visible++;
+    }
+    return visible >= 3;
+  });
+}
+
+function receiverMatches(receiver) {
+  if (!receiver) return false;
+  const numbers = [receiver.account?.value, receiver.proxy?.value].filter(Boolean);
+  const numberOk = numbers.some(n => RECEIVER_ACCOUNTS.some(acc => maskedNumberMatches(n, acc)));
+  if (!numberOk) return false;
+  if (!RECEIVER_NAMES.length) return true;
+  const names = [receiver.name, receiver.displayName]
+    .filter(Boolean).map(s => String(s).toLowerCase().replace(/\s+/g, ' '));
+  return names.some(n => RECEIVER_NAMES.some(want => n.includes(want) || want.includes(n)));
+}
+
+// ==========================================
+// PAYMENT DETAILS SHOWN TO BUYERS
+// ==========================================
+// PAYMENT_PROMPTPAY: PromptPay phone (10 digits), national id (13) or e-wallet id (15). When set, checkout shows
+//   a PromptPay QR with the exact amount instead of /qrcode.jpg.
+// PAYMENT_BANK_NAME / PAYMENT_BANK_ACCOUNT / PAYMENT_ACCOUNT_NAME: optional account shown for manual transfers.
+const PROMPTPAY_ID = String(process.env.PAYMENT_PROMPTPAY || '').replace(/\D/g, '');
+
+function emv(tag, value) { return tag + String(value.length).padStart(2, '0') + value; }
+function crc16(str) {
+  let crc = 0xffff;
+  for (const ch of Buffer.from(str, 'utf8')) {
+    crc ^= ch << 8;
+    for (let i = 0; i < 8; i++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+export function promptPayPayload(id, amount) {
+  let proxy;
+  if (/^0\d{9}$/.test(id)) proxy = emv('01', '0066' + id.slice(1));
+  else if (/^\d{13}$/.test(id)) proxy = emv('02', id);
+  else if (/^\d{15}$/.test(id)) proxy = emv('03', id);
+  else throw new Error('Invalid PAYMENT_PROMPTPAY');
+  const parts = [
+    emv('00', '01'),
+    emv('01', amount ? '12' : '11'),
+    emv('29', emv('00', 'A000000677010111') + proxy),
+    emv('53', '764'),
+    amount ? emv('54', amount.toFixed(2)) : '',
+    emv('58', 'TH')
+  ].join('') + '6304';
+  return parts + crc16(parts);
+}
+
+function maskTail(v, keep = 4) { return v.length <= keep ? v : 'x'.repeat(v.length - keep) + v.slice(-keep); }
+
+// --- ProxVoice (proximity voice chat, runs on Cloudflare) ---
+// PROXVOICE_URL: the ProxVoice site, shown inside the store's "ไมค์" page.
+// PROXVOICE_PRODUCT_ID (optional): a store product that gives Premium for life.
+// PROXVOICE_MONTHLY_PRICE: price of 1 month (30 days) of Premium, paid from MC Wallet. 0 = not on sale.
+const PROXVOICE_URL = String(process.env.PROXVOICE_URL || '').trim().replace(/\/+$/, '');
+const PROXVOICE_PRODUCT_ID = String(process.env.PROXVOICE_PRODUCT_ID || '').trim();
+const PROXVOICE_MONTHLY_PRICE = (() => {
+  const v = Number(process.env.PROXVOICE_MONTHLY_PRICE ?? 49);
+  return Number.isFinite(v) && v > 0 && v <= 100000 ? Math.round(v * 100) / 100 : 0;
+})();
+const PROXVOICE_DAYS = 30;
+
+app.get('/api/voice/config', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({
+    url: /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$)/.test(PROXVOICE_URL) ? PROXVOICE_URL : null,
+    productId: PROXVOICE_PRODUCT_ID || null,
+    monthlyPrice: PROXVOICE_MONTHLY_PRICE || null,
+    days: PROXVOICE_DAYS
+  });
+});
+
+// Who is signed in, for ProxVoice: it calls this with the user's store session.
+// Premium = store owner, or bought the lifetime product, or a monthly subscription that has not run out.
+app.get('/api/voice/me', requireAuth, async (req, res) => {
+  const user = req.user;
+  const meta = user.user_metadata || {};
+  const owner = !!OWNER_USER_ID && String(user.id) === OWNER_USER_ID;
+  let lifetime = false, until = null;
+  const [life, sub] = await Promise.all([
+    PROXVOICE_PRODUCT_ID
+      ? supabase.from('purchases').select('id').eq('user_id', user.id).eq('product_id', PROXVOICE_PRODUCT_ID).limit(1)
+      : Promise.resolve({ data: [] }),
+    supabase.from('voice_premium').select('expires_at').eq('user_id', user.id).maybeSingle()
+  ]);
+  if (life.error) return res.status(500).json({ success: false, message: 'Could not check purchases.' });
+  lifetime = !!life.data?.length;
+  // the table may not exist yet (SQL not run): then there are just no subscriptions
+  if (!sub.error && sub.data?.expires_at) until = new Date(sub.data.expires_at).toISOString();
+  const monthly = !!until && Date.parse(until) > Date.now();
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    id: user.id,
+    name: String(meta.username || '').slice(0, 32),
+    ign: String(meta.minecraft_ign || '').slice(0, 32),
+    premium: owner || lifetime || monthly,
+    premiumUntil: until, // last day of the monthly subscription (may be in the past)
+    lifetime,
+    owner, // the store owner can see and delete every voice room
+    productId: PROXVOICE_PRODUCT_ID || null,
+    monthlyPrice: PROXVOICE_MONTHLY_PRICE || null
+  });
+});
+
+// Buy (or extend) 1 month of ProxVoice Premium with MC Wallet.
+app.post('/api/voice/subscribe', requireAuth, async (req, res) => {
+  try {
+    if (!PROXVOICE_MONTHLY_PRICE) return res.status(400).json({ success: false, message: 'ยังไม่เปิดขาย Premium รายเดือน' });
+    const { data, error } = await supabase.rpc('voice_premium_buy', { p_user_id: req.user.id, p_price: PROXVOICE_MONTHLY_PRICE, p_days: PROXVOICE_DAYS });
+    if (error) throw error;
+    if (!data?.success) {
+      return res.status(402).json({ success: false, message: 'ยอดเงินใน Wallet ไม่พอ — เติมเงินก่อน', balance: Number(data?.balance || 0), required: PROXVOICE_MONTHLY_PRICE });
+    }
+    res.json({ success: true, balance: Number(data.balance), premiumUntil: new Date(data.expiresAt).toISOString(), amount: Number(data.amount) });
+  } catch (error) {
+    sendError(res, error, 'สมัคร Premium ไม่สำเร็จ');
+  }
+});
+
+app.get('/api/payment-info', (req, res) => {
+  const account = String(process.env.PAYMENT_BANK_ACCOUNT || '').replace(/[^\d-]/g, '');
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({
+    promptpay: PROMPTPAY_ID ? { masked: maskTail(PROMPTPAY_ID) } : null,
+    bank: account ? {
+      name: String(process.env.PAYMENT_BANK_NAME || '').slice(0, 60),
+      account,
+      holder: String(process.env.PAYMENT_ACCOUNT_NAME || '').slice(0, 80)
+    } : null
+  });
+});
+
+app.get('/api/promptpay-qr.svg', async (req, res) => {
+  try {
+    if (!PROMPTPAY_ID) return res.status(404).json({ success: false, message: 'PromptPay is not configured.' });
+    const amount = Number(req.query.amount);
+    if (!Number.isFinite(amount) || amount < 0.01 || amount > 100000) return res.status(400).json({ success: false, message: 'Invalid amount' });
+    const { default: QRCode } = await import('qrcode');
+    const svg = await QRCode.toString(promptPayPayload(PROMPTPAY_ID, Math.round(amount * 100) / 100), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    res.set('Content-Type', 'image/svg+xml');
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.send(svg);
+  } catch (error) {
+    sendError(res, error, 'Could not create QR.');
+  }
+});
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+// Verifies a slip image with SlipOK and returns { transRef, amount }. Throws HttpError on any failure.
+async function verifySlip(file, expectedAmount) {
+  const branchId = process.env.SLIPOK_BRANCH_ID, apiKey = process.env.SLIPOK_API_KEY;
+  if (!branchId || !apiKey) throw new HttpError(503, 'PromptPay verification is not configured.');
+  if (!RECEIVER_ACCOUNTS.length) throw new HttpError(503, 'Receiving account is not configured (SLIP_RECEIVER_ACCOUNTS).');
+  if (!file?.mimetype?.startsWith('image/')) throw new HttpError(400, 'Slip must be an image.');
+
+  const formData = new FormData();
+  formData.append('files', new Blob([file.buffer], { type: file.mimetype }), 'slip.jpg');
+  formData.append('log', 'true');
+  formData.append('amount', expectedAmount.toFixed(2));
+
+  const response = await fetch(`https://api.slipok.com/api/line/apikey/${branchId}`, {
+    method: 'POST', headers: { 'x-authorization': apiKey }, body: formData
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success || !result.data) {
+    throw new HttpError(400, result?.message || 'Slip verification failed.');
+  }
+
+  const data = result.data;
+  if (toSatang(data.amount) !== toSatang(expectedAmount)) {
+    throw new HttpError(400, `ยอดในสลิปไม่ตรง (ต้องโอน ฿${expectedAmount.toFixed(2)})`);
+  }
+  if (!receiverMatches(data.receiver)) {
+    throw new HttpError(400, 'บัญชีผู้รับเงินในสลิปไม่ใช่บัญชีของร้าน');
+  }
+  const transRef = String(data.transRef || '').trim();
+  if (!transRef) throw new HttpError(400, 'Could not identify the transfer reference. Please try another slip.');
+  return { transRef, amount: Number(data.amount) };
+}
+
+// One row per slip ever accepted (cart purchase or wallet top-up). The primary key on
+// trans_ref makes the claim atomic, so two concurrent requests cannot both use one slip.
+async function claimSlip(transRef, userId, purpose, amount) {
+  // Slips accepted before the payment_slips table existed are only recorded in purchases.
+  const { data: legacy, error: legacyErr } = await supabase
+    .from('purchases').select('id').eq('trans_ref', transRef).limit(1);
+  if (legacyErr) throw legacyErr;
+  if (legacy?.length) throw new HttpError(409, 'สลิปนี้ถูกใช้ไปแล้ว');
+
+  const { error } = await supabase.from('payment_slips')
+    .insert([{ trans_ref: transRef, user_id: userId, purpose, amount }]);
+  if (!error) return;
+  if (error.code === '23505') throw new HttpError(409, 'สลิปนี้ถูกใช้ไปแล้ว');
+  console.error('payment_slips insert failed:', error);
+  throw new HttpError(503, 'Payment ledger is unavailable. Please try again later.');
+}
+
+async function releaseSlip(transRef) {
+  const { error } = await supabase.from('payment_slips').delete().eq('trans_ref', transRef);
+  if (error) console.error('Failed to release slip', transRef, error);
+}
+
+// ==========================================
+// CART HELPERS
+// ==========================================
+// Splits a cart into what the user still needs, using current DB prices.
+async function quoteCart(userId, productIds, discountCode = '') {
+  const { data: products, error } = await supabase
+    .from('products').select('id, name, price, thumbnail_url').in('id', productIds);
+  if (error) throw error;
+  const found = new Map((products || []).map(p => [String(p.id), p]));
+  const missing = productIds.filter(id => !found.has(id));
+
+  const { data: owned, error: ownErr } = await supabase
+    .from('purchases').select('product_id').eq('user_id', userId).in('product_id', productIds);
+  if (ownErr) throw ownErr;
+  const ownedSet = new Set((owned || []).map(r => String(r.product_id)));
+
+  const toBuy = [...found.values()].filter(p => !ownedSet.has(String(p.id)));
+  const free = toBuy.filter(p => toSatang(p.price) === 0);
+  const paid = toBuy.filter(p => toSatang(p.price) > 0);
+  const subtotal = paid.reduce((s, p) => s + toSatang(p.price), 0) / 100;
+  let discount = null;
+  if (discountCode && paid.length) discount = await evaluateDiscount(discountCode, userId, subtotal);
+  const total = (toSatang(subtotal) - toSatang(discount?.amountOff || 0)) / 100;
+  return { missing, owned: [...ownedSet], free, paid, subtotal, discount, total };
+}
+
+// Inserts purchases, skipping any row the user already owns (unique user_id+product_id).
+async function grantPurchases(rows) {
+  if (!rows.length) return;
+  const { error } = await supabase.from('purchases').insert(rows);
+  if (!error) return;
+  if (error.code !== '23505') throw error;
+  let inserted = 0;
+  for (const row of rows) {
+    const { error: rowErr } = await supabase.from('purchases').insert([row]);
+    if (rowErr && rowErr.code !== '23505') {
+      // Some rows may already be saved: the caller must keep the slip claimed.
+      if (inserted) rowErr.partial = true;
+      throw rowErr;
+    }
+    if (!rowErr) inserted++;
+  }
+}
+
+const freePurchaseRows = (userId, items) => items.map(p => ({
+  user_id: userId, product_id: p.id, trans_ref: `FREE-${userId}-${p.id}`, amount_paid: 0
+}));
+
+// ==========================================
+// STORAGE HELPERS
+// ==========================================
+const ADDON_EXTS = ['.mcaddon', '.mcpack', '.mcworld', '.zip'];
+const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+const MAX_ADDON_BYTES = (Number(process.env.MAX_ADDON_MB) || 50) * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+// Path of an object in the public "thumbnails" bucket, from its public URL (null if it is not ours).
+function thumbnailPathFromUrl(url) {
+  const marker = '/storage/v1/object/public/thumbnails/';
+  const s = String(url || '');
+  if (!s.startsWith(supabaseUrl) || !s.includes(marker)) return null;
+  return decodeURIComponent(s.split(marker)[1].split('?')[0]) || null;
+}
+
+async function removeObjects(bucket, paths) {
+  const list = [...new Set(paths.filter(Boolean))];
+  if (!list.length) return;
+  const { error } = await supabase.storage.from(bucket).remove(list);
+  if (error) console.error(`Storage cleanup failed (${bucket}):`, error.message, list);
+}
+
+// Returns { size, mimetype } of an uploaded object, or null if it does not exist.
+async function objectInfo(bucket, objectPath) {
+  const slash = objectPath.lastIndexOf('/');
+  const dir = slash >= 0 ? objectPath.slice(0, slash) : '';
+  const name = objectPath.slice(slash + 1);
+  const { data, error } = await supabase.storage.from(bucket).list(dir, { search: name, limit: 100 });
+  if (error) throw error;
+  const obj = (data || []).find(o => o.name === name);
+  if (!obj) return null;
+  return { size: Number(obj.metadata?.size || 0), mimetype: obj.metadata?.mimetype || '' };
+}
+
+// Checks that a path returned by /api/creator/uploads belongs to this user and was really uploaded.
+async function verifyUpload(kind, objectPath, userId) {
+  const p = String(objectPath || '');
+  if (p.includes('..')) throw new HttpError(400, 'Invalid upload path.');
+  const spec = {
+    addon: { bucket: 'addons', prefix: `${userId}/`, max: MAX_ADDON_BYTES },
+    thumbnail: { bucket: 'thumbnails', prefix: `thumbnails/${userId}/`, max: MAX_IMAGE_BYTES, image: true },
+    preview: { bucket: 'thumbnails', prefix: `previews/${userId}/`, max: MAX_IMAGE_BYTES, image: true }
+  }[kind];
+  if (!spec || !p.startsWith(spec.prefix)) throw new HttpError(400, 'Invalid upload path.');
+  const info = await objectInfo(spec.bucket, p);
+  if (!info) throw new HttpError(400, 'Uploaded file not found. Please upload again.');
+  if (info.size > spec.max) {
+    await removeObjects(spec.bucket, [p]);
+    throw new HttpError(400, 'File is too large.');
+  }
+  if (spec.image && !IMAGE_TYPES[info.mimetype]) {
+    await removeObjects(spec.bucket, [p]);
+    throw new HttpError(400, 'File must be a JPG, PNG, WebP or GIF image.');
+  }
+  return p;
+}
+
+const sendError = (res, error, fallback = 'Server error.') => {
+  if (error instanceof HttpError) return res.status(error.status).json({ success: false, message: error.message });
+  console.error(error);
+  res.status(500).json({ success: false, message: fallback });
+};
+
+// Short-lived in-memory catalog cache reduces repeated Supabase latency on warm Vercel instances.
+const productApiCache = new Map();
+const PRODUCT_CACHE_TTL = 5000;
+
+// ==========================================
+// ROUTES
+// ==========================================
+
+// GET STORE (Public)
+// Paginated catalog endpoint. The browser only receives the fields needed for cards.
+// Query params: limit=1..50, offset=0, q=search text, category=category, sort=new|priceAsc|priceDesc
+app.get('/api/products', async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 50);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    const category = String(req.query.category || '').trim();
+    const sort = ['new', 'priceAsc', 'priceDesc', 'popular', 'rating'].includes(req.query.sort) ? req.query.sort : 'new';
+    const tag = normalizeTag(req.query.tag);
+    const gameVersion = GAME_VERSION_RE.test(String(req.query.gameVersion || '')) ? String(req.query.gameVersion) : '';
+    const cacheKey = JSON.stringify({ limit, offset, q, category, sort, tag, gameVersion });
+    const cached = productApiCache.get(cacheKey);
+    if (cached && Date.now() - cached.time < PRODUCT_CACHE_TTL) {
+      res.set('Cache-Control', 'public, max-age=5, stale-while-revalidate=30');
+      res.set('Vary', 'Accept-Encoding');
+      return res.json(cached.payload);
+    }
+
+    let query = supabase
+      .from('products')
+      .select(CATALOG_FIELDS);
+
+    if (q) {
+      const safe = q.replace(/[%_,]/g, c => `\\${c}`);
+      query = query.or(`name.ilike.%${safe}%,description.ilike.%${safe}%`);
+    }
+
+    if (category && category !== 'All' && category !== 'Other') {
+      query = query.eq('category', category);
+    } else if (category === 'Other') {
+      query = query.not('category', 'in', '("Addons","Worlds","Items","Textures")');
+    }
+
+    if (tag) query = query.contains('tags', [tag]);
+    if (gameVersion) query = query.contains('game_versions', [gameVersion]);
+
+    if (sort === 'popular') {
+      query = query.order('download_count', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false });
+    } else if (sort === 'rating') {
+      query = query.order('rating_avg', { ascending: false }).order('rating_count', { ascending: false }).order('id', { ascending: false });
+    } else if (sort === 'priceAsc') {
+      query = query.order('price', { ascending: true }).order('created_at', { ascending: false }).order('id', { ascending: false });
+    } else if (sort === 'priceDesc') {
+      query = query.order('price', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false });
+    } else {
+      query = query.order('created_at', { ascending: false }).order('id', { ascending: false });
+    }
+
+    const { data, error } = await query.range(offset, offset + limit);
+    if (error) throw error;
+
+    const items = (data || []).slice(0, limit);
+    const hasMore = (data || []).length > limit;
+
+    const payload = { items, nextOffset: hasMore ? offset + limit : null, hasMore };
+    productApiCache.set(cacheKey, { time: Date.now(), payload });
+    // Keep the in-memory cache bounded.
+    if (productApiCache.size > 100) {
+      const oldest = productApiCache.keys().next().value;
+      productApiCache.delete(oldest);
+    }
+    res.set('Cache-Control', 'public, max-age=5, stale-while-revalidate=30');
+    res.set('Vary', 'Accept-Encoding');
+    res.json(payload);
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Tags and game versions in use, for the store filters.
+let facetsCache = null;
+let statsCache = null;
+app.get('/api/stats', async (req, res) => {
+  try {
+    if (!statsCache || Date.now() - statsCache.time > 300000) {
+      const { data, error } = await supabase.from('products').select('price, download_count, rating_count').limit(5000);
+      if (error) throw error;
+      const rows = data || [];
+      statsCache = {
+        time: Date.now(),
+        payload: {
+          addons: rows.length,
+          free: rows.filter(r => Number(r.price) === 0).length,
+          downloads: rows.reduce((n, r) => n + (Number(r.download_count) || 0), 0),
+          reviews: rows.reduce((n, r) => n + (Number(r.rating_count) || 0), 0)
+        }
+      };
+    }
+    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+    res.json(statsCache.payload);
+  } catch (error) {
+    sendError(res, error, 'Could not load stats.');
+  }
+});
+app.get('/api/products/facets', async (req, res) => {
+  try {
+    if (!facetsCache || Date.now() - facetsCache.time > 60000) {
+      const { data, error } = await supabase.from('products').select('tags, game_versions').limit(2000);
+      if (error) throw error;
+      const tagCount = new Map();
+      const versions = new Set();
+      for (const row of data || []) {
+        (row.tags || []).forEach(t => tagCount.set(t, (tagCount.get(t) || 0) + 1));
+        (row.game_versions || []).forEach(v => versions.add(v));
+      }
+      facetsCache = {
+        time: Date.now(),
+        payload: {
+          tags: [...tagCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([t]) => t),
+          gameVersions: [...versions].sort(compareVersionsDesc)
+        }
+      };
+    }
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    res.json(facetsCache.payload);
+  } catch (error) {
+    sendError(res, error, 'Could not load filters.');
+  }
+});
+
+app.get('/api/products/:id', async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('products').select(CATALOG_FIELDS).eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ success: false, message: 'Product not found.' });
+    res.set('Cache-Control', 'public, max-age=10, stale-while-revalidate=60');
+    res.json(data);
+  } catch (error) {
+    sendError(res, error, 'Could not load product.');
+  }
+});
+
+// ========== PRODUCT MEDIA (PREVIEW GALLERY) ==========
+
+app.get('/api/products/:id/media', async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('product_media')
+      .select('id, media_url, media_type, sort_order')
+      .eq('product_id', req.params.id)
+      .order('sort_order');
+    if (error) throw error;
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    res.json(data || []);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// Body: { paths: [storage paths from /api/creator/uploads kind=preview], youtube_urls: [] }
+app.post('/api/creator/products/:id/media', requireOwner, async (req, res) => {
+  try {
+    const productId = req.params.id;
+    const { data: product } = await supabase
+      .from('products').select('id, creator_id').eq('id', productId).single();
+    if (!product || product.creator_id !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Not your product' });
+    }
+
+    const paths = Array.isArray(req.body.paths) ? req.body.paths.slice(0, 8) : [];
+    const youtubeUrls = Array.isArray(req.body.youtube_urls) ? req.body.youtube_urls.slice(0, 8) : [];
+
+    const { count } = await supabase
+      .from('product_media')
+      .select('id', { count: 'exact', head: true })
+      .eq('product_id', productId);
+
+    if ((count || 0) + paths.length + youtubeUrls.length > 8) {
+      await removeObjects('thumbnails', paths.filter(p => String(p).startsWith(`previews/${req.user.id}/`)));
+      return res.status(400).json({ success: false, message: 'Max 8 preview items per product' });
+    }
+
+    const inserts = [];
+    let sortBase = (count || 0);
+    let skipped = 0;
+
+    for (const p of paths) {
+      try {
+        const objectPath = await verifyUpload('preview', p, req.user.id);
+        const { data: pub } = supabase.storage.from('thumbnails').getPublicUrl(objectPath);
+        inserts.push({ product_id: productId, media_url: pub.publicUrl, media_type: 'image', sort_order: sortBase++ });
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        skipped++;
+      }
+    }
+
+    for (const url of youtubeUrls) {
+      const videoId = extractYouTubeId(String(url || ''));
+      if (!videoId) { skipped++; continue; }
+      inserts.push({ product_id: productId, media_url: `https://www.youtube.com/embed/${videoId}`, media_type: 'video', sort_order: sortBase++ });
+    }
+
+    if (inserts.length > 0) {
+      const { error } = await supabase.from('product_media').insert(inserts);
+      if (error) throw error;
+    }
+
+    res.json({ success: true, added: inserts.length, skipped });
+  } catch (err) {
+    sendError(res, err, 'Failed to save previews.');
+  }
+});
+
+app.delete('/api/creator/products/:id/media/:mediaId', requireOwner, async (req, res) => {
+  try {
+    const { data: product } = await supabase
+      .from('products').select('id, creator_id').eq('id', req.params.id).single();
+    if (!product || product.creator_id !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Not your product' });
+    }
+    const { data: media } = await supabase
+      .from('product_media').select('*').eq('id', req.params.mediaId).single();
+    if (!media) return res.status(404).json({ success: false, message: 'Not found' });
+
+    if (String(media.product_id) !== String(product.id)) {
+      return res.status(404).json({ success: false, message: 'Not found' });
+    }
+
+    const { error } = await supabase.from('product_media').delete().eq('id', req.params.mediaId);
+    if (error) throw error;
+    if (media.media_type === 'image') await removeObjects('thumbnails', [thumbnailPathFromUrl(media.media_url)]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+function extractYouTubeId(url) {
+  if (!url) return null;
+  const patterns = [
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
+    /^([a-zA-Z0-9_-]{11})$/
+  ];
+  for (const p of patterns) { const m = url.match(p); if (m) return m[1]; }
+  return null;
+}
+
+// ========== CLAIM FREE ADDON (ราคา 0) ==========
+app.post('/api/claim-free', requireAuth, async (req, res) => {
+  try {
+    const { productId } = req.body;
+    if (!productId) return res.status(400).json({ success: false, message: 'ไม่พบสินค้า' });
+
+    const { data: product, error: pErr } = await supabase
+      .from('products').select('id, price, name').eq('id', productId).single();
+    if (pErr || !product) return res.status(404).json({ success: false, message: 'ไม่พบสินค้านี้' });
+    if (parseFloat(product.price) !== 0) return res.status(400).json({ success: false, message: 'สินค้านี้ไม่ใช่ของฟรี' });
+
+    const { data: owned } = await supabase.from('purchases')
+      .select('id').eq('user_id', req.user.id).eq('product_id', productId).maybeSingle();
+    if (owned) return res.json({ success: true, already: true });
+
+    const { error } = await supabase.from('purchases').insert([{
+      user_id: req.user.id,
+      product_id: productId,
+      trans_ref: `FREE-${req.user.id}-${productId}`,
+      amount_paid: 0
+    }]);
+    if (error) {
+      if (error.code === '23505') return res.json({ success: true, already: true });
+      throw error;
+    }
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ========== OWNER ==========
+app.get('/api/owner/status', requireAuth, async (req, res) => {
+  res.json({ success: true, isOwner: !!OWNER_USER_ID && String(req.user.id) === OWNER_USER_ID });
+});
+
+// ========== CREATOR ==========
+app.get('/api/creator/products', requireOwner, async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('products').select('*')
+      .eq('creator_id', req.user.id)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Step 1 of an upload: the browser asks for a signed upload URL, then sends the file
+// straight to Supabase Storage (no Vercel 4.5 MB body limit).
+// Body: { kind: 'addon'|'thumbnail'|'preview', filename, size, contentType }
+app.post('/api/creator/uploads', requireOwner, async (req, res) => {
+  try {
+    const { kind, filename, contentType } = req.body || {};
+    const size = Number(req.body?.size || 0);
+    const uid = req.user.id;
+    let bucket, objectPath;
+
+    if (kind === 'addon') {
+      const ext = path.extname(String(filename || '')).toLowerCase();
+      if (!ADDON_EXTS.includes(ext)) return res.status(400).json({ success: false, message: `Invalid file type "${ext}".` });
+      if (size > MAX_ADDON_BYTES) return res.status(400).json({ success: false, message: `Addon file is too large (max ${MAX_ADDON_BYTES / 1024 / 1024} MB).` });
+      bucket = 'addons';
+      objectPath = `${uid}/${Date.now()}-${randomId()}-${sanitizeFilename(filename)}`;
+    } else if (kind === 'thumbnail' || kind === 'preview') {
+      const ext = IMAGE_TYPES[contentType];
+      if (!ext) return res.status(400).json({ success: false, message: 'Image must be JPG, PNG, WebP or GIF.' });
+      if (size > MAX_IMAGE_BYTES) return res.status(400).json({ success: false, message: 'Image is too large (max 5 MB).' });
+      bucket = 'thumbnails';
+      objectPath = `${kind === 'thumbnail' ? 'thumbnails' : 'previews'}/${uid}/${Date.now()}-${randomId()}.${ext}`;
+    } else {
+      return res.status(400).json({ success: false, message: 'Invalid upload kind.' });
+    }
+
+    const { data, error } = await supabase.storage.from(bucket).createSignedUploadUrl(objectPath);
+    if (error) throw error;
+    res.json({ success: true, bucket, path: data.path || objectPath, token: data.token, signedUrl: data.signedUrl });
+  } catch (error) {
+    sendError(res, error, 'Could not start upload.');
+  }
+});
+
+function readProductFields(body, existing = null) {
+  const out = {};
+  if (!existing || body.name !== undefined) {
+    const name = String(body.name || '').trim();
+    if (!name || name.length > 120) throw new HttpError(400, 'Name is required (max 120 characters).');
+    out.name = name;
+  }
+  if (!existing || body.description !== undefined) {
+    out.description = String(body.description || '').trim().slice(0, 5000);
+  }
+  if (!existing || body.price !== undefined) {
+    const price = parsePrice(body.price);
+    if (price === null) throw new HttpError(400, `Price must be between 0 and ${MAX_PRICE} with at most 2 decimals.`);
+    out.price = price;
+  }
+  if (!existing || body.category) {
+    out.category = String(body.category || 'Addons').trim().slice(0, 40) || 'Addons';
+  }
+  if (!existing || body.tags !== undefined) out.tags = normalizeTags(body.tags);
+  if (!existing || body.gameVersions !== undefined) out.game_versions = normalizeGameVersions(body.gameVersions);
+  return out;
+}
+
+// Step 2: create the product from the uploaded paths.
+// Body: { name, description, price, category, tags, gameVersions, filePath, thumbnailPath?, version?, changelog? }
+app.post('/api/creator/products', requireOwner, async (req, res) => {
+  try {
+    const fields = readProductFields(req.body || {});
+    const version = req.body.version ? normalizeReleaseVersion(req.body.version) : '1.0.0';
+    if (!version) return res.status(400).json({ success: false, message: 'เวอร์ชันใช้ได้แค่ A-Z, 0-9, . - _ (เช่น 1.0.0)' });
+    if (!req.body?.filePath) return res.status(400).json({ success: false, message: 'Addon file is required.' });
+    const filePath = await verifyUpload('addon', req.body.filePath, req.user.id);
+
+    let thumbnailUrl = '';
+    if (req.body.thumbnailPath) {
+      const thumbPath = await verifyUpload('thumbnail', req.body.thumbnailPath, req.user.id);
+      thumbnailUrl = supabase.storage.from('thumbnails').getPublicUrl(thumbPath).data.publicUrl;
+    }
+
+    const { data, error } = await supabase.from('products').insert([{
+      creator_id: req.user.id,
+      ...fields,
+      thumbnail_url: thumbnailUrl,
+      file_path: filePath,
+      current_version: version
+    }]).select('id, name, description, price, thumbnail_url');
+    if (error) throw error;
+    const { error: vErr } = await supabase.from('product_versions').insert([{
+      product_id: data[0].id, version, file_path: filePath,
+      changelog: String(req.body.changelog || '').trim().slice(0, 5000)
+    }]);
+    if (vErr) console.error('version row failed', vErr.message);
+    productApiCache.clear(); facetsCache = null;
+    res.json({ success: true, product: data[0] });
+  } catch (error) {
+    sendError(res, error, 'Could not create product.');
+  }
+});
+
+// Body: any of { name, description, price, category, tags, gameVersions, thumbnailPath }
+// plus { filePath, version, changelog } to publish a new release.
+app.put('/api/creator/products/:id', requireOwner, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { data: existing, error: findErr } = await supabase
+      .from('products').select('*').eq('id', id).eq('creator_id', req.user.id).single();
+    if (findErr || !existing) return res.status(403).json({ success: false, message: 'Not your product.' });
+
+    const updates = readProductFields(req.body || {}, existing);
+    const oldObjects = { thumb: null };
+    let newVersion = null;
+
+    if (req.body.filePath && req.body.filePath !== existing.file_path) {
+      const version = normalizeReleaseVersion(req.body.version);
+      if (!version) return res.status(400).json({ success: false, message: 'ใส่เลขเวอร์ชันใหม่เมื่ออัปไฟล์ใหม่ (เช่น 1.1.0)' });
+      if (version === existing.current_version) return res.status(400).json({ success: false, message: 'เวอร์ชันใหม่ต้องไม่ซ้ำกับเวอร์ชันปัจจุบัน' });
+      const { data: dup } = await supabase.from('product_versions').select('id').eq('product_id', id).eq('version', version).maybeSingle();
+      if (dup) return res.status(400).json({ success: false, message: 'มีเวอร์ชันนี้อยู่แล้ว' });
+      updates.file_path = await verifyUpload('addon', req.body.filePath, req.user.id);
+      updates.current_version = version;
+      newVersion = { product_id: id, version, file_path: updates.file_path, changelog: String(req.body.changelog || '').trim().slice(0, 5000) };
+    }
+    updates.updated_at = new Date().toISOString();
+    if (req.body.thumbnailPath) {
+      const thumbPath = await verifyUpload('thumbnail', req.body.thumbnailPath, req.user.id);
+      updates.thumbnail_url = supabase.storage.from('thumbnails').getPublicUrl(thumbPath).data.publicUrl;
+      if (updates.thumbnail_url !== existing.thumbnail_url) oldObjects.thumb = thumbnailPathFromUrl(existing.thumbnail_url);
+    }
+
+    const { data, error } = await supabase.from('products').update(updates).eq('id', id).select('id, name, description, price, thumbnail_url');
+    if (error) throw error;
+
+    // Older addon files stay: they belong to earlier rows in product_versions.
+    if (newVersion) {
+      const { error: vErr } = await supabase.from('product_versions').insert([newVersion]);
+      if (vErr) console.error('version row failed', vErr.message);
+    }
+    await removeObjects('thumbnails', [oldObjects.thumb]);
+    productApiCache.clear(); facetsCache = null;
+    res.json({ success: true, product: data[0] });
+  } catch (error) {
+    sendError(res, error, 'Could not update product.');
+  }
+});
+
+app.get('/api/creator/stats', requireOwner, async (req, res) => {
+  try {
+    const { data: purchases, error } = await supabase
+      .from('purchases')
+      .select('amount_paid, created_at, product_id, products!inner(id, name, creator_id)')
+      .eq('products.creator_id', req.user.id);
+    if (error) throw error;
+
+    const { count } = await supabase
+      .from('products').select('id', { count: 'exact', head: true })
+      .eq('creator_id', req.user.id);
+
+    const list = purchases || [];
+    const revenue = list.reduce((s, p) => s + parseFloat(p.amount_paid || 0), 0);
+
+    const days = [...Array(7)].map((_, i) => {
+      const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (6 - i)); return d;
+    });
+    const series = days.map(d => {
+      const next = new Date(d); next.setDate(d.getDate() + 1);
+      return list.filter(p => { const t = new Date(p.created_at); return t >= d && t < next; }).length;
+    });
+    const revenueSeries = days.map(d => {
+      const next = new Date(d); next.setDate(d.getDate() + 1);
+      return list.reduce((sum, p) => { const t = new Date(p.created_at); return t >= d && t < next ? sum + parseFloat(p.amount_paid || 0) : sum; }, 0);
+    });
+
+    const productMap = new Map();
+    list.forEach(p => {
+      const id = p.product_id || p.products?.id;
+      if (!id) return;
+      const current = productMap.get(id) || { id, name: p.products?.name || 'Addon', sales: 0, revenue: 0 };
+      current.sales += 1;
+      current.revenue += parseFloat(p.amount_paid || 0);
+      productMap.set(id, current);
+    });
+    const topProducts = [...productMap.values()].sort((a, b) => b.sales - a.sales || b.revenue - a.revenue).slice(0, 5);
+
+    res.json({ revenue, downloads: list.length, active: count || 0, series, revenueSeries, topProducts });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.delete('/api/creator/products/:id', requireOwner, async (req, res) => {
+  try {
+    const { data: existing } = await supabase.from('products')
+      .select('id, file_path, thumbnail_url').eq('id', req.params.id).eq('creator_id', req.user.id).maybeSingle();
+    if (!existing) return res.status(404).json({ success: false, message: 'Product not found.' });
+
+    const { count: sold } = await supabase.from('purchases')
+      .select('id', { count: 'exact', head: true }).eq('product_id', existing.id);
+    if (sold) return res.status(409).json({ success: false, message: `สินค้านี้มีคนซื้อแล้ว ${sold} คน ลบไม่ได้ (ลูกค้าจะเสียสิทธิ์ดาวน์โหลด)` });
+
+    const { data: media, error: mediaErr } = await supabase
+      .from('product_media').select('*').eq('product_id', existing.id);
+    if (mediaErr) throw mediaErr;
+    const { data: versions } = await supabase
+      .from('product_versions').select('file_path').eq('product_id', existing.id);
+
+    // Delete DB rows first; files are removed only after the product row is really gone,
+    // so a failed delete never leaves a live product without its files.
+    if (media?.length) {
+      const { error } = await supabase.from('product_media').delete().eq('product_id', existing.id);
+      if (error) throw error;
+    }
+    const { error } = await supabase.from('products').delete().eq('id', existing.id).eq('creator_id', req.user.id);
+    if (error) {
+      if (media?.length) await supabase.from('product_media').insert(media.map(({ id, ...m }) => m));
+      if (error.code === '23503') {
+        return res.status(409).json({ success: false, message: 'สินค้านี้มีคนซื้อแล้ว ลบไม่ได้ (ลูกค้าจะเสียสิทธิ์ดาวน์โหลด)' });
+      }
+      throw error;
+    }
+
+    await removeObjects('addons', [existing.file_path, ...(versions || []).map(v => v.file_path)]);
+    await removeObjects('thumbnails', [
+      thumbnailPathFromUrl(existing.thumbnail_url),
+      ...(media || []).filter(m => m.media_type === 'image').map(m => thumbnailPathFromUrl(m.media_url))
+    ]);
+    productApiCache.clear(); facetsCache = null;
+    res.json({ success: true, message: 'Product deleted.' });
+  } catch (error) {
+    sendError(res, error, 'Could not delete product.');
+  }
+});
+
+// ========== WALLET ==========
+app.get('/api/wallet', requireAuth, async (req, res) => {
+  try {
+    const { data: account, error } = await supabase.from('wallet_accounts').select('balance').eq('user_id', req.user.id).maybeSingle();
+    if (error) throw error;
+    const { data: transactions, error: txErr } = await supabase.from('wallet_transactions').select('id, amount, type, description, created_at').eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(30);
+    if (txErr) throw txErr;
+    res.json({ balance: Number(account?.balance || 0), transactions: transactions || [] });
+  } catch (error) { res.status(500).json({ success:false, message:error.message }); }
+});
+
+app.post('/api/wallet/topup', requireAuth, upload.single('slip'), async (req, res) => {
+  let claimed = null;
+  try {
+    const amount = Math.round(Number(req.body.amount) * 100) / 100;
+    if (!Number.isFinite(amount) || amount < 1 || amount > 100000 || !req.file) return res.status(400).json({ success: false, message: 'Invalid top-up request.' });
+
+    const { transRef } = await verifySlip(req.file, amount);
+    await claimSlip(transRef, req.user.id, 'topup', amount);
+    claimed = transRef;
+
+    const { data, error } = await supabase.rpc('wallet_credit_topup', { p_user_id: req.user.id, p_amount: amount, p_trans_ref: transRef });
+    if (error) throw error;
+    claimed = null;
+    res.json({ success: true, balance: Number(data?.balance ?? data ?? 0) });
+  } catch (error) {
+    if (claimed) await releaseSlip(claimed);
+    sendError(res, error, 'Wallet top-up failed.');
+  }
+});
+
+app.post('/api/wallet/pay', requireAuth, async (req, res) => {
+  try {
+    const productIds = normalizeProductIds(req.body.productIds);
+    if (!productIds) return res.status(400).json({ success: false, message: 'Cart is empty.' });
+    // wallet_pay_for_products charges list prices inside the database, so codes are PromptPay-only for now.
+    if (req.body.discountCode) return res.status(400).json({ success: false, message: 'โค้ดส่วนลดใช้ได้กับการจ่ายด้วย PromptPay เท่านั้น' });
+
+    const quote = await quoteCart(req.user.id, productIds);
+    if (quote.missing.length) return res.status(409).json({ success: false, message: 'Some items are no longer available.', missing: quote.missing });
+
+    await grantPurchases(freePurchaseRows(req.user.id, quote.free));
+    const purchasedIds = [...quote.owned, ...quote.free.map(p => String(p.id))];
+
+    if (!quote.paid.length) return res.json({ success: true, purchasedIds });
+
+    const { data, error } = await supabase.rpc('wallet_pay_for_products', { p_user_id: req.user.id, p_product_ids: quote.paid.map(p => p.id) });
+    if (error) throw error;
+    if (!data?.success) return res.status(400).json(data || { success: false, message: 'Wallet payment failed.' });
+    res.json({ ...data, purchasedIds: [...purchasedIds, ...quote.paid.map(p => String(p.id))] });
+  } catch (error) {
+    sendError(res, error, 'Wallet payment failed.');
+  }
+});
+
+// ========== PAYMENT ==========
+// What the user actually has to pay for: drops owned/deleted items and uses current prices.
+app.post('/api/cart/quote', requireAuth, async (req, res) => {
+  try {
+    const productIds = normalizeProductIds(req.body.productIds);
+    if (!productIds) return res.status(400).json({ success: false, message: 'Cart is empty.' });
+    const q = await quoteCart(req.user.id, productIds, req.body.discountCode);
+    res.json({ success: true, missing: q.missing, owned: q.owned, free: q.free, paid: q.paid, subtotal: q.subtotal, discount: q.discount, total: q.total });
+  } catch (error) {
+    sendError(res, error, 'Could not price the cart.');
+  }
+});
+
+app.post('/api/verify-cart-payment', requireAuth, upload.single('slip'), async (req, res) => {
+  let claimed = null;
+  try {
+    const productIds = normalizeProductIds(req.body.productIds);
+    if (!productIds) return res.status(400).json({ success: false, message: 'Missing cart.' });
+
+    const quote = await quoteCart(req.user.id, productIds, req.body.discountCode);
+    if (quote.missing.length) {
+      return res.status(409).json({ success: false, message: 'Some items are no longer available. Please review your cart.', missing: quote.missing });
+    }
+    // The client tells us the amount it showed the buyer; refuse before touching the slip if it differs.
+    if (req.body.expectedTotal !== undefined && toSatang(req.body.expectedTotal) !== toSatang(quote.total)) {
+      return res.status(409).json({ success: false, message: `ยอดตะกร้าเปลี่ยนเป็น ฿${quote.total.toFixed(2)} กรุณาตรวจสอบอีกครั้ง`, total: quote.total });
+    }
+
+    await grantPurchases(freePurchaseRows(req.user.id, quote.free));
+    const alreadyOwned = [...quote.owned, ...quote.free.map(p => String(p.id))];
+    if (!quote.paid.length) {
+      return res.json({ success: true, message: 'Nothing to pay for.', count: 0, purchasedIds: alreadyOwned });
+    }
+    const paidItems = applyDiscountToItems(quote.paid, quote.discount?.amountOff || 0);
+    const purchasedIds = [...alreadyOwned, ...quote.paid.map(p => String(p.id))];
+    const rowsFor = (transRef) => paidItems.map(item => ({
+      user_id: req.user.id, product_id: item.id, trans_ref: transRef, amount_paid: item.pay
+    }));
+
+    // A code that covers the whole cart: nothing to transfer, the redemption is the payment.
+    if (toSatang(quote.total) === 0) {
+      const ref = `DISCOUNT-${quote.discount.code}-${req.user.id}-${Date.now()}`;
+      const { data: ok, error } = await supabase.rpc('redeem_discount', { p_code: quote.discount.code, p_user_id: req.user.id, p_trans_ref: ref, p_amount_off: quote.discount.amountOff });
+      if (error) throw error;
+      if (!ok) return res.status(400).json({ success: false, message: 'โค้ดนี้ใช้ไม่ได้แล้ว' });
+      await grantPurchases(rowsFor(ref));
+      return res.json({ success: true, message: 'Redeemed!', count: quote.paid.length, purchasedIds });
+    }
+
+    if (!req.file) return res.status(400).json({ success: false, message: 'Missing slip.' });
+    const { transRef } = await verifySlip(req.file, quote.total);
+    await claimSlip(transRef, req.user.id, 'cart', quote.total);
+    claimed = transRef;
+
+    await grantPurchases(rowsFor(transRef));
+    claimed = null;
+
+    if (quote.discount) {
+      // The buyer already paid the discounted price, so a code that ran out in the meantime is only logged.
+      const { data: ok, error } = await supabase.rpc('redeem_discount', { p_code: quote.discount.code, p_user_id: req.user.id, p_trans_ref: transRef, p_amount_off: quote.discount.amountOff });
+      if (error || !ok) console.warn('Discount redemption after payment failed', quote.discount.code, transRef, error?.message);
+    }
+
+    res.json({ success: true, message: 'Payment verified!', count: quote.paid.length, purchasedIds });
+  } catch (error) {
+    if (claimed && !error?.partial) await releaseSlip(claimed);
+    sendError(res, error, 'Server verification error.');
+  }
+});
+
+// ========== LIBRARY & DOWNLOADS ==========
+app.get('/api/user/library', requireAuth, async (req, res) => {
+  try {
+    // The store owner has every product without buying it (no purchase rows, so sales stats stay correct).
+    if (OWNER_USER_ID && String(req.user.id) === OWNER_USER_ID) {
+      const { data, error } = await supabase.from('products').select('id, name, thumbnail_url');
+      if (error) throw error;
+      return res.json(data.map(p => ({ created_at: new Date().toISOString(), products: p })));
+    }
+    const { data, error } = await supabase
+      .from('purchases')
+      .select('created_at, products(id, name, thumbnail_url)')
+      .eq('user_id', req.user.id)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Body: { productId, versionId? } — versionId downloads an older release.
+app.post('/api/downloads', requireAuth, async (req, res) => {
+  try {
+    const { productId, versionId } = req.body;
+    if (!productId) return res.status(400).json({ success: false, message: 'Missing product.' });
+    const isOwner = !!OWNER_USER_ID && String(req.user.id) === OWNER_USER_ID;
+    if (!isOwner) {
+      const { data: owned } = await supabase.from('purchases')
+        .select('id').eq('user_id', req.user.id).eq('product_id', productId).maybeSingle();
+      if (!owned) return res.status(403).json({ success: false, message: 'Purchase not found.' });
+    }
+
+    const { data: product } = await supabase.from('products')
+      .select('file_path, name, current_version').eq('id', productId).single();
+    let filePath = product?.file_path;
+    let version = product?.current_version || '';
+    if (versionId) {
+      const { data: v } = await supabase.from('product_versions')
+        .select('file_path, version').eq('id', versionId).eq('product_id', productId).maybeSingle();
+      if (!v) return res.status(404).json({ success: false, message: 'Version not found.' });
+      filePath = v.file_path; version = v.version;
+    }
+    if (!filePath) return res.status(404).json({ success: false, message: 'File missing.' });
+
+    const { data: signed, error } = await supabase.storage
+      .from('addons').createSignedUrl(filePath, 3600);
+    if (error) throw error;
+
+    // Counts each user once per product (see product_downloads trigger).
+    const { error: dlErr } = await supabase.from('product_downloads')
+      .insert([{ product_id: productId, user_id: req.user.id }]);
+    if (dlErr && dlErr.code !== '23505') console.error('download count failed', dlErr.message);
+
+    res.json({ success: true, name: product.name, version, url: signed.signedUrl });
+  } catch (error) {
+    sendError(res, error, 'Download failed.');
+  }
+});
+
+// ========== VERSIONS / CHANGELOG ==========
+app.get('/api/products/:id/versions', async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('product_versions')
+      .select('id, version, changelog, created_at')
+      .eq('product_id', req.params.id).order('created_at', { ascending: false }).limit(50);
+    if (error) throw error;
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    res.json(data || []);
+  } catch (error) {
+    sendError(res, error, 'Could not load versions.');
+  }
+});
+
+// ========== REVIEWS ==========
+app.get('/api/products/:id/reviews', optionalAuth, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('product_reviews')
+      .select('id, user_id, author_name, rating, body, created_at, updated_at')
+      .eq('product_id', req.params.id).order('created_at', { ascending: false }).limit(50);
+    if (error) throw error;
+    const reviews = (data || []).map(({ user_id, ...r }) => ({ ...r, mine: !!req.user && user_id === req.user.id }));
+    res.json(reviews);
+  } catch (error) {
+    sendError(res, error, 'Could not load reviews.');
+  }
+});
+
+// Body: { rating: 1-5, body }. Only people who own the product can review it; one review each (editable).
+app.post('/api/products/:id/reviews', requireAuth, async (req, res) => {
+  try {
+    const rating = Number(req.body.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ success: false, message: 'ให้คะแนน 1–5 ดาว' });
+    const body = String(req.body.body || '').trim().slice(0, 2000);
+
+    const { data: owned } = await supabase.from('purchases')
+      .select('id').eq('user_id', req.user.id).eq('product_id', req.params.id).maybeSingle();
+    if (!owned) return res.status(403).json({ success: false, message: 'รีวิวได้เฉพาะคนที่มีสินค้านี้แล้ว' });
+
+    const meta = req.user.user_metadata || {};
+    const authorName = String(meta.username || meta.minecraft_ign || 'ผู้ใช้').slice(0, 40);
+    const { error } = await supabase.from('product_reviews').upsert([{
+      product_id: req.params.id, user_id: req.user.id, author_name: authorName,
+      rating, body, updated_at: new Date().toISOString()
+    }], { onConflict: 'product_id,user_id' });
+    if (error) throw error;
+    productApiCache.clear();
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not save review.');
+  }
+});
+
+app.delete('/api/products/:id/reviews/mine', requireAuth, async (req, res) => {
+  try {
+    const { error } = await supabase.from('product_reviews').delete().eq('product_id', req.params.id).eq('user_id', req.user.id);
+    if (error) throw error;
+    productApiCache.clear();
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not delete review.');
+  }
+});
+
+// ========== REPORTS ==========
+const REPORT_REASONS = ['broken', 'malware', 'stolen', 'inappropriate', 'other'];
+
+// Body: { reason, details }
+app.post('/api/products/:id/report', requireAuth, async (req, res) => {
+  try {
+    const reason = String(req.body.reason || '');
+    if (!REPORT_REASONS.includes(reason)) return res.status(400).json({ success: false, message: 'เลือกเหตุผลในการรายงาน' });
+    const details = String(req.body.details || '').trim().slice(0, 1000);
+    const { data: product } = await supabase.from('products').select('id').eq('id', req.params.id).maybeSingle();
+    if (!product) return res.status(404).json({ success: false, message: 'Product not found.' });
+
+    const { error } = await supabase.from('product_reports').insert([{ product_id: product.id, user_id: req.user.id, reason, details }]);
+    if (error?.code === '23505') return res.json({ success: true, already: true });
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not send report.');
+  }
+});
+
+app.get('/api/owner/reports', requireOwner, async (req, res) => {
+  try {
+    const status = ['open', 'resolved', 'dismissed'].includes(req.query.status) ? req.query.status : 'open';
+    const { data, error } = await supabase.from('product_reports')
+      .select('id, product_id, reason, details, status, created_at, resolved_at, products(name, thumbnail_url)')
+      .eq('status', status).order('created_at', { ascending: false }).limit(100);
+    if (error) throw error;
+    res.json(data || []);
+  } catch (error) {
+    sendError(res, error, 'Could not load reports.');
+  }
+});
+
+// Body: { status: 'resolved' | 'dismissed' | 'open' }
+app.patch('/api/owner/reports/:id', requireOwner, async (req, res) => {
+  try {
+    const status = String(req.body.status || '');
+    if (!['open', 'resolved', 'dismissed'].includes(status)) return res.status(400).json({ success: false, message: 'Invalid status.' });
+    const { error } = await supabase.from('product_reports')
+      .update({ status, resolved_at: status === 'open' ? null : new Date().toISOString() }).eq('id', req.params.id);
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not update report.');
+  }
+});
+
+// ========== DISCOUNT CODES (owner) ==========
+app.get('/api/owner/discounts', requireOwner, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('discount_codes').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    res.json(data || []);
+  } catch (error) {
+    sendError(res, error, 'Could not load discount codes.');
+  }
+});
+
+// Body: { code, kind: 'percent'|'fixed', value, minTotal?, maxUses?, expiresAt? }
+app.post('/api/owner/discounts', requireOwner, async (req, res) => {
+  try {
+    const code = normalizeCode(req.body.code);
+    if (!/^[A-Z0-9_-]{3,32}$/.test(code)) return res.status(400).json({ success: false, message: 'โค้ดต้องเป็น A-Z, 0-9, - หรือ _ ยาว 3–32 ตัว' });
+    const kind = req.body.kind === 'fixed' ? 'fixed' : 'percent';
+    const value = parsePrice(req.body.value);
+    if (!value || (kind === 'percent' && value > 100)) return res.status(400).json({ success: false, message: kind === 'percent' ? 'ส่วนลดต้องอยู่ระหว่าง 1–100%' : 'จำนวนเงินส่วนลดไม่ถูกต้อง' });
+    const minTotal = req.body.minTotal ? parsePrice(req.body.minTotal) : 0;
+    if (minTotal === null) return res.status(400).json({ success: false, message: 'ยอดขั้นต่ำไม่ถูกต้อง' });
+    const maxUses = req.body.maxUses ? Number(req.body.maxUses) : null;
+    if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) return res.status(400).json({ success: false, message: 'จำนวนครั้งไม่ถูกต้อง' });
+    let expiresAt = null;
+    if (req.body.expiresAt) {
+      const d = new Date(req.body.expiresAt);
+      if (Number.isNaN(d.getTime())) return res.status(400).json({ success: false, message: 'วันหมดอายุไม่ถูกต้อง' });
+      expiresAt = d.toISOString();
+    }
+    const { data, error } = await supabase.from('discount_codes')
+      .insert([{ code, kind, value, min_total: minTotal, max_uses: maxUses, expires_at: expiresAt }]).select().single();
+    if (error?.code === '23505') return res.status(409).json({ success: false, message: 'มีโค้ดนี้อยู่แล้ว' });
+    if (error) throw error;
+    res.json({ success: true, discount: data });
+  } catch (error) {
+    sendError(res, error, 'Could not create discount code.');
+  }
+});
+
+// Body: { active: boolean }
+app.patch('/api/owner/discounts/:code', requireOwner, async (req, res) => {
+  try {
+    const { error } = await supabase.from('discount_codes')
+      .update({ active: !!req.body.active }).eq('code', normalizeCode(req.params.code));
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Could not update discount code.');
+  }
+});
+
+// ========== SHARE PAGE (link previews) ==========
+// /p/:id is rewritten to this function (vercel.json); Vercel keeps the original path. Crawlers (Discord, Facebook, LINE, X) read the
+// Open Graph tags; people are sent straight on to the store with the product open.
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+app.get(['/p/:id', '/api/share/:id'], async (req, res) => {
+  const origin = `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+  const target = `/?product=${encodeURIComponent(req.params.id)}`;
+  try {
+    const { data: p } = await supabase.from('products')
+      .select('id, name, description, price, thumbnail_url, rating_avg, rating_count').eq('id', req.params.id).maybeSingle();
+    if (!p) return res.redirect(302, '/');
+
+    const price = Number(p.price) > 0 ? `฿${Number(p.price).toFixed(2)}` : 'ฟรี';
+    const rating = p.rating_count ? ` • ★ ${Number(p.rating_avg).toFixed(1)} (${p.rating_count})` : '';
+    const desc = `${price}${rating} — ${String(p.description || '').replace(/\s+/g, ' ').slice(0, 180)}`;
+    const title = `${p.name} | Minecraft Addons`;
+    const url = `${origin}/p/${encodeURIComponent(p.id)}`;
+    res.set('Cache-Control', 'public, max-age=300, s-maxage=300');
+    res.type('html').send(`<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<title>${escHtml(title)}</title>
+<meta name="description" content="${escHtml(desc)}">
+<meta property="og:type" content="product">
+<meta property="og:title" content="${escHtml(p.name)}">
+<meta property="og:description" content="${escHtml(desc)}">
+<meta property="og:url" content="${escHtml(url)}">
+${p.thumbnail_url ? `<meta property="og:image" content="${escHtml(p.thumbnail_url)}">` : ''}
+<meta name="twitter:card" content="${p.thumbnail_url ? 'summary_large_image' : 'summary'}">
+<meta name="twitter:title" content="${escHtml(p.name)}">
+<meta name="twitter:description" content="${escHtml(desc)}">
+${p.thumbnail_url ? `<meta name="twitter:image" content="${escHtml(p.thumbnail_url)}">` : ''}
+<meta name="theme-color" content="#00e676">
+<meta http-equiv="refresh" content="0; url=${escHtml(target)}">
+<link rel="canonical" href="${escHtml(url)}">
+</head><body><p><a href="${escHtml(target)}">${escHtml(p.name)}</a></p>
+<script>location.replace(${JSON.stringify(target)});</script></body></html>`);
+  } catch (error) {
+    console.error(error);
+    res.redirect(302, target);
+  }
+});
+
+// ==========================================
+// RECEIPTS
+// ==========================================
+// รหัสลูกค้า = user id (UUID) ซึ่งไม่เปลี่ยนแม้ลูกค้าเปลี่ยนชื่อ
+// customerCode คือรูปย่อไว้แสดง/อ่านง่าย (C-XXXXXXXX)
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RECEIPT_NO_RE = /^R-[0-9A-F]{10}$/;
+const CUSTOMER_CODE_RE = /^C-[0-9A-F]{4,8}$/i;
+const customerCodeOf = (id) => 'C-' + String(id).replace(/-/g, '').slice(0, 8).toUpperCase();
+const isOwnerUser = (u) => !!OWNER_USER_ID && String(u?.id) === OWNER_USER_ID;
+
+const RECEIPT_COLS = 'id, user_id, product_id, trans_ref, amount_paid, created_at, receipt_no, product_name, buyer_name, products(name)';
+
+function paymentMethodOf(ref) {
+  const r = String(ref || '');
+  if (r.startsWith('FREE-')) return 'free';
+  if (r.startsWith('DISCOUNT-')) return 'discount';
+  return 'transfer'; // สลิปธนาคาร/พร้อมเพย์/วอลเลต (ขึ้นกับ ref ที่ระบบบันทึก)
+}
+
+// รวมแถว purchases ที่มี receipt_no เดียวกันเป็นใบเสร็จใบเดียว
+function groupReceipts(rows) {
+  const map = new Map();
+  for (const r of rows || []) {
+    const key = r.receipt_no || `R-${r.id}`;
+    let rc = map.get(key);
+    if (!rc) {
+      rc = {
+        receiptNo: key,
+        customerId: r.user_id,
+        customerCode: customerCodeOf(r.user_id),
+        buyerName: r.buyer_name || '',
+        method: paymentMethodOf(r.trans_ref),
+        transRef: paymentMethodOf(r.trans_ref) === 'transfer' ? r.trans_ref : null,
+        issuedAt: r.created_at,
+        items: [],
+        _satang: 0
+      };
+      map.set(key, rc);
+    }
+    rc.items.push({
+      productId: r.product_id,
+      name: r.product_name || r.products?.name || 'Addon',
+      amountPaid: Number(r.amount_paid || 0)
+    });
+    rc._satang += toSatang(r.amount_paid);
+    if (r.created_at < rc.issuedAt) rc.issuedAt = r.created_at;
+  }
+  return [...map.values()].map(({ _satang, ...rc }) => ({ ...rc, total: _satang / 100 }));
+}
+
+// ใบเสร็จทั้งหมดของฉัน
+app.get('/api/receipts', requireAuth, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('purchases').select(RECEIPT_COLS)
+      .eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(500);
+    if (error) throw error;
+    res.json(groupReceipts(data));
+  } catch (error) {
+    sendError(res, error, 'Could not load receipts.');
+  }
+});
+
+// ใบเสร็จใบเดียว (ลูกค้าดูได้เฉพาะของตัวเอง, เจ้าของร้านดูได้ทุกใบ)
+app.get('/api/receipts/:no', requireAuth, async (req, res) => {
+  try {
+    const no = String(req.params.no || '').toUpperCase();
+    if (!RECEIPT_NO_RE.test(no)) return res.status(400).json({ success: false, message: 'เลขที่ใบเสร็จไม่ถูกต้อง' });
+    let q = supabase.from('purchases').select(RECEIPT_COLS).eq('receipt_no', no);
+    if (!isOwnerUser(req.user)) q = q.eq('user_id', req.user.id);
+    const { data, error } = await q;
+    if (error) throw error;
+    const [receipt] = groupReceipts(data);
+    if (!receipt) return res.status(404).json({ success: false, message: 'ไม่พบใบเสร็จนี้' });
+    res.json({
+      ...receipt,
+      store: { name: String(process.env.STORE_NAME || 'Minecraft Addons Store').slice(0, 80) }
+    });
+  } catch (error) {
+    sendError(res, error, 'Could not load receipt.');
+  }
+});
+
+// เจ้าของร้าน: เช็กลูกค้าจากรหัส (UUID เต็ม หรือ C-XXXXXXXX) หรือจากเลขที่ใบเสร็จ (R-XXXXXXXXXX)
+app.get('/api/owner/customers/lookup', requireOwner, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    let userId = null;
+
+    if (UUID_RE.test(q)) {
+      userId = q.toLowerCase();
+    } else if (CUSTOMER_CODE_RE.test(q)) {
+      const { data, error } = await supabase.rpc('find_user_by_code', { p_code: q });
+      if (error) throw error;
+      userId = data || null;
+    } else if (RECEIPT_NO_RE.test(q.toUpperCase())) {
+      const { data, error } = await supabase.from('purchases').select('user_id')
+        .eq('receipt_no', q.toUpperCase()).limit(1);
+      if (error) throw error;
+      userId = data?.[0]?.user_id || null;
+    } else {
+      return res.status(400).json({ success: false, message: 'ใส่รหัสลูกค้า (UUID หรือ C-XXXXXXXX) หรือเลขที่ใบเสร็จ (R-XXXXXXXXXX)' });
+    }
+    if (!userId) return res.status(404).json({ success: false, message: 'ไม่พบลูกค้า' });
+
+    const { data: auth, error: authErr } = await supabase.auth.admin.getUserById(userId);
+    if (authErr || !auth?.user) return res.status(404).json({ success: false, message: 'ไม่พบลูกค้า' });
+    const u = auth.user, meta = u.user_metadata || {};
+
+    const { data: rows, error } = await supabase.from('purchases').select(RECEIPT_COLS)
+      .eq('user_id', userId).order('created_at', { ascending: false }).limit(500);
+    if (error) throw error;
+    const receipts = groupReceipts(rows);
+
+    res.json({
+      customer: {
+        id: u.id,
+        code: customerCodeOf(u.id),
+        email: u.email || null,
+        username: meta.username || '',      // ชื่อปัจจุบัน (เปลี่ยนได้)
+        ign: meta.minecraft_ign || '',
+        joinedAt: u.created_at
+      },
+      totalSpent: receipts.reduce((s, r) => s + toSatang(r.total), 0) / 100,
+      receipts
+    });
+  } catch (error) {
+    sendError(res, error, 'Could not look up customer.');
+  }
+});
+
+// Error handler
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ success: false, message: 'Slip image is too large (max 4 MB).' });
+    }
+    return res.status(400).json({ success: false, message: err.message });
+  }
+  if (err) return res.status(400).json({ success: false, message: err.message });
+  next();
+});
+
+export default app;
