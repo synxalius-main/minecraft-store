@@ -3653,6 +3653,9 @@ async function initAuth() {
     if (!requireOwnerClient()) return;
     
     const p = window._creatorProducts?.[id]; if (!p) return;
+    // Clear files left over from an earlier upload/edit, or saving would re-upload them and ask for a new version.
+    $('productForm').reset();
+    $('thumbHint').textContent = t('ph_thumb_zone');
     $('editProductId').value = id;
     $('modalProductTitle').textContent = currentLang === 'th' ? 'แก้ไขแอดออน' : 'Edit Addon';
     $('pName').value = p.name || ''; $('pDesc').value = p.description || '';
