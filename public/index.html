@@ -668,6 +668,40 @@
   .cta-box h2{font-size:clamp(1.5rem,3vw,2rem);font-weight:800;letter-spacing:-.02em;margin:0 0 10px}
   .cta-box p{color:var(--muted);font-size:1rem;margin:0 0 28px}
 
+    /* ---------- receipts ---------- */
+  .rc-row{display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;border:1px solid var(--line);border-radius:12px;background:var(--bg-2);color:var(--text);transition:.15s}
+  .rc-row:hover{border-color:var(--line-2);background:var(--surface-2)}
+  .rc-row b{display:block;font-size:.9rem;font-family:ui-monospace,monospace}
+  .rc-row small{display:block;color:var(--muted);font-size:.74rem}
+  .rc-names{display:block;color:var(--muted);font-size:.8rem;margin-top:2px;max-width:34ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rc-amt{text-align:right;font-weight:800;white-space:nowrap}
+  .rc-paper{background:#fff;color:#111;border-radius:14px;padding:22px;font-size:.88rem;line-height:1.5}
+  .rc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:14px;border-bottom:2px solid #111}
+  .rc-store{font-weight:800;font-size:1.1rem}
+  .rc-sub{color:#555;font-size:.8rem}
+  .rc-no{font-family:ui-monospace,monospace;font-weight:800;font-size:.95rem;text-align:right}
+  .rc-meta{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;padding:14px 0}
+  .rc-meta .wide{grid-column:1/-1}
+  .rc-meta small{display:block;color:#666;font-size:.72rem}
+  .rc-meta b{font-weight:700;word-break:break-all}
+  .rc-meta .mono{font-family:ui-monospace,monospace;font-size:.8rem}
+  .rc-table{width:100%;border-collapse:collapse;margin-top:4px}
+  .rc-table th{text-align:left;font-size:.72rem;color:#666;border-bottom:1px solid #ddd;padding:6px 0}
+  .rc-table th:last-child,.rc-table td:last-child{text-align:right;white-space:nowrap}
+  .rc-table td{padding:8px 0;border-bottom:1px solid #eee}
+  .rc-table tfoot td{border-top:2px solid #111;border-bottom:0;font-weight:800;font-size:1rem;padding-top:10px}
+  .rc-foot{margin:16px 0 0;color:#777;font-size:.74rem;text-align:center}
+  .rc-actions{display:flex;gap:8px;margin-top:14px}
+  .rc-actions .btn{flex:1}
+  @media print{
+    html,body{overflow:visible!important;height:auto!important;background:#fff!important}
+    body *{visibility:hidden}
+    #receiptPaper,#receiptPaper *{visibility:visible}
+    #receiptPaper{position:absolute;left:0;top:0;width:100%;border-radius:0;padding:0}
+    .modal{position:static!important;background:none!important;padding:0!important}
+    .modal-box{max-height:none!important;overflow:visible!important;box-shadow:none!important;border:0!important;background:none!important}
+  }
+
   /* ---------- responsive ---------- */
   @media (max-width:1100px){
     .detail-modal .modal-box{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
@@ -1027,6 +1061,14 @@
         </form>
         <div class="admin-list" id="discountList"></div>
       </section>
+      <section class="analytics-card" id="customerLookupCard">
+        <div class="analytics-head"><div><h3>🧾 ตรวจสอบลูกค้า / ใบเสร็จ</h3><div class="analytics-sub">ค้นด้วยรหัสลูกค้า (UUID หรือ C-XXXXXXXX) หรือเลขที่ใบเสร็จ R-XXXXXXXXXX</div></div></div>
+        <form class="admin-form" id="customerLookupForm" style="grid-template-columns:1fr auto">
+          <input id="clQuery" placeholder="เช่น C-1A2B3C4D" required autocomplete="off" maxlength="64">
+          <button type="submit" class="btn btn-primary btn-sm">ค้นหา</button>
+        </form>
+        <div id="customerLookupResult" style="margin-top:12px"></div>
+      </section>
     </div>
     <div class="studio-head reveal"><h2 data-i18n="dash_my_addons">แอดออนของคุณ</h2><button class="btn btn-primary btn-sm" onclick="openProductModal()" data-i18n="btn_add_addon">+ เพิ่มแอดออน</button></div>
     <div class="manage" id="creatorList"></div>
@@ -1145,6 +1187,7 @@
       </div>
       <div class="success-actions">
         <button class="btn btn-primary w100" onclick="closeCart();switchView('profile')" data-i18n="btn_go_library">📚 ไปที่คลังของฉัน</button>
+        <button class="btn btn-ghost w100" onclick="closeCart();openReceipts()" style="margin-top:10px">🧾 ดูใบเสร็จ</button>
         <button class="btn btn-ghost w100" onclick="closeCart();switchView('store')" style="margin-top:10px" data-i18n="btn_shop_more">🛍️ ซื้อเพิ่ม</button>
       </div>
     </div>
@@ -1449,6 +1492,28 @@
   <button type="button" data-view="dashboard" id="tabDashboard" hidden onclick="tabGo('dashboard')"><span class="ti">🛠️</span><span data-i18n="nav_studio">เจ้าของร้าน</span></button>
   <button type="button" data-view="account" onclick="tabGo('account')"><span class="ti">👤</span><span id="tabAccountLabel">เข้าสู่ระบบ</span></button>
 </nav>
+
+<!-- RECEIPTS: list -->
+<div id="receiptsModal" class="modal" onclick="if(event.target===this)closeModal('receiptsModal')">
+  <div class="modal-box" style="max-width:560px">
+    <button class="x modal-close" onclick="closeModal('receiptsModal')" aria-label="Close modal">✕</button>
+    <h2>🧾 ใบเสร็จของฉัน</h2>
+    <div id="receiptsList"></div>
+  </div>
+</div>
+
+<!-- RECEIPTS: single receipt -->
+<div id="receiptModal" class="modal" onclick="if(event.target===this)closeModal('receiptModal')">
+  <div class="modal-box" style="max-width:520px">
+    <button class="x modal-close" onclick="closeModal('receiptModal')" aria-label="Close modal">✕</button>
+    <h2>🧾 ใบเสร็จรับเงิน</h2>
+    <div id="receiptPaper" class="rc-paper"></div>
+    <div class="rc-actions">
+      <button class="btn btn-primary" onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button>
+      <button class="btn btn-ghost" id="receiptCopyBtn">📋 คัดลอกเลขที่</button>
+    </div>
+  </div>
+</div>
 
 <div class="toasts" id="toastContainer"></div>
 
@@ -2287,6 +2352,7 @@ async function initAuth() {
         <div class="p-row"><span>${th ? 'สมัครเมื่อ' : 'Joined'}</span><b>${new Date(currentUser.created_at).toLocaleDateString(th ? 'th-TH' : 'en-US')}</b></div>
       </div>
       <div class="detail-actions">
+        <button class="btn btn-ghost" onclick="openReceipts()">🧾 ${th ? 'ใบเสร็จของฉัน' : 'My receipts'}</button>
         <button class="btn btn-ghost" onclick="openEditProfile()">✏️ ${th ? 'แก้ไขโปรไฟล์' : 'Edit Profile'}</button>
         <button class="btn btn-danger" onclick="supabaseClient.auth.signOut()">🚪 ${th ? 'ออกจากระบบ' : 'Logout'}</button>
       </div>`;
@@ -3877,6 +3943,123 @@ async function initAuth() {
       showToast(t('msg_network_error'), 'error');
     }
   }
+
+    // ==========================================
+  // RECEIPTS
+  // ==========================================
+  const fmtBaht = n => '฿' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtDateTime = d => new Date(d).toLocaleString(currentLang === 'th' ? 'th-TH' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const methodLabel = m => ({ transfer: ['ชำระเงิน', 'Payment'], free: ['รับฟรี', 'Free claim'], discount: ['โค้ดส่วนลด', 'Discount code'] }[m] || ['-', '-'])[currentLang === 'th' ? 0 : 1];
+
+  async function receiptFetch(url) {
+    const session = await ensureSession();
+    if (!session) throw new Error('Login required');
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.success === false) throw new Error(data?.message || 'Failed');
+    return data;
+  }
+
+  function receiptRowHtml(r, showBuyer = false) {
+    const th = currentLang === 'th';
+    return `<button type="button" class="rc-row" data-receipt="${esc(r.receiptNo)}">
+      <div>
+        <b>${esc(r.receiptNo)}</b>
+        <small>${fmtDateTime(r.issuedAt)}${showBuyer && r.buyerName ? ` · ${th ? 'ชื่อตอนซื้อ' : 'name at purchase'}: ${esc(r.buyerName)}` : ''}</small>
+        <span class="rc-names">${r.items.map(i => esc(i.name)).join(', ')}</span>
+      </div>
+      <div class="rc-amt">${r.method === 'free' ? (th ? 'ฟรี' : 'Free') : fmtBaht(r.total)}<small>${esc(methodLabel(r.method))}</small></div>
+    </button>`;
+  }
+
+  function bindReceiptRows(root) {
+    root.querySelectorAll('[data-receipt]').forEach(b => b.addEventListener('click', () => openReceipt(b.dataset.receipt)));
+  }
+
+  async function openReceipts() {
+    if (!currentUser) return openAuthModal();
+    const th = currentLang === 'th', box = $('receiptsList');
+    $('receiptsModal').classList.add('active');
+    document.body.style.overflow = 'hidden';
+    box.innerHTML = `<div class="empty-state" style="padding:30px 10px">${th ? 'กำลังโหลด...' : 'Loading...'}</div>`;
+    try {
+      const list = await receiptFetch('/api/receipts');
+      box.innerHTML = list.length
+        ? list.map(r => receiptRowHtml(r)).join('')
+        : `<div class="empty-state" style="padding:30px 10px"><div class="icon">🧾</div><h3>${th ? 'ยังไม่มีใบเสร็จ' : 'No receipts yet'}</h3></div>`;
+      bindReceiptRows(box);
+    } catch (err) {
+      box.innerHTML = `<div class="empty-state" style="padding:30px 10px"><div class="icon">⚠️</div><p>${esc(err.message)}</p></div>`;
+    }
+  }
+
+  async function openReceipt(no) {
+    const th = currentLang === 'th', paper = $('receiptPaper');
+    $('receiptModal').classList.add('active');
+    document.body.style.overflow = 'hidden';
+    paper.innerHTML = `<p style="text-align:center;color:#666">${th ? 'กำลังโหลด...' : 'Loading...'}</p>`;
+    try {
+      const r = await receiptFetch(`/api/receipts/${encodeURIComponent(no)}`);
+      const idShown = isOwner ? r.customerId : r.customerCode;
+      paper.innerHTML = `
+        <div class="rc-head">
+          <div><div class="rc-store">${esc(r.store?.name || 'MC Store')}</div><div class="rc-sub">${th ? 'ใบเสร็จรับเงิน' : 'Receipt'}</div></div>
+          <div class="rc-no">${esc(r.receiptNo)}</div>
+        </div>
+        <div class="rc-meta">
+          <div><small>${th ? 'วันที่ออก' : 'Issued'}</small><b>${fmtDateTime(r.issuedAt)}</b></div>
+          <div><small>${th ? 'ลูกค้า' : 'Customer'}</small><b>${esc(r.buyerName || '-')}</b></div>
+          <div class="wide"><small>${th ? 'รหัสลูกค้า' : 'Customer ID'}</small><b class="mono">${esc(idShown)}</b></div>
+          <div><small>${th ? 'วิธีชำระ' : 'Method'}</small><b>${esc(methodLabel(r.method))}</b></div>
+          ${r.transRef ? `<div class="wide"><small>${th ? 'เลขอ้างอิงการโอน' : 'Transfer reference'}</small><b class="mono">${esc(r.transRef)}</b></div>` : ''}
+        </div>
+        <table class="rc-table">
+          <thead><tr><th>${th ? 'รายการ' : 'Item'}</th><th>${th ? 'ราคาที่ชำระ' : 'Paid'}</th></tr></thead>
+          <tbody>${r.items.map(i => `<tr><td>${esc(i.name)}</td><td>${fmtBaht(i.amountPaid)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td>${th ? 'ยอดชำระรวม' : 'Total paid'}</td><td>${fmtBaht(r.total)}</td></tr></tfoot>
+        </table>
+        <p class="rc-foot">${th ? 'เอกสารนี้ออกโดยระบบอัตโนมัติ ใช้เป็นหลักฐานการชำระเงิน' : 'Issued automatically. Valid as proof of payment.'}</p>`;
+      $('receiptCopyBtn').onclick = () => navigator.clipboard?.writeText(r.receiptNo)
+        .then(() => showToast(th ? 'คัดลอกเลขที่ใบเสร็จแล้ว' : 'Receipt number copied')).catch(() => {});
+    } catch (err) {
+      paper.innerHTML = `<p style="text-align:center;color:#b00">${esc(err.message)}</p>`;
+    }
+  }
+
+  // ---- owner: customer lookup ----
+  function renderCustomerResult(d) {
+    const th = currentLang === 'th', c = d.customer, box = $('customerLookupResult');
+    box.innerHTML = `
+      <div class="admin-item">
+        <div class="row"><b>${esc(c.username || '—')}</b><span class="badge pub">${esc(c.code)}</span></div>
+        <div style="color:var(--muted);margin-top:6px;line-height:1.8;font-size:.82rem">
+          IGN: ${esc(c.ign || '-')}<br>
+          ${th ? 'อีเมล' : 'Email'}: ${esc(c.email || '-')}<br>
+          ${th ? 'รหัสลูกค้า (ถาวร)' : 'Customer ID (permanent)'}: <code style="word-break:break-all">${esc(c.id)}</code>
+          <button type="button" class="link-btn" data-copy="${esc(c.id)}">${th ? 'คัดลอก' : 'Copy'}</button><br>
+          ${th ? 'สมัครเมื่อ' : 'Joined'}: ${new Date(c.joinedAt).toLocaleDateString(th ? 'th-TH' : 'en-GB')}<br>
+          ${th ? 'ยอดซื้อรวม' : 'Total spent'}: <b style="color:var(--text)">${fmtBaht(d.totalSpent)}</b> · ${d.receipts.length} ${th ? 'ใบเสร็จ' : 'receipts'}
+        </div>
+      </div>
+      <div class="admin-list" style="max-height:340px">${d.receipts.map(r => receiptRowHtml(r, true)).join('') || `<small style="color:var(--muted)">${th ? 'ยังไม่มีรายการซื้อ' : 'No purchases'}</small>`}</div>`;
+    bindReceiptRows(box);
+    box.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () =>
+      navigator.clipboard?.writeText(b.dataset.copy).then(() => showToast(th ? 'คัดลอกรหัสลูกค้าแล้ว' : 'Customer ID copied')).catch(() => {})));
+  }
+
+  $('customerLookupForm')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!requireOwnerClient()) return;
+    const q = $('clQuery').value.trim(), box = $('customerLookupResult'), btn = e.target.querySelector('button[type="submit"]');
+    if (!q) return;
+    btn.disabled = true;
+    box.innerHTML = `<small style="color:var(--muted)">${currentLang === 'th' ? 'กำลังค้นหา...' : 'Searching...'}</small>`;
+    try {
+      renderCustomerResult(await ownerFetch(`/api/owner/customers/lookup?q=${encodeURIComponent(q)}`));
+    } catch (err) {
+      box.innerHTML = `<small style="color:var(--danger)">${esc(err.message)}</small>`;
+    } finally { btn.disabled = false; }
+  });
 
   function openAuthModal() { $('authModal').classList.add('active'); document.body.style.overflow = 'hidden'; }
   function closeModal(id) {
