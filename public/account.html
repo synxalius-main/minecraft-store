@@ -8,14 +8,14 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
 <header class="nav">
-  <a class="logo" href="index.html" data-icon="logo"><span data-brand>WORLEX GROUP</span></a>
+  <a class="logo" href="/" data-icon="logo"><span data-brand>WORLEX GROUP</span></a>
   <nav class="nav-links">
-    <a href="index.html">หน้าแรก</a>
-    <a data-store-link="/">ร้านค้า</a>
+    <a href="/">หน้าแรก</a>
+    <a data-store-link="/shop">ร้านค้า</a>
     <button class="btn" id="logoutBtn">ออกจากระบบ</button>
   </nav>
 </header>
@@ -24,9 +24,9 @@
   <div class="center-msg" id="loading">กำลังโหลดบัญชี...</div>
 </main>
 
-<script src="assets/vendor/supabase.js"></script>
-<script src="assets/config.js"></script>
-<script src="assets/app.js"></script>
+<script src="/assets/vendor/supabase.js"></script>
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
 <script>
 (function () {
   const { sb, S, $, esc, ICONS, storeApi, fillIcons } = App;
@@ -65,7 +65,7 @@
           <h1>${esc(name)}</h1>
           <div class="sub">${esc(u.email || '')} · <span class="mono">${esc(code(u.id))}</span></div>
         </div>
-        <div class="actions"><a class="btn btn-white" data-store-link="/" data-icon="arrow">ไปที่ร้านค้า</a></div>
+        <div class="actions"><a class="btn btn-white" data-store-link="/shop" data-icon="arrow">ไปที่ร้านค้า</a></div>
       </div>
 
       <div class="acct-grid">
@@ -159,7 +159,7 @@
     });
   }
 
-  $('#logoutBtn').addEventListener('click', async () => { await sb?.auth.signOut(); location.replace('index.html'); });
+  $('#logoutBtn').addEventListener('click', async () => { await sb?.auth.signOut(); location.replace('/'); });
 
   if (!sb) { $('#loading').textContent = 'โหลดระบบบัญชีไม่สำเร็จ'; return; }
   sb.auth.onAuthStateChange((event, session) => {
@@ -167,9 +167,11 @@
   });
   (async () => {
     const err = new URLSearchParams(location.search).get('error_description');
-    if (err) { $('#loading').innerHTML = `${esc(err)}<br><br><a class="btn" href="login.html">กลับไปหน้าเข้าสู่ระบบ</a>`; return; }
+    if (err) { $('#loading').innerHTML = `${esc(err)}<br><br><a class="btn" href="/login">กลับไปหน้าเข้าสู่ระบบ</a>`; return; }
     const { data } = await sb.auth.getSession();
-    if (!data.session) return location.replace('login.html');
+    if (!data.session) return location.replace('/login');
+    const dest = App.nextPath('');
+    if (dest && !recovering) return location.replace(dest); // came from the shop's login button
     const { data: fresh } = await sb.auth.getUser();
     render(fresh?.user || data.session.user);
   })();

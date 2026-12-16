@@ -1,13 +1,13 @@
 {
-  "name": "MC Store — Minecraft Addons + ไมค์ ProxVoice",
-  "short_name": "MC Store",
+  "name": "Worlex Group — Shop",
+  "short_name": "Worlex Shop",
   "description": "ร้านแอดออน Minecraft Bedrock และระบบไมค์คุยเสียงตามระยะ ProxVoice",
-  "start_url": "/",
+  "start_url": "/shop",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#07090d",
-  "theme_color": "#07090d",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
   "icons": [
     {
       "src": "/icon-192.png",

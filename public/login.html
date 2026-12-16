@@ -7,13 +7,13 @@
 <meta name="theme-color" content="#0a0a0a">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
 <div class="auth-wrap">
   <div class="auth frame">
     <div class="auth-form">
-      <a class="logo" href="index.html" data-icon="logo" aria-label="หน้าแรก"></a>
+      <a class="logo" href="/" data-icon="logo" aria-label="หน้าแรก"></a>
 
       <div class="oauth">
         <button class="btn btn-discord btn-block" data-provider="discord" data-icon="discord">เข้าสู่ระบบด้วย Discord <span class="tag">แนะนำ</span></button>
@@ -42,22 +42,24 @@
       <p class="msg" id="msg" role="status" aria-live="polite"></p>
     </div>
     <div class="auth-art">
-      <a class="auth-back" href="index.html">← กลับหน้าแรก</a>
+      <a class="auth-back" href="/">← กลับหน้าแรก</a>
       <canvas data-scene="columns" data-cell="5" data-seed="7" aria-hidden="true"></canvas>
     </div>
   </div>
 </div>
 
-<script src="assets/vendor/supabase.js"></script>
-<script src="assets/config.js"></script>
-<script src="assets/app.js"></script>
-<script src="assets/art.js"></script>
+<script src="/assets/vendor/supabase.js"></script>
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+<script src="/assets/art.js"></script>
 <script>
 (function () {
   const { sb, $ } = App;
   let mode = 'login';
   const msg = (t, kind = '') => { const m = $('#msg'); m.textContent = t; m.className = 'msg ' + kind; };
-  const next = () => new URL('account.html', location.href).href;
+  const dest = App.nextPath('/account');
+  // OAuth and email links return to /account (it finishes the sign-in), which then forwards to dest.
+  const callback = () => location.origin + '/account' + (dest !== '/account' ? '?next=' + encodeURIComponent(dest) : '');
 
   const TH_ERRORS = {
     'Invalid login credentials': 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
@@ -68,7 +70,7 @@
   const thErr = e => TH_ERRORS[e?.message] || e?.message || 'เกิดข้อผิดพลาด';
 
   // Already signed in → go straight to the account page.
-  sb?.auth.getSession().then(({ data }) => { if (data.session) location.replace(next()); });
+  sb?.auth.getSession().then(({ data }) => { if (data.session) location.replace(dest); });
 
   document.querySelectorAll('[data-provider]').forEach(btn => btn.addEventListener('click', async () => {
     if (!sb) return msg('โหลดระบบบัญชีไม่สำเร็จ', 'err');
@@ -76,7 +78,7 @@
     const provider = btn.dataset.provider;
     const { error } = await sb.auth.signInWithOAuth({
       provider,
-      options: { redirectTo: next() }
+      options: { redirectTo: callback() }
     });
     if (error) { btn.disabled = false; msg(thErr(error), 'err'); }
   }));
@@ -106,11 +108,11 @@
       if (mode === 'login') {
         const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        location.replace(next());
+        location.replace(dest);
       } else {
-        const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: next() } });
+        const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: callback() } });
         if (error) throw error;
-        if (data.session) return location.replace(next());
+        if (data.session) return location.replace(dest);
         setMode('login');
         msg('สมัครสำเร็จ! เช็คอีเมลเพื่อยืนยันบัญชี แล้วกลับมาเข้าสู่ระบบ', 'ok');
       }
@@ -121,7 +123,7 @@
   $('#forgotBtn').addEventListener('click', async () => {
     const email = $('#email').value.trim();
     if (!/^\S+@\S+\.\S+$/.test(email)) return msg('ใส่อีเมลด้านบนก่อน แล้วกด "ลืมรหัสผ่าน?" อีกครั้ง', 'err');
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: next() + '#recovery' });
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/account#recovery' });
     msg(error ? thErr(error) : 'ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลแล้ว', error ? 'err' : 'ok');
   });
 })();

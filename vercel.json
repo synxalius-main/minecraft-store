@@ -1,4 +1,13 @@
 {
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/:path((?!api/).*)",
+      "has": [{ "type": "host", "value": "minecraft-store-alpha.vercel.app" }],
+      "destination": "https://worlex-group.vercel.app/:path",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     { "source": "/p/:id", "destination": "/api/index.js" },
     { "source": "/api/(.*)", "destination": "/api/index.js" }

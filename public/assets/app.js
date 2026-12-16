@@ -21,7 +21,7 @@
   function fillIcons(root = document) {
     root.querySelectorAll('[data-icon]').forEach(el => { if (!el.dataset.done) { el.insertAdjacentHTML('afterbegin', ICONS[el.dataset.icon] || ''); el.dataset.done = '1'; } });
     root.querySelectorAll('[data-brand]').forEach(el => { el.textContent = S.COMPANY_NAME; });
-    root.querySelectorAll('[data-store-link]').forEach(el => { el.href = S.STORE_URL + (el.dataset.storeLink || '/'); });
+    root.querySelectorAll('[data-store-link]').forEach(el => { el.href = el.dataset.storeLink || '/shop'; });
     root.querySelectorAll('[data-discord-invite]').forEach(el => { if (S.DISCORD_INVITE) el.href = S.DISCORD_INVITE; else el.remove(); });
   }
 
@@ -30,7 +30,7 @@
     const btn = $('[data-auth-nav]');
     if (!btn || !sb) return;
     const { data } = await sb.auth.getSession();
-    if (data.session) { btn.textContent = 'บัญชีของฉัน'; btn.href = 'account.html'; }
+    if (data.session) { btn.textContent = 'บัญชีของฉัน'; btn.href = '/account'; }
   }
 
   function reveal() {
@@ -50,7 +50,13 @@
     return body;
   }
 
-  window.App = { sb, S, $, esc, ICONS, storeApi, fillIcons };
+  // Where to go after signing in: ?next=/shop etc. Only paths on this site.
+  function nextPath(fallback = '/account') {
+    const n = new URLSearchParams(location.search).get('next') || '';
+    return /^\/(?!\/)[^\s\\]*$/.test(n) ? n : fallback;
+  }
+
+  window.App = { sb, S, $, esc, ICONS, storeApi, fillIcons, nextPath };
   document.addEventListener('DOMContentLoaded', () => {
     fillIcons(); navState(); reveal();
     const y = $('[data-year]'); if (y) y.textContent = new Date().getFullYear();

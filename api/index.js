@@ -1447,16 +1447,16 @@ const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;',
 
 app.get(['/p/:id', '/api/share/:id'], async (req, res) => {
   const origin = `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host}`;
-  const target = `/?product=${encodeURIComponent(req.params.id)}`;
+  const target = `/shop?product=${encodeURIComponent(req.params.id)}`;
   try {
     const { data: p } = await supabase.from('products')
       .select('id, name, description, price, thumbnail_url, rating_avg, rating_count').eq('id', req.params.id).maybeSingle();
-    if (!p) return res.redirect(302, '/');
+    if (!p) return res.redirect(302, '/shop');
 
     const price = Number(p.price) > 0 ? `฿${Number(p.price).toFixed(2)}` : 'ฟรี';
     const rating = p.rating_count ? ` • ★ ${Number(p.rating_avg).toFixed(1)} (${p.rating_count})` : '';
     const desc = `${price}${rating} — ${String(p.description || '').replace(/\s+/g, ' ').slice(0, 180)}`;
-    const title = `${p.name} | Minecraft Addons`;
+    const title = `${p.name} | Worlex Group`;
     const url = `${origin}/p/${encodeURIComponent(p.id)}`;
     res.set('Cache-Control', 'public, max-age=300, s-maxage=300');
     res.type('html').send(`<!DOCTYPE html>
@@ -1472,7 +1472,7 @@ ${p.thumbnail_url ? `<meta property="og:image" content="${escHtml(p.thumbnail_ur
 <meta name="twitter:title" content="${escHtml(p.name)}">
 <meta name="twitter:description" content="${escHtml(desc)}">
 ${p.thumbnail_url ? `<meta name="twitter:image" content="${escHtml(p.thumbnail_url)}">` : ''}
-<meta name="theme-color" content="#00e676">
+<meta name="theme-color" content="#0a0a0a">
 <meta http-equiv="refresh" content="0; url=${escHtml(target)}">
 <link rel="canonical" href="${escHtml(url)}">
 </head><body><p><a href="${escHtml(target)}">${escHtml(p.name)}</a></p>
