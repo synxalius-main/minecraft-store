@@ -76,7 +76,7 @@
     const provider = btn.dataset.provider;
     const { error } = await sb.auth.signInWithOAuth({
       provider,
-      options: { redirectTo: next(), scopes: provider === 'discord' ? 'identify email' : undefined }
+      options: { redirectTo: next() }
     });
     if (error) { btn.disabled = false; msg(thErr(error), 'err'); }
   }));
