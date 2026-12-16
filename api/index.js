@@ -1463,6 +1463,142 @@ ${p.thumbnail_url ? `<meta name="twitter:image" content="${escHtml(p.thumbnail_u
   }
 });
 
+// ==========================================
+// RECEIPTS
+// ==========================================
+// รหัสลูกค้า = user id (UUID) ซึ่งไม่เปลี่ยนแม้ลูกค้าเปลี่ยนชื่อ
+// customerCode คือรูปย่อไว้แสดง/อ่านง่าย (C-XXXXXXXX)
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RECEIPT_NO_RE = /^R-[0-9A-F]{10}$/;
+const CUSTOMER_CODE_RE = /^C-[0-9A-F]{4,8}$/i;
+const customerCodeOf = (id) => 'C-' + String(id).replace(/-/g, '').slice(0, 8).toUpperCase();
+const isOwnerUser = (u) => !!OWNER_USER_ID && String(u?.id) === OWNER_USER_ID;
+
+const RECEIPT_COLS = 'id, user_id, product_id, trans_ref, amount_paid, created_at, receipt_no, product_name, buyer_name, products(name)';
+
+function paymentMethodOf(ref) {
+  const r = String(ref || '');
+  if (r.startsWith('FREE-')) return 'free';
+  if (r.startsWith('DISCOUNT-')) return 'discount';
+  return 'transfer'; // สลิปธนาคาร/พร้อมเพย์/วอลเลต (ขึ้นกับ ref ที่ระบบบันทึก)
+}
+
+// รวมแถว purchases ที่มี receipt_no เดียวกันเป็นใบเสร็จใบเดียว
+function groupReceipts(rows) {
+  const map = new Map();
+  for (const r of rows || []) {
+    const key = r.receipt_no || `R-${r.id}`;
+    let rc = map.get(key);
+    if (!rc) {
+      rc = {
+        receiptNo: key,
+        customerId: r.user_id,
+        customerCode: customerCodeOf(r.user_id),
+        buyerName: r.buyer_name || '',
+        method: paymentMethodOf(r.trans_ref),
+        transRef: paymentMethodOf(r.trans_ref) === 'transfer' ? r.trans_ref : null,
+        issuedAt: r.created_at,
+        items: [],
+        _satang: 0
+      };
+      map.set(key, rc);
+    }
+    rc.items.push({
+      productId: r.product_id,
+      name: r.product_name || r.products?.name || 'Addon',
+      amountPaid: Number(r.amount_paid || 0)
+    });
+    rc._satang += toSatang(r.amount_paid);
+    if (r.created_at < rc.issuedAt) rc.issuedAt = r.created_at;
+  }
+  return [...map.values()].map(({ _satang, ...rc }) => ({ ...rc, total: _satang / 100 }));
+}
+
+// ใบเสร็จทั้งหมดของฉัน
+app.get('/api/receipts', requireAuth, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('purchases').select(RECEIPT_COLS)
+      .eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(500);
+    if (error) throw error;
+    res.json(groupReceipts(data));
+  } catch (error) {
+    sendError(res, error, 'Could not load receipts.');
+  }
+});
+
+// ใบเสร็จใบเดียว (ลูกค้าดูได้เฉพาะของตัวเอง, เจ้าของร้านดูได้ทุกใบ)
+app.get('/api/receipts/:no', requireAuth, async (req, res) => {
+  try {
+    const no = String(req.params.no || '').toUpperCase();
+    if (!RECEIPT_NO_RE.test(no)) return res.status(400).json({ success: false, message: 'เลขที่ใบเสร็จไม่ถูกต้อง' });
+    let q = supabase.from('purchases').select(RECEIPT_COLS).eq('receipt_no', no);
+    if (!isOwnerUser(req.user)) q = q.eq('user_id', req.user.id);
+    const { data, error } = await q;
+    if (error) throw error;
+    const [receipt] = groupReceipts(data);
+    if (!receipt) return res.status(404).json({ success: false, message: 'ไม่พบใบเสร็จนี้' });
+    res.json({
+      ...receipt,
+      store: { name: String(process.env.STORE_NAME || 'Minecraft Addons Store').slice(0, 80) }
+    });
+  } catch (error) {
+    sendError(res, error, 'Could not load receipt.');
+  }
+});
+
+// เจ้าของร้าน: เช็กลูกค้าจากรหัส (UUID เต็ม หรือ C-XXXXXXXX) หรือจากเลขที่ใบเสร็จ (R-XXXXXXXXXX)
+app.get('/api/owner/customers/lookup', requireOwner, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    let userId = null;
+
+    if (UUID_RE.test(q)) {
+      userId = q.toLowerCase();
+    } else if (CUSTOMER_CODE_RE.test(q)) {
+      const { data, error } = await supabase.rpc('find_user_by_code', { p_code: q });
+      if (error) throw error;
+      userId = data || null;
+    } else if (RECEIPT_NO_RE.test(q.toUpperCase())) {
+      const { data, error } = await supabase.from('purchases').select('user_id')
+        .eq('receipt_no', q.toUpperCase()).limit(1);
+      if (error) throw error;
+      userId = data?.[0]?.user_id || null;
+    } else {
+      return res.status(400).json({ success: false, message: 'ใส่รหัสลูกค้า (UUID หรือ C-XXXXXXXX) หรือเลขที่ใบเสร็จ (R-XXXXXXXXXX)' });
+    }
+    if (!userId) return res.status(404).json({ success: false, message: 'ไม่พบลูกค้า' });
+
+    const { data: auth, error: authErr } = await supabase.auth.admin.getUserById(userId);
+    if (authErr || !auth?.user) return res.status(404).json({ success: false, message: 'ไม่พบลูกค้า' });
+    const u = auth.user, meta = u.user_metadata || {};
+
+    const { data: rows, error } = await supabase.from('purchases').select(RECEIPT_COLS)
+      .eq('user_id', userId).order('created_at', { ascending: false }).limit(500);
+    if (error) throw error;
+    const receipts = groupReceipts(rows);
+
+    res.json({
+      customer: {
+        id: u.id,
+        code: customerCodeOf(u.id),
+        email: u.email || null,
+        username: meta.username || '',      // ชื่อปัจจุบัน (เปลี่ยนได้)
+        ign: meta.minecraft_ign || '',
+        joinedAt: u.created_at
+      },
+      totalSpent: receipts.reduce((s, r) => s + toSatang(r.total), 0) / 100,
+      receipts
+    });
+  } catch (error) {
+    sendError(res, error, 'Could not look up customer.');
+  }
+});
+
+// Unknown API routes: answer in JSON so the page shows a real message instead of "Failed".
+app.use('/api', (req, res) => {
+  res.status(404).json({ success: false, message: `API route not found: ${req.method} ${req.path}` });
+});
+
 // Error handler
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
