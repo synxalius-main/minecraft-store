@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>บัญชีของฉัน — SYNXALIUS</title>
+<meta name="theme-color" content="#0a0a0a">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="index.html" data-icon="logo"><span data-brand>SYNXALIUS</span></a>
+  <nav class="nav-links">
+    <a href="index.html">หน้าแรก</a>
+    <a data-store-link="/">ร้านค้า</a>
+    <button class="btn" id="logoutBtn">ออกจากระบบ</button>
+  </nav>
+</header>
+
+<main class="wrap acct" id="main">
+  <div class="center-msg" id="loading">กำลังโหลดบัญชี...</div>
+</main>
+
+<script src="assets/vendor/supabase.js"></script>
+<script src="assets/config.js"></script>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  const { sb, S, $, esc, ICONS, storeApi, fillIcons } = App;
+  const baht = n => '฿' + Number(n || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const day = d => d ? new Date(d).toLocaleDateString('th-TH', { dateStyle: 'medium' }) : '-';
+  const code = id => 'C-' + String(id).replace(/-/g, '').slice(0, 8).toUpperCase();
+  const PROVIDERS = [
+    { id: 'discord', name: 'Discord', icon: 'discord' },
+    { id: 'google', name: 'Google', icon: 'google' },
+    { id: 'email', name: 'อีเมลและรหัสผ่าน', icon: 'mail' }
+  ];
+  let recovering = location.hash.includes('recovery') || location.hash.includes('type=recovery');
+
+  function displayName(u) {
+    const m = u.user_metadata || {};
+    return m.username || m.custom_claims?.global_name || m.full_name || m.name || (u.email || '').split('@')[0] || 'ผู้ใช้';
+  }
+
+  function render(u) {
+    const m = u.user_metadata || {}, name = displayName(u);
+    const have = new Set((u.identities || []).map(i => i.provider));
+    const avatar = m.avatar_url || m.picture;
+    $('#main').innerHTML = `
+      ${recovering ? `
+      <div class="box" style="margin-bottom:20px">
+        <h2>ตั้งรหัสผ่านใหม่</h2>
+        <form id="pwForm" style="display:flex;gap:10px;flex-wrap:wrap">
+          <div class="input" data-icon="key" style="flex:1;min-width:220px"><input id="newPw" type="password" minlength="6" autocomplete="new-password" placeholder="รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)"></div>
+          <button class="btn btn-white">บันทึกรหัสผ่าน</button>
+        </form>
+        <p class="msg" id="pwMsg" style="text-align:left"></p>
+      </div>` : ''}
+      <div class="acct-head">
+        <div class="avatar">${avatar ? `<img src="${esc(avatar)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase())}</div>
+        <div>
+          <h1>${esc(name)}</h1>
+          <div class="sub">${esc(u.email || '')} · <span class="mono">${esc(code(u.id))}</span></div>
+        </div>
+        <div class="actions"><a class="btn btn-white" data-store-link="/" data-icon="arrow">ไปที่ร้านค้า</a></div>
+      </div>
+
+      <div class="acct-grid">
+        <div>
+          <div class="stats">
+            <div class="stat"><small>ยอดเงินใน MC Wallet</small><b id="sWallet"><span class="skel"></span></b></div>
+            <div class="stat"><small>แอดออนในคลัง</small><b id="sLib"><span class="skel"></span></b></div>
+            <div class="stat"><small>ใบเสร็จ</small><b id="sRc"><span class="skel"></span></b></div>
+            <div class="stat"><small>ProxVoice</small><b class="sm" id="sVoice"><span class="skel"></span></b></div>
+          </div>
+          <div class="box">
+            <h2>ข้อมูลบัญชี</h2>
+            <div class="rows">
+              <div class="row"><span>ชื่อผู้ใช้ในร้าน</span><b>${esc(m.username || '— ยังไม่ได้ตั้ง')}</b></div>
+              <div class="row"><span>ชื่อในเกม (IGN)</span><b>${esc(m.minecraft_ign || '-')}</b></div>
+              <div class="row"><span>อีเมล</span><b>${esc(u.email || '-')}</b></div>
+              <div class="row"><span>รหัสลูกค้า</span><b class="mono">${esc(u.id)}</b></div>
+              <div class="row"><span>สมัครเมื่อ</span><b>${day(u.created_at)}</b></div>
+            </div>
+            <form id="nameForm" style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
+              <div class="input" data-icon="user" style="flex:1;min-width:200px"><input id="nameInput" maxlength="32" placeholder="เปลี่ยนชื่อผู้ใช้" value="${esc(m.username || '')}"></div>
+              <button class="btn">บันทึกชื่อ</button>
+            </form>
+            <p class="msg" id="nameMsg" style="text-align:left"></p>
+            <p class="note" id="storeNote" hidden></p>
+          </div>
+        </div>
+
+        <div class="box">
+          <h2>วิธีเข้าสู่ระบบ</h2>
+          ${PROVIDERS.map(p => `
+            <div class="idrow">
+              <div class="who">${ICONS[p.icon]}<div>${p.name}<small>${have.has(p.id) ? 'เชื่อมแล้ว' : 'ยังไม่ได้เชื่อม'}</small></div></div>
+              ${have.has(p.id) ? '<span class="pill on">เชื่อมแล้ว</span>'
+                : p.id === 'email' ? '<span class="pill">—</span>'
+                : `<button class="btn" data-link="${p.id}" style="padding:7px 12px;font-size:.8rem">เชื่อม</button>`}
+            </div>`).join('')}
+          <p class="note">เชื่อมหลายวิธีไว้ จะเข้าด้วยวิธีไหนก็ได้บัญชีเดียวกัน ทั้งเว็บนี้และร้านค้า สิ่งที่ซื้อและยอด Wallet ไม่หาย</p>
+          <p class="msg" id="linkMsg" style="text-align:left"></p>
+        </div>
+      </div>`;
+    fillIcons($('#main'));
+    bind(u);
+    loadStore();
+  }
+
+  async function loadStore() {
+    const set = (id, html) => { const el = $('#' + id); if (el) el.innerHTML = html; };
+    const [wallet, lib, rc, voice] = await Promise.allSettled([
+      storeApi('/api/wallet'), storeApi('/api/user/library'), storeApi('/api/receipts'), storeApi('/api/voice/me')
+    ]);
+    set('sWallet', wallet.status === 'fulfilled' ? baht(wallet.value.balance) : '–');
+    set('sLib', lib.status === 'fulfilled' ? String(lib.value.length) : '–');
+    set('sRc', rc.status === 'fulfilled' ? String(rc.value.length) : '–');
+    if (voice.status === 'fulfilled') {
+      const v = voice.value;
+      set('sVoice', v.premium ? (v.lifetime || v.owner ? 'Premium ถาวร' : `Premium ถึง ${day(v.premiumUntil)}`) : 'ฟรี');
+    } else set('sVoice', '–');
+    if ([wallet, lib, rc, voice].every(r => r.status === 'rejected')) {
+      const n = $('#storeNote'); n.hidden = false;
+      n.textContent = 'ดึงข้อมูลจากร้านค้าไม่ได้ในตอนนี้ ลองใหม่ภายหลัง หรือเปิดดูที่ร้านค้าโดยตรง';
+      console.warn('Store API unreachable:', wallet.reason);
+    }
+  }
+
+  function bind(u) {
+    $('#nameForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const v = $('#nameInput').value.trim(), m = $('#nameMsg');
+      if (v.length < 2) { m.className = 'msg err'; m.textContent = 'ชื่ออย่างน้อย 2 ตัวอักษร'; return; }
+      const { data, error } = await sb.auth.updateUser({ data: { username: v } });
+      m.className = 'msg ' + (error ? 'err' : 'ok'); m.textContent = error ? error.message : 'บันทึกแล้ว ชื่อนี้ใช้ในร้านค้าด้วย';
+      if (!error) setTimeout(() => render(data.user), 900);
+    });
+    document.querySelectorAll('[data-link]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const { error } = await sb.auth.linkIdentity({ provider: b.dataset.link, options: { redirectTo: location.href.split('#')[0] } });
+      if (error) {
+        b.disabled = false;
+        const m = $('#linkMsg'); m.className = 'msg err';
+        m.textContent = /manual linking/i.test(error.message) ? 'ระบบยังไม่เปิดให้เชื่อมบัญชีเพิ่ม (ต้องเปิด Manual linking ใน Supabase)' : error.message;
+      }
+    }));
+    $('#pwForm')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const pw = $('#newPw').value, m = $('#pwMsg');
+      if (pw.length < 6) { m.className = 'msg err'; m.textContent = 'รหัสผ่านอย่างน้อย 6 ตัวอักษร'; return; }
+      const { error } = await sb.auth.updateUser({ password: pw });
+      m.className = 'msg ' + (error ? 'err' : 'ok'); m.textContent = error ? error.message : 'เปลี่ยนรหัสผ่านแล้ว';
+      if (!error) { recovering = false; history.replaceState(null, '', location.pathname); setTimeout(() => render(u), 1200); }
+    });
+  }
+
+  $('#logoutBtn').addEventListener('click', async () => { await sb?.auth.signOut(); location.replace('index.html'); });
+
+  if (!sb) { $('#loading').textContent = 'โหลดระบบบัญชีไม่สำเร็จ'; return; }
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') { recovering = true; if (session) render(session.user); }
+  });
+  (async () => {
+    const err = new URLSearchParams(location.search).get('error_description');
+    if (err) { $('#loading').innerHTML = `${esc(err)}<br><br><a class="btn" href="login.html">กลับไปหน้าเข้าสู่ระบบ</a>`; return; }
+    const { data } = await sb.auth.getSession();
+    if (!data.session) return location.replace('login.html');
+    const { data: fresh } = await sb.auth.getUser();
+    render(fresh?.user || data.session.user);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เข้าสู่ระบบ — SYNXALIUS</title>
+<meta name="theme-color" content="#0a0a0a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth frame">
+    <div class="auth-form">
+      <a class="logo" href="index.html" data-icon="logo" aria-label="หน้าแรก"></a>
+
+      <div class="oauth">
+        <button class="btn btn-discord btn-block" data-provider="discord" data-icon="discord">เข้าสู่ระบบด้วย Discord <span class="tag">แนะนำ</span></button>
+        <button class="btn btn-black btn-block" data-provider="google" data-icon="google">เข้าสู่ระบบด้วย Google</button>
+      </div>
+
+      <div class="divider">หรือใช้อีเมล</div>
+
+      <form id="authForm" novalidate>
+        <label class="field" id="nameField" hidden>
+          <span>ชื่อผู้ใช้</span>
+          <div class="input" data-icon="user"><input id="username" autocomplete="username" maxlength="32" placeholder="ชื่อที่แสดงในร้าน"></div>
+        </label>
+        <label class="field">
+          <span>อีเมล</span>
+          <div class="input" data-icon="mail"><input id="email" type="email" autocomplete="email" required placeholder="you@email.com"></div>
+        </label>
+        <label class="field">
+          <span>รหัสผ่าน</span>
+          <div class="input" data-icon="key"><input id="password" type="password" autocomplete="current-password" required minlength="6" placeholder="รหัสผ่านของคุณ"></div>
+        </label>
+        <button type="button" class="link forgot" id="forgotBtn">ลืมรหัสผ่าน?</button>
+        <button type="submit" class="btn btn-white btn-block" id="submitBtn">เข้าสู่ระบบ</button>
+      </form>
+      <p class="switch"><span id="switchText">ยังไม่มีบัญชี?</span> <button type="button" class="link" id="switchBtn">สมัครสมาชิก</button></p>
+      <p class="msg" id="msg" role="status" aria-live="polite"></p>
+    </div>
+    <div class="auth-art">
+      <a class="auth-back" href="index.html">← กลับหน้าแรก</a>
+      <canvas data-scene="columns" data-cell="5" data-seed="7" aria-hidden="true"></canvas>
+    </div>
+  </div>
+</div>
+
+<script src="assets/vendor/supabase.js"></script>
+<script src="assets/config.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/art.js"></script>
+<script>
+(function () {
+  const { sb, $ } = App;
+  let mode = 'login';
+  const msg = (t, kind = '') => { const m = $('#msg'); m.textContent = t; m.className = 'msg ' + kind; };
+  const next = () => new URL('account.html', location.href).href;
+
+  const TH_ERRORS = {
+    'Invalid login credentials': 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
+    'Email not confirmed': 'ยังไม่ได้ยืนยันอีเมล กรุณาเช็คกล่องจดหมาย',
+    'User already registered': 'อีเมลนี้มีบัญชีอยู่แล้ว ลองเข้าสู่ระบบแทน',
+    'Unsupported provider: provider is not enabled': 'ยังไม่ได้เปิดใช้การเข้าสู่ระบบแบบนี้ (ต้องเปิดใน Supabase ก่อน)'
+  };
+  const thErr = e => TH_ERRORS[e?.message] || e?.message || 'เกิดข้อผิดพลาด';
+
+  // Already signed in → go straight to the account page.
+  sb?.auth.getSession().then(({ data }) => { if (data.session) location.replace(next()); });
+
+  document.querySelectorAll('[data-provider]').forEach(btn => btn.addEventListener('click', async () => {
+    if (!sb) return msg('โหลดระบบบัญชีไม่สำเร็จ', 'err');
+    btn.disabled = true; msg('กำลังพาไปหน้าเข้าสู่ระบบ...');
+    const provider = btn.dataset.provider;
+    const { error } = await sb.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: next(), scopes: provider === 'discord' ? 'identify email' : undefined }
+    });
+    if (error) { btn.disabled = false; msg(thErr(error), 'err'); }
+  }));
+
+  function setMode(m) {
+    mode = m;
+    const signup = m === 'signup';
+    $('#nameField').hidden = !signup;
+    $('#forgotBtn').hidden = signup;
+    $('#submitBtn').textContent = signup ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ';
+    $('#switchText').textContent = signup ? 'มีบัญชีแล้ว?' : 'ยังไม่มีบัญชี?';
+    $('#switchBtn').textContent = signup ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก';
+    $('#password').autocomplete = signup ? 'new-password' : 'current-password';
+    msg('');
+  }
+  $('#switchBtn').addEventListener('click', () => setMode(mode === 'login' ? 'signup' : 'login'));
+
+  $('#authForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!sb) return msg('โหลดระบบบัญชีไม่สำเร็จ', 'err');
+    const email = $('#email').value.trim(), password = $('#password').value, username = $('#username').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return msg('กรุณาใส่อีเมลให้ถูกต้อง', 'err');
+    if (password.length < 6) return msg('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร', 'err');
+    if (mode === 'signup' && username.length < 2) return msg('กรุณาตั้งชื่อผู้ใช้อย่างน้อย 2 ตัวอักษร', 'err');
+    const btn = $('#submitBtn'); btn.disabled = true; msg('กำลังดำเนินการ...');
+    try {
+      if (mode === 'login') {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        location.replace(next());
+      } else {
+        const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: next() } });
+        if (error) throw error;
+        if (data.session) return location.replace(next());
+        setMode('login');
+        msg('สมัครสำเร็จ! เช็คอีเมลเพื่อยืนยันบัญชี แล้วกลับมาเข้าสู่ระบบ', 'ok');
+      }
+    } catch (err) { msg(thErr(err), 'err'); }
+    finally { btn.disabled = false; }
+  });
+
+  $('#forgotBtn').addEventListener('click', async () => {
+    const email = $('#email').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return msg('ใส่อีเมลด้านบนก่อน แล้วกด "ลืมรหัสผ่าน?" อีกครั้ง', 'err');
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: next() + '#recovery' });
+    msg(error ? thErr(error) : 'ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลแล้ว', error ? 'err' : 'ok');
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SYNXALIUS — สร้างโลกให้ผู้เล่น</title>
+<meta name="description" content="สตูดิโอผู้สร้างแอดออน Minecraft Bedrock และระบบเสียง ProxVoice บัญชีเดียวใช้ได้ทั้งร้านค้าและทุกบริการ">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="index.html" data-icon="logo"><span data-brand>SYNXALIUS</span></a>
+  <nav class="nav-links">
+    <a href="#products">ผลิตภัณฑ์</a>
+    <a href="#about">เกี่ยวกับเรา</a>
+    <a data-store-link="/">ร้านค้า</a>
+    <a class="btn btn-white" href="login.html" data-auth-nav>เข้าสู่ระบบ</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">Minecraft Bedrock Studio</p>
+      <h1>เราสร้าง<br>โลก <em>ให้ผู้เล่น</em></h1>
+      <p class="lead">แอดออน แมพ และเครื่องมือสำหรับ Minecraft Bedrock ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด พร้อมระบบเสียงในเกมที่ใช้บัญชีเดียวกันทั้งหมด</p>
+      <div class="hero-cta">
+        <a class="btn btn-white" data-store-link="/" data-icon="arrow">ไปที่ร้านค้า</a>
+        <a class="btn" href="login.html" data-icon="discord">เข้าสู่ระบบด้วย Discord</a>
+      </div>
+    </div>
+    <div class="hero-art"><canvas data-scene="columns" data-cell="5" data-seed="11" aria-hidden="true"></canvas></div>
+  </section>
+
+  <section class="section" id="products">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <h2>ผลิตภัณฑ์</h2>
+        <p>ทุกอย่างผูกกับบัญชีเดียว สิ่งที่ซื้อ ยอดเงินใน Wallet และสิทธิ์ Premium ตามคุณไปทุกที่</p>
+      </div>
+      <div class="grid-2 reveal">
+        <article class="card">
+          <span class="num">01 / STORE</span>
+          <canvas data-scene="cube" data-cell="4" data-seed="3" aria-hidden="true"></canvas>
+          <h3>MC Store</h3>
+          <p>ร้านแอดออน Minecraft Bedrock จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ มีใบเสร็จทุกออเดอร์</p>
+          <a class="go" data-store-link="/" data-icon="arrow">เปิดร้านค้า</a>
+        </article>
+        <article class="card">
+          <span class="num">02 / VOICE</span>
+          <canvas data-scene="waves" data-cell="4" data-seed="5" aria-hidden="true"></canvas>
+          <h3>ProxVoice</h3>
+          <p>คุยเสียงตามระยะในเกม ได้ยินเพื่อนใกล้ ๆ ชัด ไกลออกไปเบาลง เข้าใช้ด้วยบัญชีร้าน อัปเกรด Premium จาก Wallet ได้ทันที</p>
+          <a class="go" data-store-link="/#voice" data-icon="arrow">ดู ProxVoice</a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="about">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <h2>สิ่งที่เรายึดถือ</h2>
+        <p>ทีมเล็ก ทำงานละเอียด ทุกชิ้นงานทดสอบในเกมจริงก่อนขาย</p>
+      </div>
+      <div class="grid-3 reveal">
+        <div class="value"><b>ซื้อครั้งเดียว ใช้ตลอด</b><p>ไฟล์ทุกเวอร์ชันอยู่ในคลังของคุณ อัปเดตใหม่ดาวน์โหลดได้ฟรี</p></div>
+        <div class="value"><b>บัญชีเดียวทุกบริการ</b><p>ล็อกอินด้วย Discord หรือ Google ครั้งเดียว ใช้ได้ทั้งเว็บนี้ ร้านค้า และ ProxVoice</p></div>
+        <div class="value"><b>จ่ายเงินโปร่งใส</b><p>ตรวจสลิปอัตโนมัติ หนึ่งสลิปใช้ได้ครั้งเดียว มีเลขใบเสร็จอ้างอิงทุกรายการ</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section cta">
+    <div class="wrap reveal">
+      <h2>เริ่มใช้บัญชีเดียว<br>กับทุกอย่าง</h2>
+      <p>สมัครด้วย Discord ใช้เวลาไม่ถึงนาที ถ้าเคยมีบัญชีร้านค้าอยู่แล้ว ใช้อีเมลเดิมเข้าสู่ระบบได้เลย</p>
+      <div class="hero-cta">
+        <a class="btn btn-white" href="login.html" data-icon="discord">เข้าสู่ระบบด้วย Discord</a>
+        <a class="btn" data-discord-invite href="#" target="_blank" rel="noopener">เข้าร่วม Discord ของเรา</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>© <span data-year></span> <span data-brand>SYNXALIUS</span></span>
+    <span><a data-store-link="/">ร้านค้า</a><a href="login.html">บัญชี</a><a data-store-link="/#privacy">ความเป็นส่วนตัว</a></span>
+  </div>
+</footer>
+
+<script src="assets/vendor/supabase.js"></script>
+<script src="assets/config.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/art.js"></script>
+</body>
+</html>

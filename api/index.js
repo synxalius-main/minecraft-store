@@ -14,6 +14,26 @@ const app = express();
 
 app.use(express.json());
 
+// CORS for other sites that share the store's accounts (e.g. the company site).
+// CORS_ORIGINS: comma-separated origins, e.g. "https://synxalius.com,https://www.synxalius.com".
+// Only Bearer tokens are used (no cookies), so credentials are not allowed.
+const CORS_ORIGINS = String(process.env.CORS_ORIGINS || '')
+  .split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && CORS_ORIGINS.includes(origin)) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Max-Age': '600'
+    });
+    res.vary('Origin');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+  }
+  next();
+});
+
 // --- ENVIRONMENT CHECK ---
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
