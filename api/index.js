@@ -15,7 +15,7 @@ const app = express();
 app.use(express.json());
 
 // CORS for other sites that share the store's accounts (e.g. the company site).
-// CORS_ORIGINS: comma-separated origins, e.g. "https://worlexgroup.com,https://www.worlexgroup.com".
+// CORS_ORIGINS: comma-separated origins, e.g. "https://worlex-group.vercel.app".
 // Only Bearer tokens are used (no cookies), so credentials are not allowed.
 const CORS_ORIGINS = String(process.env.CORS_ORIGINS || '')
   .split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
