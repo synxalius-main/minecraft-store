@@ -1049,7 +1049,7 @@
   function editMinutes(cur, meetingId) {
     const meetings = minutesData?.meetings || [];
     const people = members.slice().sort((a, b) => a.name.localeCompare(b.name, 'th'));
-    let acts = cur ? cur.actions.map(a => ({ text: a.text, ownerId: a.ownerId || '', due: a.due || '' })) : [{ text: '', ownerId: '', due: '' }];
+    let acts = cur ? cur.actions.map(a => ({ text: a.text, ownerId: a.ownerId || '', due: a.due || '' })) : [];
     const chosen = new Set(cur ? cur.attendees.map(a => a.id) : []);
     const opt = m => `<option value="${m.id}" ${m.hasMinutes ? 'disabled' : ''} ${meetingId === m.id ? 'selected' : ''}>${esc(m.title)} — ${fmtMeet(m.startsAt)} · ${esc(m.statusTh)}${m.hasMinutes ? ' (มีสรุปแล้ว)' : ''}</option>`;
     openModal({ title: cur ? 'แก้ไขสรุปประชุม' : 'เขียนสรุปประชุม', submit: cur ? 'บันทึก' : 'บันทึกสรุป', wide: true,

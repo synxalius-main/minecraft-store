@@ -636,6 +636,7 @@ a.card:hover,.meet-card:hover,.vroom:hover{border-color:color-mix(in srgb,var(--
 .min-todo{width:100%;margin-bottom:14px;text-align:left;font:inherit;color:inherit;cursor:pointer}
 .min-fixed{padding:11px 12px;border:1px solid var(--line);background:var(--s1);font-size:.9rem}
 .act-rows{display:grid;gap:8px}
+.act-rows:empty{display:none}
 .act-row{display:grid;grid-template-columns:minmax(0,1fr) 170px 150px auto;gap:8px;align-items:center}
 .act-row input,.act-row select{padding:10px 11px;background:var(--s1);border:1px solid var(--line);color:var(--text);font:inherit;font-size:.88rem;width:100%;box-sizing:border-box;outline:none}
 .act-row input:focus,.act-row select:focus{border-color:var(--accent)}
