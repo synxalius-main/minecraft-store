@@ -505,3 +505,29 @@ a.card:hover,.meet-card:hover,.vroom:hover{transform:translateY(-2px);box-shadow
 .clock-card > div:first-child{flex:1 1 300px;min-width:min-content}
 .big-clock{white-space:nowrap}
 .clock-form{flex:0 1 auto}
+/* work timetable */
+.sched-card .card-h h2{flex:1}
+.sched-card,.sched-row{min-height:0}
+.sub-h{font-size:.8rem;font-weight:600;color:var(--muted);margin:18px 0 8px;display:flex;align-items:center;gap:8px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.wk{border:1px solid var(--line);padding:10px 6px;text-align:center;display:grid;gap:4px;color:var(--dim)}
+.wk small{font-size:.72rem}
+.wk b{font-size:.78rem;font-weight:500;line-height:1.35}
+.wk.on{color:var(--text);background:#141414}
+.wk.today{border-color:var(--text)}
+.sched-today{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:.88rem;color:var(--muted)}
+.sched-today svg{width:16px;height:16px}
+.sched-today b{color:var(--text)}
+.sched-today b.warn,.warn{color:#ff8a8a}
+.sched-quick{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0;padding:12px;border:1px solid var(--line);font-size:.85rem;color:var(--muted)}
+.sched-quick input,.sched-day input[type=time]{padding:7px 8px;background:#141414;border:1px solid var(--line);color:var(--text);font:inherit;font-size:.85rem;color-scheme:dark}
+.sched-grid{display:grid;gap:6px;margin-bottom:14px}
+.sched-day{display:grid;grid-template-columns:120px 1fr auto 1fr;align-items:center;gap:8px}
+.sched-day.off input[type=time]{opacity:.3;pointer-events:none}
+.chk{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:.9rem}
+.chk input{width:16px;height:16px;accent-color:#fff}
+@media (max-width:560px){.week{grid-template-columns:repeat(4,minmax(0,1fr))}.sched-day{grid-template-columns:90px 1fr auto 1fr}}
+.card h3.sub-h{font-size:.8rem;font-weight:600;color:var(--muted);letter-spacing:0;line-height:1.4}
+.sched-day input[type=time]{min-width:0;width:100%;box-sizing:border-box}
+.sched-quick input{width:auto}
+@media (max-width:560px){.sched-day{grid-template-columns:84px minmax(0,1fr) auto minmax(0,1fr);gap:6px}.sched-day input[type=time]{padding:7px 4px;font-size:.8rem}}

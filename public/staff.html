@@ -481,18 +481,101 @@
   }
 
   // ---------- attendance ----------
-  let attDays = 7, attTab = 'duty';
+  let attDays = 7, attTab = 'duty', sched = null;
+  const WEEK = [1, 2, 3, 4, 5, 6, 0]; // Monday first
+  const loadSched = async () => { sched = await api('/api/staff/schedule').catch(() => null); return sched; };
+  const lateText = m => m >= 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} น.` : `${m} น.`;
+  const shiftStatus = s => !s.schedStart ? '<span class="muted small">นอกตาราง</span>'
+    : [s.lateMinutes > 0 ? `<span class="pill pill-warn">สาย ${lateText(s.lateMinutes)}</span>` : '<span class="pill pill-dim">ตรงเวลา</span>',
+       s.earlyMinutes > 0 ? `<span class="pill pill-warn">ออกก่อน ${lateText(s.earlyMinutes)}</span>` : ''].join(' ');
+  function todayLine(open) {
+    if (!sched?.mine) return '';
+    const sh = sched.today.shift;
+    if (!sh) return `<p class="sched-today">${ic('clock')}วันนี้เป็นวันหยุดตามตาราง</p>`;
+    const st = open?.schedStart ? (open.lateMinutes > 0 ? ` · <b class="warn">สาย ${lateText(open.lateMinutes)}</b>` : ' · <b>ตรงเวลา</b>') : '';
+    return `<p class="sched-today">${ic('clock')}ตารางวันนี้ <b class="mono">${sh.start}–${sh.end}</b>${st}</p>`;
+  }
+  const SRC = { user: 'ตารางเฉพาะคุณ', dept: 'ตารางของแผนก', all: 'ตารางทั้งบริษัท' };
+  function schedLabel(t) {
+    if (t === 'all') return 'ทั้งบริษัท';
+    if (t.startsWith('dept:')) return deptTh(t.slice(5)) || t;
+    const m = byId(t.slice(5)); return m ? m.name : 'พนักงาน';
+  }
+  const weekChips = days => `<div class="week">${WEEK.map(d => { const v = days?.[d]; return `<div class="wk ${v ? 'on' : ''}${sched?.today.dow === d ? ' today' : ''}"><small>${sched.daysShort[d]}</small><b class="mono">${v ? `${v.start}<br>${v.end}` : 'หยุด'}</b></div>`; }).join('')}</div>`;
+  function schedCard() {
+    if (!sched) return '';
+    const list = sched.canEdit ? [...sched.schedules].sort((a, b) => (a.target === 'all' ? -1 : b.target === 'all' ? 1 : a.target.localeCompare(b.target))) : [];
+    return `<section class="card sched-card">
+      <div class="card-h"><h2>ตารางเวลาทำงานของฉัน</h2>${sched.mine ? `<span class="pill pill-dim">${SRC[sched.mine.source]}</span>` : ''}${sched.canEdit ? `<button class="btn btn-white btn-sm" id="schedEdit">${ic('plus')}จัดตารางเวลา</button>` : ''}</div>
+      ${sched.mine ? weekChips(sched.mine.days) + `<p class="muted small">มาหลังเวลาเข้างานเกิน ${sched.mine.graceMin} นาที จะนับว่าสาย</p>` : '<p class="muted">ยังไม่มีตารางเวลา เข้างานได้ทุกเวลา' + (sched.canEdit ? ' · กด "จัดตารางเวลา" เพื่อกำหนดเวลาเข้างาน' : '') + '</p>'}
+      ${sched.canEdit && list.length ? `<h3 class="sub-h">ตารางทั้งหมด <span class="muted small">(รายบุคคล &gt; แผนก &gt; ทั้งบริษัท)</span></h3>
+        <div class="list">${list.map(r => `<div class="list-row sched-row"><div class="grow"><b>${esc(schedLabel(r.target))}</b><small>${WEEK.filter(d => r.days[d]).map(d => `${sched.daysShort[d]} ${r.days[d].start}–${r.days[d].end}`).join(' · ') || 'ไม่มีวันทำงาน'} · ผ่อนผัน ${r.graceMin} น.${r.updatedBy ? ` · ตั้งโดย ${esc(r.updatedBy)}` : ''}</small></div>
+          <button class="btn btn-sm" data-sedit="${esc(r.target)}">แก้ไข</button><button class="icon-btn" data-sdel="${esc(r.target)}" aria-label="ลบ">${ic('x')}</button></div>`).join('')}</div>` : ''}
+    </section>`;
+  }
+  async function editSchedule(target) {
+    if (!members.length) await reloadMembers().catch(() => null);
+    const deps = me.departments.filter(d => d.id);
+    const people = [...members].sort((a, b) => a.name.localeCompare(b.name));
+    const dayRow = d => `<div class="sched-day" data-day="${d}"><label class="chk"><input type="checkbox" name="on${d}"><span>${sched.days[d]}</span></label>
+      <input type="time" name="s${d}" value="09:00" aria-label="เวลาเข้างาน${sched.days[d]}"><span class="muted">ถึง</span><input type="time" name="e${d}" value="17:00" aria-label="เวลาออกงาน${sched.days[d]}"></div>`;
+    openModal({
+      title: 'จัดตารางเวลาทำงาน', submit: 'บันทึกตาราง', wide: true,
+      body: `<label class="field"><span>ตั้งให้</span><select name="target">
+          <option value="all">ทั้งบริษัท (ทุกคน)</option>
+          <optgroup label="ทั้งแผนก">${deps.map(d => `<option value="dept:${d.id}">${esc(d.th)}</option>`).join('')}</optgroup>
+          <optgroup label="รายบุคคล">${people.map(m => `<option value="user:${m.userId}">${esc(m.name)} · ${esc(m.positionTh || '')}</option>`).join('')}</optgroup>
+        </select><small class="muted">ตารางรายบุคคลใช้ก่อนตารางแผนก และตารางแผนกใช้ก่อนตารางทั้งบริษัท</small></label>
+        <div class="sched-quick"><span>ตั้งเร็ว: เข้า</span><input type="time" name="qs" value="09:00"><span>ออก</span><input type="time" name="qe" value="17:00">
+          <button type="button" class="btn btn-sm" data-q="weekdays">จันทร์–ศุกร์</button><button type="button" class="btn btn-sm" data-q="mon-sat">จันทร์–เสาร์</button><button type="button" class="btn btn-sm" data-q="all">ทุกวัน</button></div>
+        <div class="sched-grid">${WEEK.map(dayRow).join('')}</div>
+        <label class="field"><span>ผ่อนผันการมาสาย (นาที)</span><input type="number" name="grace" min="0" max="120" value="10"></label>`,
+      onOpen(form) {
+        const fill = t => {
+          const r = sched.schedules.find(x => x.target === t);
+          WEEK.forEach(d => { const v = r?.days[d]; form['on' + d].checked = !!v; if (v) { form['s' + d].value = v.start; form['e' + d].value = v.end; } });
+          form.grace.value = r ? r.graceMin : 10;
+          sync();
+        };
+        const sync = () => $$('.sched-day', form).forEach(row => row.classList.toggle('off', !form['on' + row.dataset.day].checked));
+        form.target.value = target; if (form.target.value !== target) form.target.value = 'all';
+        form.target.addEventListener('change', () => fill(form.target.value));
+        form.addEventListener('change', e => { if (e.target.name?.startsWith('on')) sync(); });
+        $$('[data-q]', form).forEach(b => b.addEventListener('click', () => {
+          const on = { weekdays: [1, 2, 3, 4, 5], 'mon-sat': [1, 2, 3, 4, 5, 6], all: WEEK }[b.dataset.q];
+          WEEK.forEach(d => { form['on' + d].checked = on.includes(d); form['s' + d].value = form.qs.value; form['e' + d].value = form.qe.value; });
+          sync();
+        }));
+        fill(form.target.value);
+      },
+      async onSubmit(form, setMsg) {
+        const days = {};
+        for (const d of WEEK) if (form['on' + d].checked) {
+          const a = form['s' + d].value, b = form['e' + d].value;
+          if (!a || !b) { setMsg(`ใส่เวลาวัน${sched.days[d]}ให้ครบ`, 'err'); return false; }
+          if (b <= a) { setMsg(`วัน${sched.days[d]}: เวลาออกต้องหลังเวลาเข้า`, 'err'); return false; }
+          days[d] = { start: a, end: b };
+        }
+        if (!Object.keys(days).length) { setMsg('เลือกวันทำงานอย่างน้อย 1 วัน', 'err'); return false; }
+        await api('/api/staff/schedule', { method: 'PUT', body: JSON.stringify({ target: form.target.value, days, graceMin: Number(form.grace.value) }) });
+        toast(`บันทึกตารางของ ${schedLabel(form.target.value)} แล้ว`);
+        showAttend();
+      }
+    });
+  }
   async function showAttend() {
     view = 'attend'; markNav('attend');
     setHead('เข้างาน / ออกงาน', 'บันทึกตามเวลาของเซิร์ฟเวอร์');
     $('#vBody').innerHTML = `<div class="skel" style="height:190px"></div>`;
     let overview = null;
-    try { await loadAtt(); if (me.attendanceScope) overview = await api(`/api/staff/attendance?days=${attDays}`).catch(() => null); }
+    try {
+      await Promise.all([loadAtt(), loadSched(), me.attendanceScope ? api(`/api/staff/attendance?days=${attDays}`).then(r => { overview = r; }).catch(() => null) : null]);
+    }
     catch (e) { $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; return; }
     if (view !== 'attend') return;
     const open = att.open;
-    const rows = (list, withName) => list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr>${withName ? '<th>ชื่อ</th><th>แผนก</th>' : ''}<th>เข้างาน</th><th>ออกงาน</th><th>รวม</th><th>หมายเหตุ</th></tr></thead><tbody>
-      ${list.map(s => `<tr>${withName ? `<td><span class="cell-user">${avatar(s.name, byId(s.userId)?.avatarUrl, 'xs')}${esc(s.name || '-')}</span></td><td class="muted">${esc(deptTh(s.department))}</td>` : ''}<td>${dateTime(s.clockIn)}</td><td>${s.clockOut ? dateTime(s.clockOut) : '<span class="pill pill-white">กำลังทำงาน</span>'}</td><td class="mono">${dur(s.seconds)}</td><td class="muted">${esc(s.note || '')}</td></tr>`).join('')}
+    const rows = (list, withName) => list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr>${withName ? '<th>ชื่อ</th><th>แผนก</th>' : ''}<th>เข้างาน</th><th>ออกงาน</th><th>รวม</th><th>ตามตาราง</th><th>หมายเหตุ</th></tr></thead><tbody>
+      ${list.map(s => `<tr>${withName ? `<td><span class="cell-user">${avatar(s.name, byId(s.userId)?.avatarUrl, 'xs')}${esc(s.name || '-')}</span></td><td class="muted">${esc(deptTh(s.department))}</td>` : ''}<td>${dateTime(s.clockIn)}</td><td>${s.clockOut ? dateTime(s.clockOut) : '<span class="pill pill-white">กำลังทำงาน</span>'}</td><td class="mono">${dur(s.seconds)}</td><td>${shiftStatus(s)}</td><td class="muted">${esc(s.note || '')}</td></tr>`).join('')}
       </tbody></table></div>` : emptyState('clock', 'ยังไม่มีบันทึก', '');
     $('#vBody').innerHTML = `
       <section class="card clock-card ${open ? 'on' : ''}">
@@ -500,12 +583,14 @@
           <div class="card-k">${open ? '<span class="live-dot"></span>กำลังทำงาน' : 'ยังไม่ได้เข้างาน'}</div>
           <div class="big-clock mono" ${open ? `data-since="${new Date(open.clockIn).getTime()}"` : ''}>${open ? '00:00:00' : '--:--:--'}</div>
           <p class="muted">${open ? `เข้างานเมื่อ ${dateTime(open.clockIn)}` : 'กดเข้างานเมื่อเริ่มทำงาน ระบบจะบันทึกเวลาให้อัตโนมัติ'} · เดือนนี้รวม <b>${dur(att.monthSeconds)}</b></p>
+          ${todayLine(open)}
         </div>
         <form class="clock-form" id="clockForm">
           <input id="clockNote" maxlength="200" placeholder="หมายเหตุ (ไม่บังคับ)">
           <button class="btn btn-lg ${open ? '' : 'btn-white'}" id="clockBtn">${ic(open ? 'leave' : 'check')}${open ? 'ออกงาน' : 'เข้างาน'}</button>
         </form>
       </section>
+      ${schedCard()}
       ${overview ? `
       <section class="card">
         <div class="card-h">
@@ -517,7 +602,8 @@
           <select id="attDays" aria-label="ช่วงเวลา" class="select-sm"><option value="1">วันนี้</option><option value="7">7 วัน</option><option value="14">14 วัน</option><option value="31">31 วัน</option></select>
         </div>
         <div id="attPane">${attTab === 'duty'
-          ? (overview.onDuty.length ? `<div class="list">${overview.onDuty.map(s => `<div class="list-row">${avatar(s.name, byId(s.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(s.name || '-')}</b><small>${esc(deptTh(s.department))}</small></div><span class="live-dot"></span><span class="mono small">เข้า ${time(s.clockIn)} · <span data-since="${new Date(s.clockIn).getTime()}"></span></span></div>`).join('')}</div>` : emptyState('clock', 'ยังไม่มีใครเข้างาน', ''))
+          ? (overview.onDuty.length ? `<div class="list">${overview.onDuty.map(s => `<div class="list-row">${avatar(s.name, byId(s.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(s.name || '-')}</b><small>${esc(deptTh(s.department))}</small></div>${s.lateMinutes > 0 ? `<span class="pill pill-warn">สาย ${s.lateMinutes} น.</span>` : ''}<span class="live-dot"></span><span class="mono small">เข้า ${time(s.clockIn)} · <span data-since="${new Date(s.clockIn).getTime()}"></span></span></div>`).join('')}</div>` : emptyState('clock', 'ยังไม่มีใครเข้างาน', ''))
+            + (overview.absent?.length ? `<h3 class="sub-h">ยังไม่เข้างานตามตาราง <span class="count">${overview.absent.length}</span></h3><div class="list">${overview.absent.map(a => `<div class="list-row">${avatar(a.name, byId(a.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(a.name || '-')}</b><small>${esc(deptTh(a.department))} · ตาราง ${a.schedStart}–${a.schedEnd}</small></div><span class="pill pill-warn">เลยเวลา ${lateText(a.lateBy)}</span></div>`).join('')}</div>` : '')
           : attTab === 'log' ? rows(overview.records, true) : rows(att.recent, false)}</div>
       </section>` : `
       <section class="card"><div class="card-h"><h2>ประวัติของฉัน</h2></div>${rows(att.recent, false)}</section>`}`;
@@ -526,6 +612,12 @@
       try { await clockToggle($('#clockNote').value); showAttend(); } catch (err) { toast(err.message); b.disabled = false; b.classList.remove('busy'); }
     });
     $$('[data-att]').forEach(b => b.addEventListener('click', () => { attTab = b.dataset.att; showAttend(); }));
+    $('#schedEdit')?.addEventListener('click', () => editSchedule('all'));
+    $$('[data-sedit]').forEach(b => b.addEventListener('click', () => editSchedule(b.dataset.sedit)));
+    $$('[data-sdel]').forEach(b => b.addEventListener('click', async () => {
+      if (!await confirmModal('ลบตารางนี้', `ลบตารางของ "${schedLabel(b.dataset.sdel)}"? คนในกลุ่มนี้จะกลับไปใช้ตารางที่กว้างกว่า (แผนก หรือ ทั้งบริษัท)`, 'ลบตาราง')) return;
+      try { await api('/api/staff/schedule?target=' + encodeURIComponent(b.dataset.sdel), { method: 'DELETE' }); toast('ลบตารางแล้ว'); showAttend(); } catch (e) { toast(e.message); }
+    }));
     const sel = $('#attDays'); if (sel) { sel.value = String(attDays); sel.addEventListener('change', () => { attDays = Number(sel.value); showAttend(); }); }
   }
 

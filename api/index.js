@@ -1643,7 +1643,7 @@ const BOARD = ['vice_president', 'head_secretary', 'private_secretary', 'head_st
 // Groups below the executive department, in display order.
 const WINGS = { left: 'ฝ่ายซ้าย', right: 'ฝ่ายขวา', central: 'ส่วนกลาง' };
 // Departments, in display order, with the positions that belong to each. The STP unit is led by the head of STP,
-// who sits in the executive department.
+// who sits in the executive department; the secretariat likewise by the head secretary.
 const DEPARTMENTS = {
   exec:      { th: 'แผนกบริหาร', en: 'Executive Office', wing: null, positions: ['president', ...BOARD, 'staff', 'intern'] },
   hr:        { th: 'แผนก HR', en: 'Human Resources', wing: 'left', head: 'head_hr' },
@@ -1654,6 +1654,7 @@ const DEPARTMENTS = {
   build:     { th: 'แผนกก่อสร้างและตกแต่ง', en: 'Building & Decoration', wing: 'right', head: 'head_build' },
   game_dev:  { th: 'แผนก Dev', en: 'Dev', wing: 'right', head: 'head_game_dev' },
   video:     { th: 'แผนกตัดต่อและอัดคลิป', en: 'Video Editing & Recording', wing: 'right', head: 'head_video' },
+  secretary: { th: 'แผนกเลขานุการ', en: 'Secretariat', wing: 'central', head: 'head_secretary', headInExec: true },
   stp:       { th: 'หน่วย STP', en: 'STP Unit', wing: 'central', head: 'head_stp', headInExec: true },
   audit:     { th: 'หน่วยตรวจสอบพนักงานและบุคลากร', en: 'Staff Audit Unit', wing: 'central', head: 'head_audit' }
 };
@@ -1812,6 +1813,7 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       canAppointExec: owner || rank <= 1,
       submissionScope: submissionScope(rank, row),
       attendanceScope: attendanceScope(rank, row),
+      canSchedule: owner || (isExecMember(rank, row) && row?.position !== 'intern'),
       channels: channelsFor(rank, row),
       voiceRooms: VOICE_ROOMS.filter(id => id === 'meeting' || accessible(CHANNELS[id])).map(id => ({ id, th: VOICE_TH[id] || CHANNELS[id].th })),
       canHostMeetings: isExecMember(rank, row),
@@ -2010,15 +2012,106 @@ app.post('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res)
   } catch (error) { sendError(res, error, 'Could not send the message.'); }
 });
 
+// ---------- work schedules (set by the executive department) ----------
+// One weekly timetable per target: the whole company ('all'), a department ('dept:<id>') or a person ('user:<uuid>').
+// A person follows their own timetable, else their department's, else the company's. Times are Thailand time.
+const BKK_OFFSET = 7 * 3600e3;
+const DAY_TH = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+const DAY_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+const bkkParts = (d) => { const t = new Date(new Date(d).getTime() + BKK_OFFSET); return { dow: t.getUTCDay(), min: t.getUTCHours() * 60 + t.getUTCMinutes(), date: t.toISOString().slice(0, 10) }; };
+const hmMin = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)) : null);
+const canSchedule = (req) => isOwnerId(req.user.id) || (isExecMember(req.staffRank, req.staff) && req.staff.position !== 'intern');
+const scheduleOut = (r) => r && ({ target: r.target, days: r.days || {}, graceMin: r.grace_min ?? 10, updatedBy: r.updated_by_name || null, updatedAt: r.updated_at || null });
+function cleanDays(input) {
+  if (!input || typeof input !== 'object') throw new HttpError(400, 'ตารางเวลาไม่ถูกต้อง');
+  const out = {};
+  for (let d = 0; d < 7; d++) {
+    const v = input[d] ?? input[String(d)];
+    if (!v) continue;
+    const a = hmMin(v.start), b = hmMin(v.end);
+    if (a == null || b == null) throw new HttpError(400, `วัน${DAY_TH[d]}: ใส่เวลาเข้าและออกงานให้ครบ (เช่น 09:00)`);
+    if (b <= a) throw new HttpError(400, `วัน${DAY_TH[d]}: เวลาออกงานต้องหลังเวลาเข้างาน`);
+    out[d] = { start: v.start, end: v.end };
+  }
+  return out;
+}
+async function loadSchedules() {
+  const { data, error } = await supabase.from('staff_schedules').select('target, days, grace_min, updated_by_name, updated_at');
+  if (error) throw error;
+  return new Map((data || []).map(r => [r.target, r]));
+}
+// The timetable a staff row follows, and where it comes from.
+function scheduleFor(map, row, userId) {
+  const dept = deptOf(row);
+  const hit = map.get('user:' + userId) || (dept && map.get('dept:' + dept)) || map.get('all');
+  return hit ? { ...scheduleOut(hit), source: hit.target === 'all' ? 'all' : hit.target.startsWith('dept:') ? 'dept' : 'user' } : null;
+}
+const targetLabel = (t) => t === 'all' ? 'ทั้งบริษัท' : t.startsWith('dept:') ? (DEPARTMENTS[t.slice(5)]?.th || t) : null;
+
+app.get('/api/staff/schedule', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const map = await loadSchedules();
+    const mine = scheduleFor(map, req.staff, req.user.id);
+    const editor = canSchedule(req);
+    const today = bkkParts(Date.now());
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      canEdit: editor, mine, today: { dow: today.dow, date: today.date, shift: mine?.days?.[today.dow] || null },
+      days: DAY_TH, daysShort: DAY_SHORT,
+      schedules: editor ? [...map.values()].map(r => ({ ...scheduleOut(r), label: targetLabel(r.target) })) : undefined
+    });
+  } catch (error) { sendError(res, error, 'Could not load schedules.'); }
+});
+
+app.put('/api/staff/schedule', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canSchedule(req)) throw new HttpError(403, 'ตั้งตารางเวลาได้เฉพาะแผนกบริหาร');
+    const target = String(req.body.target || '');
+    let who = null;
+    if (target.startsWith('user:')) {
+      who = await staffRowOf(target.slice(5)).catch(() => null);
+      if (!who) throw new HttpError(404, 'ไม่พบพนักงานคนนี้');
+    } else if (target !== 'all' && !(target.startsWith('dept:') && DEPARTMENTS[target.slice(5)])) throw new HttpError(400, 'เลือกว่าจะตั้งตารางให้ใคร');
+    const days = cleanDays(req.body.days);
+    if (!Object.keys(days).length) throw new HttpError(400, 'เลือกวันทำงานอย่างน้อย 1 วัน');
+    const graceMin = Math.round(Number(req.body.graceMin ?? 10));
+    if (!(graceMin >= 0 && graceMin <= 120)) throw new HttpError(400, 'เวลาผ่อนผันต้องอยู่ระหว่าง 0–120 นาที');
+    const row = { target, days, grace_min: graceMin, updated_by: req.user.id, updated_by_name: req.staff.display_name || nameFromUser(req.user), updated_at: new Date().toISOString() };
+    const { data, error } = await supabase.from('staff_schedules').upsert(row, { onConflict: 'target' }).select('target, days, grace_min, updated_by_name, updated_at').single();
+    if (error) throw error;
+    const summary = Object.entries(days).map(([d, v]) => `${DAY_SHORT[d]} ${v.start}–${v.end}`).join(', ');
+    if (who) {
+      sendPush(who.user_id, { title: '🗓️ ตารางเข้างานของคุณถูกปรับ', body: summary, url: '/staff#attend', tag: 'staff-schedule' }).catch(() => {});
+    } else {
+      const channel = target === 'all' ? 'general' : target.slice(5);
+      supabase.from('staff_messages').insert([{ channel, user_id: null, sender_name: 'ระบบเวลาทำงาน', body: `🗓️ ตารางเข้างาน${targetLabel(target)}ใหม่: ${summary} (ผ่อนผัน ${graceMin} นาที)` }]).then(() => {}, () => {});
+    }
+    res.json({ success: true, schedule: { ...scheduleOut(data), label: targetLabel(data.target) } });
+  } catch (error) { sendError(res, error, 'Could not save the schedule.'); }
+});
+
+app.delete('/api/staff/schedule', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canSchedule(req)) throw new HttpError(403, 'ตั้งตารางเวลาได้เฉพาะแผนกบริหาร');
+    const target = String(req.query.target || '');
+    if (!target) throw new HttpError(400, 'target required');
+    const { error } = await supabase.from('staff_schedules').delete().eq('target', target);
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) { sendError(res, error, 'Could not remove the schedule.'); }
+});
+
 // ---------- attendance (clock in / clock out; times are the server's) ----------
+const ATT_COLS = 'id, user_id, clock_in, clock_out, note, sched_start, sched_end, late_minutes, early_minutes';
 const shiftOut = (r, names) => ({ id: r.id, userId: r.user_id, name: names?.get(r.user_id)?.display_name, department: names ? deptOf(names.get(r.user_id)) : undefined,
   clockIn: r.clock_in, clockOut: r.clock_out, note: r.note || null,
+  schedStart: r.sched_start || null, schedEnd: r.sched_end || null, lateMinutes: r.late_minutes ?? null, earlyMinutes: r.early_minutes ?? null,
   seconds: Math.max(0, Math.round(((r.clock_out ? new Date(r.clock_out) : new Date()) - new Date(r.clock_in)) / 1000)) });
 
 app.get('/api/staff/attendance/me', requireAuth, requireStaff, async (req, res) => {
   try {
     const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
-    const { data, error } = await supabase.from('staff_attendance').select('id, user_id, clock_in, clock_out, note')
+    const { data, error } = await supabase.from('staff_attendance').select(ATT_COLS)
       .eq('user_id', req.user.id).order('clock_in', { ascending: false }).limit(60);
     if (error) throw error;
     const shifts = (data || []).map(r => shiftOut(r));
@@ -2036,20 +2129,32 @@ app.post('/api/staff/attendance/clock', requireAuth, requireStaff, async (req, r
   try {
     const action = String(req.body.action || '');
     const note = String(req.body.note || '').trim().slice(0, 200) || null;
-    const { data: open, error: e1 } = await supabase.from('staff_attendance').select('id, user_id, clock_in, clock_out, note')
+    const { data: open, error: e1 } = await supabase.from('staff_attendance').select(ATT_COLS)
       .eq('user_id', req.user.id).is('clock_out', null).maybeSingle();
     if (e1) throw e1;
     if (action === 'in') {
       if (open) throw new HttpError(409, 'คุณเข้างานอยู่แล้ว');
-      const { data, error } = await supabase.from('staff_attendance').insert([{ user_id: req.user.id, note }]).select('id, user_id, clock_in, clock_out, note').single();
+      const now = new Date(), at = bkkParts(now);
+      const sched = scheduleFor(await loadSchedules().catch(() => new Map()), req.staff, req.user.id);
+      const shift = sched?.days?.[at.dow];
+      const row = { user_id: req.user.id, note, clock_in: now.toISOString() };
+      if (shift) {
+        const late = at.min - hmMin(shift.start);
+        Object.assign(row, { sched_start: shift.start, sched_end: shift.end, late_minutes: late > sched.graceMin ? late : 0 });
+      }
+      const { data, error } = await supabase.from('staff_attendance').insert([row]).select(ATT_COLS).single();
       if (error) { if (error.code === '23505') throw new HttpError(409, 'คุณเข้างานอยู่แล้ว'); throw error; }
       return res.json({ success: true, shift: shiftOut(data) });
     }
     if (action === 'out') {
       if (!open) throw new HttpError(409, 'คุณยังไม่ได้เข้างาน');
       const patch = { clock_out: new Date().toISOString() };
+      if (open.sched_end) {
+        const a = bkkParts(open.clock_in), b = bkkParts(patch.clock_out);
+        patch.early_minutes = a.date === b.date ? Math.max(0, hmMin(open.sched_end) - b.min) : 0;
+      }
       if (note) patch.note = open.note ? `${open.note} · ${note}`.slice(0, 200) : note;
-      const { data, error } = await supabase.from('staff_attendance').update(patch).eq('id', open.id).select('id, user_id, clock_in, clock_out, note').single();
+      const { data, error } = await supabase.from('staff_attendance').update(patch).eq('id', open.id).select(ATT_COLS).single();
       if (error) throw error;
       return res.json({ success: true, shift: shiftOut(data) });
     }
@@ -2066,16 +2171,24 @@ app.get('/api/staff/attendance', requireAuth, requireStaff, async (req, res) => 
     const since = new Date(Date.now() - days * 86400e3).toISOString();
     const [staffRows, recent, open] = await Promise.all([
       allStaff(),
-      supabase.from('staff_attendance').select('id, user_id, clock_in, clock_out, note').gte('clock_in', since).order('clock_in', { ascending: false }).limit(300),
-      supabase.from('staff_attendance').select('id, user_id, clock_in, clock_out, note').is('clock_out', null)
+      supabase.from('staff_attendance').select(ATT_COLS).gte('clock_in', since).order('clock_in', { ascending: false }).limit(300),
+      supabase.from('staff_attendance').select(ATT_COLS).is('clock_out', null)
     ]);
     if (recent.error) throw recent.error;
     if (open.error) throw open.error;
     const names = new Map(staffRows.map(m => [m.user_id, m]));
     const visible = (r) => names.has(r.user_id) && (scope === 'all' || deptOf(names.get(r.user_id)) === scope);
+    // Scheduled today, start time passed, no shift started today (Thailand date).
+    const map = await loadSchedules().catch(() => new Map());
+    const now = bkkParts(Date.now());
+    const inToday = new Set([...(recent.data || []), ...(open.data || [])].filter(r => bkkParts(r.clock_in).date === now.date).map(r => r.user_id));
+    const absent = staffRows.filter(m => visible(m) && !inToday.has(m.user_id)).map(m => {
+      const sh = scheduleFor(map, m, m.user_id)?.days?.[now.dow];
+      return sh && now.min > hmMin(sh.start) ? { userId: m.user_id, name: m.display_name, department: deptOf(m), schedStart: sh.start, schedEnd: sh.end, lateBy: now.min - hmMin(sh.start) } : null;
+    }).filter(Boolean).sort((a, b) => b.lateBy - a.lateBy);
     res.set('Cache-Control', 'no-store');
     res.json({
-      scope,
+      scope, absent,
       onDuty: (open.data || []).filter(visible).map(r => shiftOut(r, names)).sort((a, b) => a.clockIn.localeCompare(b.clockIn)),
       records: (recent.data || []).filter(visible).map(r => shiftOut(r, names))
     });
