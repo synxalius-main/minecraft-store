@@ -3,7 +3,7 @@
 // with Vercel-style clean URLs; everything else (/api/*, /p/*) runs the same Express app through
 // Cloudflare's Node HTTP server support.
 import { httpServerHandler } from 'cloudflare:node';
-import app from './api/index.js';
+import app, { meetingTick } from './api/index.js';
 import ASSETS from './.assets.gen.js';
 
 app.listen(8080);
@@ -55,5 +55,9 @@ export default {
       if (res) return res;
     }
     return node.fetch(request, env, ctx);
+  },
+  // Every minute: meeting reminders (10 min before), automatic start at the set time, auto-end of forgotten meetings.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(meetingTick().catch(e => console.error('meeting tick:', e.message)));
   },
 };

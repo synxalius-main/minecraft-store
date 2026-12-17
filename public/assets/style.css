@@ -474,3 +474,38 @@ img,canvas{display:block}
 .push-ic{font-size:1.3rem;filter:grayscale(1)}
 .push-box.on{border-color:var(--white)}
 .app-status-top .pill{white-space:nowrap;flex:none}
+
+/* ---------- motion ---------- */
+@view-transition{navigation:auto}
+header.nav{view-transition-name:site-nav}
+.tabbar{view-transition-name:site-tabbar}
+::view-transition-old(root){animation:vtOut .16s ease both}
+::view-transition-new(root){animation:vtIn .32s cubic-bezier(.2,.7,.2,1) backwards}
+@keyframes vtOut{to{opacity:0}}
+@keyframes vtIn{from{opacity:0;transform:translateY(10px)}}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}}
+@keyframes artIn{from{opacity:0;transform:scale(1.04)}to{opacity:1;transform:none}}
+/* page entrances: everything above the fold slides up in order */
+.hero-copy > *,.hub-head,.hub-stats,.staff-strip,.hub .sec-title,main.apply > :first-child,main.acct > :first-child,main.section > :first-child{animation:rise .7s cubic-bezier(.2,.7,.2,1) backwards}
+.hero-copy > :nth-child(2),.hub-stats{animation-delay:.08s}
+.hero-copy > :nth-child(3),.staff-strip{animation-delay:.16s}
+.hero-copy > :nth-child(4),.hub .sec-title{animation-delay:.24s}
+.hero-art{animation:artIn 1.4s .15s cubic-bezier(.2,.7,.2,1) backwards}
+.actions-grid > .act,.hub-stats > .hub-stat,.prod-row > .prod,.org-level > .seat,.org-tree > *{animation:rise .6s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--i,0) * 45ms + .2s)}
+/* hover and press */
+.act,.prod,.hub-stat,.seat{transition:border-color .2s,background .2s,transform .25s cubic-bezier(.2,.7,.2,1),box-shadow .25s}
+.act:hover,.prod:hover,.seat:hover{transform:translateY(-3px);box-shadow:0 14px 30px rgba(0,0,0,.45)}
+.hub-stat:hover{transform:translateY(-2px)}
+.act .ico{transition:transform .25s cubic-bezier(.2,.7,.2,1)}
+.act:hover .ico{transform:scale(1.1) rotate(-4deg)}
+.btn svg{transition:transform .2s}
+.btn[data-icon="arrow"]:hover svg{transform:translateX(3px)}
+.card .go svg{transition:transform .2s}
+.card:hover .go svg{transform:translateX(4px)}
+.btn:active,.act:active,.prod:active,.hub-stat:active{transform:scale(.97)}
+.count-up{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){
+  @view-transition{navigation:none}
+  *,::view-transition-old(root),::view-transition-new(root){animation:none!important;transition:none!important}
+}

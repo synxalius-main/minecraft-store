@@ -74,6 +74,33 @@
     els.forEach(e => io.observe(e));
   }
 
+  // Cards in a grid rise one after another: give each child its place in line (--i), also for ones added later.
+  const STAGGER = '.actions-grid,.hub-stats,.prod-row,.org-level,.org-tree';
+  function stagger(root = document) {
+    root.querySelectorAll?.(STAGGER).forEach(g => [...g.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 12))));
+  }
+  function watchStagger() {
+    stagger();
+    new MutationObserver(ms => { for (const m of ms) if (m.addedNodes.length) { const t = m.target; if (t.matches?.(STAGGER)) stagger(t.parentNode); else stagger(t); } })
+      .observe(document.body, { childList: true, subtree: true });
+  }
+
+  // Animate the first number in a label from 0 up to its value ("฿1,250.00", "3 ชิ้น").
+  function countUp(el, text) {
+    if (!el) return;
+    const m = /\d[\d,]*(\.\d+)?/.exec(text);
+    if (!m || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = text; return; }
+    const target = parseFloat(m[0].replace(/,/g, '')), dec = m[1] ? m[1].length - 1 : 0, comma = m[0].includes(',');
+    const fmt = v => comma ? v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : v.toFixed(dec);
+    const pre = text.slice(0, m.index), post = text.slice(m.index + m[0].length), t0 = performance.now(), dur = 800;
+    el.classList.add('count-up');
+    (function step(now) {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = pre + fmt(target * e) + post;
+      if (p < 1) requestAnimationFrame(step); else el.textContent = text;
+    })(t0);
+  }
+
   // Store API call with the signed-in user's token (store must allow this origin in CORS_ORIGINS).
   async function storeApi(path) {
     const { data } = await sb.auth.getSession();
@@ -110,9 +137,9 @@
     document.body.classList.add('has-tabbar');
   }
 
-  window.App = { sb, S, $, esc, ICONS, storeApi, fillIcons, nextPath };
+  window.App = { sb, S, $, esc, ICONS, storeApi, fillIcons, nextPath, countUp };
   document.addEventListener('DOMContentLoaded', () => {
-    tabbar(); fillIcons(); navState(); reveal(); if (document.querySelector('[data-discord-invite]')) loadSettings();
+    tabbar(); fillIcons(); navState(); reveal(); watchStagger(); if (document.querySelector('[data-discord-invite]')) loadSettings();
     const y = $('[data-year]'); if (y) y.textContent = new Date().getFullYear();
   });
 })();

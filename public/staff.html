@@ -49,6 +49,10 @@
     chevron: '<path d="m6 9 6 6 6-6"/>',
     menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    cal: '<rect x="3.5" y="5" width="17" height="15" rx="1"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+    pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     more: '<circle cx="5.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -162,6 +166,7 @@
           <a class="nav-item" href="#home" data-nav="home">${ic('home')}<span>ภาพรวม</span></a>
           <a class="nav-item" href="#attend" data-nav="attend">${ic('clock')}<span>เข้างาน / ออกงาน</span><span class="nav-duty" id="navDuty" hidden></span></a>
           <a class="nav-item" href="#submit" data-nav="submit">${ic('upload')}<span>ส่งงาน</span><span class="badge" id="subBadge" hidden></span></a>
+          <a class="nav-item" href="#meetings" data-nav="meetings">${ic('cal')}<span>ประชุม</span><span class="live-pill" id="meetLive" hidden>LIVE</span><span class="badge" id="meetBadge" hidden></span></a>
           ${me.canReviewApps ? `<a class="nav-item" href="#apps" data-nav="apps">${ic('file')}<span>ใบสมัครงาน</span><span class="badge" id="appBadge" hidden></span></a>` : ''}
           ${me.canManage ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
           ${me.canEditSite ? `<a class="nav-item" href="#settings" data-nav="settings">${ic('gear')}<span>ตั้งค่าเว็บ</span></a>` : ''}
@@ -177,6 +182,7 @@
       </aside>
       <div class="scrim" id="scrim"></div>
       <main class="ws-main" id="main">
+        <div class="meet-banner" id="meetBanner" hidden></div>
         <div class="view-head">
           <div class="view-title"><h1 id="vTitle"></h1><p id="vSub"></p></div>
           <div class="view-actions" id="vActions"></div>
@@ -186,7 +192,11 @@
       <aside class="ws-members" id="membersPanel" hidden aria-label="รายชื่อพนักงาน"></aside>
     </div>`;
     $$('details[data-group]').forEach(d => d.addEventListener('toggle', () => { const g = store.get('groups', {}); g[d.dataset.group] = d.open; store.set('groups', g); }));
-    $$('[data-voice]').forEach(b => b.addEventListener('click', () => { closeNav(); joinVoice(b.dataset.voice); }));
+    $$('[data-voice]').forEach(b => b.addEventListener('click', () => {
+      closeNav();
+      if (b.dataset.voice === 'meeting' && !roomOpen.meeting) return toast('ห้องประชุมเปิดเมื่อมีการประชุมเท่านั้น ดูนัดประชุมได้ที่เมนู "ประชุม"');
+      joinVoice(b.dataset.voice);
+    }));
     $('#navToggle').addEventListener('click', () => $('#ws').classList.toggle('nav-open'));
     $('#scrim').addEventListener('click', closeNav);
     $('#jumpBtn').addEventListener('click', openPalette);
@@ -197,6 +207,9 @@
   function setHead(title, sub, actions = '') {
     $('#vTitle').innerHTML = title; $('#vSub').textContent = sub || ''; $('#vActions').innerHTML = actions;
     document.title = `${$('#vTitle').textContent} — พนักงาน Worlex Group`;
+    // Fade the new view in; the class comes off again so later re-renders don't replay it.
+    const vb = $('#vBody');
+    if (vb) { vb.classList.remove('v-enter'); void vb.offsetWidth; vb.classList.add('v-enter'); clearTimeout(vb._t); vb._t = setTimeout(() => vb.classList.remove('v-enter'), 700); }
   }
   function markNav(key) { $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === key)); }
 
@@ -204,6 +217,8 @@
   function route() {
     const [v, arg] = location.hash.replace(/^#\/?/, '').split('/');
     closeNav(); stopChat();
+    const mb = $('#meetBanner'); if (mb) mb.hidden = true;
+    setTimeout(renderMeetBanner, 0);
     $('#membersPanel').hidden = true; $('#ws').classList.remove('with-members');
     $('#main').scrollTop = 0;
     if (v === 'chat' && me.channels.some(c => c.id === arg)) return showChat(arg);
@@ -212,6 +227,7 @@
     if (v === 'manage' && me.canManage) return showManage();
     if (v === 'settings' && me.canEditSite) return showSettings();
     if (v === 'apps' && me.canReviewApps) return showApps();
+    if (v === 'meetings') return showMeetings();
     return showHome();
   }
   window.addEventListener('hashchange', route);
@@ -267,6 +283,7 @@
           <div class="card-foot"><a class="btn" href="${attOverview ? '#attend' : '/team'}">${attOverview ? 'ดูเวลาทำงาน' : 'แผนผังองค์กร'}</a></div>
         </section>
       </div>
+      <a class="card apps-strip meet-strip" href="#meetings" id="homeMeet" hidden></a>
       ${me.canReviewApps ? `<a class="card apps-strip" href="#apps">${ic('file')}<div class="grow"><b>ใบสมัครงาน</b><small class="muted" id="hApps">${appsLoaded ? appsSummary() : 'กำลังโหลด...'}</small></div><span class="btn btn-sm">ดูใบสมัคร</span></a>` : ''}
       <div class="dash-2">
         <section class="card">
@@ -281,16 +298,18 @@
           <div class="chip-row">${me.channels.map(c => `<a class="chip" href="#chat/${c.id}">${ic('hash', 'xs')}${esc(c.th)}</a>`).join('')}</div>
         </section>
       </div>`;
+    renderHomeMeeting();
     $('#hClock').addEventListener('click', async e => { e.target.disabled = true; try { await clockToggle(); showHome(); } catch (err) { toast(err.message); e.target.disabled = false; } });
     renderVoiceLists();
   }
   const emptyState = (icon, title, text) => `<div class="empty">${ic(icon)}<b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</div>`;
 
   // ---------- chat ----------
-  let channel = null, lastId = 0, lastMsg = null, chatTimer = null;
+  let channel = null, lastId = 0, lastMsg = null, chatTimer = null, chatSince = null;
+  const msgMap = new Map();
   function stopChat() { clearInterval(chatTimer); chatTimer = null; }
   function showChat(ch) {
-    view = 'chat'; channel = ch; lastId = 0; lastMsg = null; markNav('chat/' + ch);
+    view = 'chat'; channel = ch; lastId = 0; lastMsg = null; chatSince = null; msgMap.clear(); markNav('chat/' + ch);
     const c = me.channels.find(x => x.id === ch);
     const sub = ch === 'executives' ? 'เฉพาะผู้บริหาร: ประธาน รองประธาน และหัวหน้าแผนก'
       : c.department === 'exec' ? 'เฉพาะแผนกบริหาร · แจ้งเตือนงานที่ส่งเข้ามาจะขึ้นที่นี่'
@@ -303,13 +322,18 @@
           <textarea id="input" rows="1" maxlength="2000" placeholder="ส่งข้อความถึง #${esc(c.th)}"></textarea>
           <button class="btn btn-white" id="sendBtn" aria-label="ส่ง">ส่ง</button>
         </form>
-        <small class="composer-hint">Enter ส่ง · Shift + Enter ขึ้นบรรทัดใหม่</small>
+        <small class="composer-hint">Enter ส่ง · Shift + Enter ขึ้นบรรทัดใหม่ · ↑ แก้ไขข้อความล่าสุด · ชี้ที่ข้อความเพื่อคัดลอก แก้ไข หรือลบ</small>
       </div>`;
     const showMembers = store.get('members', window.innerWidth >= 1200);
     toggleMembers(showMembers);
     $('#toggleMembers').addEventListener('click', () => { const on = $('#membersPanel').hidden; store.set('members', on); toggleMembers(on); });
     const input = $('#input');
-    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); } });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); }
+      // ↑ in an empty box edits your last message
+      if (e.key === 'ArrowUp' && !input.value) { const last = [...msgMap.values()].reverse().find(m => m.canEdit); if (last) { e.preventDefault(); editMessage(last.id); } }
+    });
+    $('#msgs').addEventListener('click', onMsgClick);
     input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 180) + 'px'; });
     $('#composer').addEventListener('submit', send);
     loadChat(ch);
@@ -330,29 +354,98 @@
     const box = $('#msgs'); if (!box) return;
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
     let html = '';
+    const live = lastId > 0;
     for (const m of list) {
       if (m.id <= lastId) continue;
       const newDay = !lastMsg || dayKey(lastMsg.at) !== dayKey(m.at);
       if (newDay) html += `<div class="day-sep"><span>${esc(dayKey(m.at))}</span></div>`;
       const cont = !m.system && !newDay && lastMsg && !lastMsg.system && lastMsg.userId === m.userId && (new Date(m.at) - new Date(lastMsg.at)) < 5 * 60e3;
       const who = byId(m.userId);
-      html += `<div class="msg-row${cont ? ' cont' : ''}${m.system ? ' sys' : ''}${m.mine ? ' mine' : ''}">
-        ${m.system ? `<span class="av sys-av">${ic('upload', 'xs')}</span>` : avatar(m.name, who?.avatarUrl)}
+      const meet = m.system && m.name === 'ระบบประชุม';
+      html += `<div class="msg-row${cont ? ' cont' : ''}${m.system ? ' sys' : ''}${m.mine ? ' mine' : ''}${m.deleted ? ' deleted' : ''}${live ? ' msg-new' : ''}" data-mid="${m.id}">
+        ${m.system ? `<span class="av sys-av">${ic(meet ? 'cal' : 'upload', 'xs')}</span>` : avatar(m.name, who?.avatarUrl)}
         <div class="msg-body">
           ${cont ? '' : `<div class="msg-meta"><b>${esc(m.name)}</b>${who ? `<span class="tag">${esc(who.positionTh)}</span>` : ''}<time>${time(m.at)}</time></div>`}
-          <div class="msg-text">${esc(m.body)}</div>
-          ${m.system && me.canReview ? `<a class="link small" href="#submit">เปิดหน้าส่งงาน →</a>` : ''}
-        </div><time class="msg-hover-t">${time(m.at)}</time></div>`;
+          <div class="msg-text">${msgText(m)}</div>
+          ${meet ? `<a class="link small" href="#meetings">ดูการประชุม →</a>` : m.system && me.canReview ? `<a class="link small" href="#submit">เปิดหน้าส่งงาน →</a>` : ''}
+        </div><time class="msg-hover-t">${time(m.at)}</time>${msgActs(m)}</div>`;
+      msgMap.set(m.id, m);
       lastId = m.id; lastMsg = m;
     }
     if (!html) return;
     box.insertAdjacentHTML('beforeend', html);
     if (nearBottom || list.some(m => m.mine)) box.scrollTop = box.scrollHeight;
   }
+
+  // ---------- message actions: copy, edit, delete ----------
+  const msgText = m => m.deleted ? '<span class="msg-gone">ข้อความนี้ถูกลบแล้ว</span>' : esc(m.body) + (m.edited ? ' <span class="msg-edited">(แก้ไขแล้ว)</span>' : '');
+  const msgActs = m => m.deleted ? '' : `<div class="msg-acts" role="toolbar" aria-label="จัดการข้อความ">
+      <button type="button" data-act="copy" title="คัดลอก" aria-label="คัดลอกข้อความ">${ic('copy', 'xs')}</button>
+      ${m.canEdit ? `<button type="button" data-act="edit" title="แก้ไข" aria-label="แก้ไขข้อความ">${ic('pencil', 'xs')}</button>` : ''}
+      ${m.canDelete ? `<button type="button" data-act="delete" class="danger" title="ลบ" aria-label="ลบข้อความ">${ic('trash', 'xs')}</button>` : ''}
+    </div>`;
+  function refreshMessage(m) {
+    msgMap.set(m.id, m);
+    const row = $(`.msg-row[data-mid="${m.id}"]`); if (!row || row.classList.contains('editing')) return;
+    row.classList.toggle('deleted', m.deleted);
+    row.querySelector('.msg-text').innerHTML = msgText(m);
+    row.querySelector('.msg-acts')?.remove();
+    row.insertAdjacentHTML('beforeend', msgActs(m));
+    row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 900);
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) { const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast('คัดลอกข้อความแล้ว');
+  }
+  function onMsgClick(e) {
+    const btn = e.target.closest('[data-act]');
+    const row = e.target.closest('.msg-row'); if (!row) return;
+    if (!btn) { // touch screens: tap a message to show its actions
+      if (matchMedia('(hover: none)').matches && !e.target.closest('a,textarea,button')) { $$('.msg-row.acts-on').forEach(r => r !== row && r.classList.remove('acts-on')); row.classList.toggle('acts-on'); }
+      return;
+    }
+    const m = msgMap.get(Number(row.dataset.mid)); if (!m) return;
+    row.classList.remove('acts-on');
+    if (btn.dataset.act === 'copy') copyText(m.body);
+    if (btn.dataset.act === 'edit') editMessage(m.id);
+    if (btn.dataset.act === 'delete') deleteMessage(m.id);
+  }
+  function editMessage(id) {
+    const m = msgMap.get(id); const row = $(`.msg-row[data-mid="${id}"]`); if (!m || !row || row.classList.contains('editing')) return;
+    row.classList.add('editing');
+    const box = row.querySelector('.msg-text');
+    box.innerHTML = `<div class="msg-edit"><textarea maxlength="2000" rows="1" aria-label="แก้ไขข้อความ">${esc(m.body)}</textarea>
+      <small class="muted">Enter บันทึก · Esc ยกเลิก</small><div class="msg-edit-btns"><button type="button" class="btn btn-sm" data-ecancel>ยกเลิก</button><button type="button" class="btn btn-sm btn-white" data-esave>บันทึก</button></div></div>`;
+    const ta = box.querySelector('textarea');
+    const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 220) + 'px'; }; fit();
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    const close = () => { row.classList.remove('editing'); box.innerHTML = msgText(msgMap.get(id)); };
+    const save = async () => {
+      const body = ta.value.trim();
+      if (!body) return deleteMessage(id);
+      if (body === m.body) return close();
+      ta.disabled = true;
+      try { const r = await api(`/api/staff/chat/${channel}/${id}`, { method: 'PATCH', body: JSON.stringify({ body }) }); row.classList.remove('editing'); refreshMessage(r.message); }
+      catch (err) { ta.disabled = false; toast(err.message); }
+    };
+    ta.addEventListener('input', fit);
+    ta.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close(); $('#input')?.focus(); } if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); } });
+    box.querySelector('[data-ecancel]').addEventListener('click', close);
+    box.querySelector('[data-esave]').addEventListener('click', save);
+  }
+  async function deleteMessage(id) {
+    const m = msgMap.get(id); if (!m) return;
+    const preview = m.body.length > 80 ? m.body.slice(0, 80) + '…' : m.body;
+    if (!await confirmModal('ลบข้อความ', `ลบข้อความ "${preview}"${m.mine ? '' : ` ของ ${m.name}`}? ทุกคนในห้องจะเห็นว่าข้อความนี้ถูกลบ`, 'ลบข้อความ')) return;
+    try { const r = await api(`/api/staff/chat/${channel}/${id}`, { method: 'DELETE' }); $(`.msg-row[data-mid="${id}"]`)?.classList.remove('editing'); refreshMessage(r.message); toast('ลบข้อความแล้ว'); }
+    catch (err) { toast(err.message); }
+  }
   async function loadChat(ch) {
     try {
-      const { messages } = await api(`/api/staff/chat/${ch}`);
+      const { messages, now } = await api(`/api/staff/chat/${ch}`);
       if (channel !== ch || view !== 'chat') return;
+      chatSince = now;
       $('#msgs').innerHTML = messages.length ? '' : emptyState('hash', 'ยังไม่มีข้อความ', 'เริ่มคุยกันได้เลย');
       appendMessages(messages);
       $('#msgs').scrollTop = $('#msgs').scrollHeight;
@@ -362,7 +455,13 @@
   async function pollChat() {
     if (document.hidden || view !== 'chat') return;
     const ch = channel;
-    try { const { messages } = await api(`/api/staff/chat/${ch}?after=${lastId}`); if (messages.length && ch === channel) { $('#msgs .empty')?.remove(); appendMessages(messages); } } catch (e) {}
+    try {
+      const r = await api(`/api/staff/chat/${ch}?after=${lastId}${chatSince ? '&since=' + encodeURIComponent(chatSince) : ''}`);
+      if (ch !== channel) return;
+      chatSince = r.now || chatSince;
+      if (r.messages.length) { $('#msgs .empty')?.remove(); appendMessages(r.messages); }
+      for (const c of r.changes || []) refreshMessage(c);
+    } catch (e) {}
   }
   async function send(e) {
     e.preventDefault();
@@ -818,6 +917,149 @@
   }
   async function reloadMembers() { members = (await api('/api/staff/members')).members; }
 
+
+  // ---------- meetings ----------
+  let meetings = [], pastMeetings = [], meetSkew = 0, meetLoaded = false;
+  const fmtMeet = iso => new Date(iso).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function untilText(ms) {
+    if (ms <= 0) return 'ถึงเวลาแล้ว';
+    const m = Math.round(ms / 60e3), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+    return 'เริ่มในอีก ' + (d ? `${d} วัน ` : '') + (h ? `${h} ชม. ` : '') + (!d ? `${mm} นาที` : '');
+  }
+  setInterval(() => $$('[data-until]').forEach(el => { el.textContent = untilText(Number(el.dataset.until) - Date.now() - meetSkew); }), 15000);
+  async function loadMeetings() {
+    const r = await api('/api/staff/meetings');
+    meetings = r.meetings; pastMeetings = r.past; meetSkew = new Date(r.now) - Date.now(); meetLoaded = true;
+    const live = meetings.find(m => m.status === 'live');
+    roomOpen.meeting = !!live || me.canHostMeetings;
+    $('#meetLive') && ($('#meetLive').hidden = !live);
+    const soon = meetings.filter(m => m.status === 'scheduled').length;
+    const b = $('#meetBadge'); if (b) { b.hidden = !!live || !soon; b.textContent = soon; }
+    renderMeetBanner();
+    renderVoiceLists();
+    if (view === 'meetings') renderMeetings();
+    if (view === 'home') renderHomeMeeting();
+    return r;
+  }
+  function renderMeetBanner() {
+    const live = meetings.find(m => m.status === 'live');
+    const ban = $('#meetBanner');
+    if (ban) {
+      ban.hidden = !live || view === 'meetings' || view === 'home';
+      if (live) ban.innerHTML = `<span class="rec"></span><div class="grow"><b>กำลังประชุม: ${esc(live.title)}</b><small>เริ่ม ${time(live.startedAt || live.startsAt)} · โดย ${esc(live.host)}</small></div>
+        ${voice.room === 'meeting' ? '<span class="pill pill-white">อยู่ในห้องประชุม</span>' : '<button class="btn btn-sm btn-white" data-joinmeet>เข้าห้องประชุม</button>'}<a class="btn btn-sm" href="#meetings">รายละเอียด</a>`;
+      ban.querySelector('[data-joinmeet]')?.addEventListener('click', () => joinVoice('meeting'));
+    }
+  }
+  function meetCard(m) {
+    const live = m.status === 'live', host = me.canHostMeetings;
+    const t = new Date(m.startsAt).getTime();
+    return `<article class="card meet-card ${m.status}">
+      <div class="meet-when"><span class="meet-day">${new Date(m.startsAt).toLocaleDateString('th-TH', { day: 'numeric' })}</span><span class="meet-mon">${new Date(m.startsAt).toLocaleDateString('th-TH', { month: 'short' })}</span><span class="mono small">${time(m.startsAt)}</span></div>
+      <div class="grow">
+        <div class="meet-top">${live ? '<span class="live-pill">LIVE</span>' : m.status === 'scheduled' ? `<span class="pill" data-until="${t}">${untilText(t - Date.now() - meetSkew)}</span>` : `<span class="pill">${esc(m.statusTh)}</span>`}<small class="muted">โดย ${esc(m.host)} · ${fmtMeet(m.startsAt)}</small></div>
+        <h3>${esc(m.title)}</h3>
+        <div class="meet-agenda">${esc(m.agenda)}</div>
+        ${live || (host && m.status === 'scheduled') ? `<div class="meet-acts">
+          ${live ? (voice.room === 'meeting' ? `<button class="btn btn-sm" disabled>${ic('volume', 'xs')}อยู่ในห้องประชุม</button>` : `<button class="btn btn-sm btn-white" data-mjoin>${ic('volume', 'xs')}เข้าห้องประชุม</button>`) : ''}
+          ${host && live ? `<button class="btn btn-sm" data-mact="end" data-id="${m.id}">จบการประชุม</button>` : ''}
+          ${host && m.status === 'scheduled' ? `<button class="btn btn-sm btn-white" data-mact="start" data-id="${m.id}">เริ่มเลย</button><button class="btn btn-sm" data-mact="cancel" data-id="${m.id}">ยกเลิก</button>` : ''}
+        </div>` : ''}
+      </div></article>`;
+  }
+  async function showMeetings() {
+    view = 'meetings'; markNav('meetings');
+    setHead('ประชุม', me.canHostMeetings ? 'เปิดประชุมได้เฉพาะแผนกบริหาร · พนักงานทุกคนจะได้รับแจ้งเตือน' : 'นัดประชุมจากแผนกบริหาร · เข้าห้องประชุมได้เมื่อเริ่มประชุม',
+      `<span id="pushHead"></span>${me.canHostMeetings ? `<button class="btn btn-white" id="newMeet">${ic('plus')}เปิดประชุม</button>` : ''}`);
+    $('#newMeet')?.addEventListener('click', newMeeting);
+    renderPushHead();
+    $('#meetBanner').hidden = true;
+    if (!meetLoaded) $('#vBody').innerHTML = '<div class="skel" style="height:160px"></div>';
+    else renderMeetings();
+    try { await loadMeetings(); } catch (e) { if (view === 'meetings') $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; }
+  }
+  function renderMeetings() {
+    if (view !== 'meetings') return;
+    const live = meetings.filter(m => m.status === 'live'), next = meetings.filter(m => m.status === 'scheduled');
+    $('#vBody').innerHTML = `
+      ${live.length ? `<h2 class="sec-h">กำลังประชุม</h2><div class="meet-list">${live.map(meetCard).join('')}</div>` : ''}
+      <h2 class="sec-h">นัดประชุมที่จะถึง</h2>
+      ${next.length ? `<div class="meet-list">${next.map(meetCard).join('')}</div>` : emptyState('cal', 'ยังไม่มีนัดประชุม', me.canHostMeetings ? 'กด "เปิดประชุม" เพื่อเริ่มทันทีหรือนัดล่วงหน้า' : 'เมื่อแผนกบริหารนัดประชุม คุณจะได้รับแจ้งเตือน')}
+      ${pastMeetings.length ? `<details class="past-meet"><summary>ประชุมที่ผ่านมา (${pastMeetings.length})</summary><div class="meet-list">${pastMeetings.map(meetCard).join('')}</div></details>` : ''}`;
+    $$('[data-mjoin]').forEach(b => b.addEventListener('click', () => joinVoice('meeting').then(() => renderMeetings())));
+    $$('[data-mact]').forEach(b => b.addEventListener('click', async () => {
+      const m = meetings.find(x => x.id === Number(b.dataset.id)); const act = b.dataset.mact;
+      const ask = { end: ['จบการประชุม', `จบการประชุม "${m.title}"? ห้องประชุมจะปิดสำหรับพนักงาน`, 'จบการประชุม'], cancel: ['ยกเลิกการประชุม', `ยกเลิก "${m.title}"? พนักงานทุกคนจะได้รับแจ้ง`, 'ยกเลิกการประชุม'], start: ['เริ่มประชุมเลย', `เริ่ม "${m.title}" ตอนนี้? พนักงานทุกคนจะได้รับแจ้งเตือน`, 'เริ่มประชุม'] }[act];
+      if (!await confirmModal(...ask)) return;
+      b.disabled = true;
+      try { await api(`/api/staff/meetings/${m.id}/${act}`, { method: 'POST' }); toast({ end: 'จบการประชุมแล้ว', cancel: 'ยกเลิกการประชุมแล้ว', start: 'เริ่มประชุมแล้ว · แจ้งเตือนพนักงานแล้ว' }[act]); await loadMeetings(); if (act === 'start') joinVoice('meeting'); if (act === 'end' && voice.room === 'meeting') leaveVoice(); }
+      catch (err) { toast(err.message); b.disabled = false; }
+    }));
+  }
+  function newMeeting() {
+    const pad = n => String(n).padStart(2, '0');
+    const local = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const def = new Date(Date.now() + 3600e3); def.setMinutes(0, 0, 0);
+    openModal({ title: 'เปิดประชุม', submit: 'เปิดประชุม', wide: true,
+      body: `
+        <label class="field"><span>หัวข้อการประชุม <i>*</i></span><input name="title" required maxlength="120" placeholder="เช่น ประชุมประจำสัปดาห์" autofocus></label>
+        <label class="field"><span>เนื้อหา / วาระการประชุม <i>*</i></span><textarea name="agenda" required minlength="5" maxlength="4000" rows="6" placeholder="1. สรุปงานสัปดาห์ที่ผ่านมา&#10;2. แผนงานสัปดาห์หน้า&#10;3. เรื่องอื่น ๆ"></textarea></label>
+        <div class="field"><span>เวลา <i>*</i></span>
+          <div class="choice"><label><input type="radio" name="when" value="now" checked><span>${ic('volume', 'xs')}เริ่มทันที</span></label><label><input type="radio" name="when" value="later"><span>${ic('cal', 'xs')}นัดล่วงหน้า</span></label></div></div>
+        <label class="field" id="whenField" hidden><span>วันและเวลา</span><input type="datetime-local" name="startsAt" min="${local(new Date(Date.now() + 2 * 60e3))}" value="${local(def)}"><small>ระบบจะแจ้งเตือนอีกครั้ง 10 นาทีก่อนเริ่ม และเปิดห้องประชุมให้อัตโนมัติเมื่อถึงเวลา</small></label>
+        <p class="muted small" style="margin:0">${ic('bell', 'xs')} พนักงานทุกคนจะได้รับแจ้งเตือนในห้องแชททั่วไป และบนอุปกรณ์ที่เปิดการแจ้งเตือนไว้</p>`,
+      onOpen: form => { const sync = () => { $('#whenField').hidden = form.when.value !== 'later'; }; $$('input[name="when"]', form).forEach(r => r.addEventListener('change', sync)); },
+      onSubmit: async form => {
+        const startNow = form.when.value === 'now';
+        if (!startNow && !form.startsAt.value) throw new Error('เลือกวันและเวลาประชุม');
+        const r = await api('/api/staff/meetings', { method: 'POST', body: JSON.stringify({ title: form.title.value, agenda: form.agenda.value, startNow, startsAt: startNow ? null : new Date(form.startsAt.value).toISOString() }) });
+        toast(startNow ? 'เริ่มประชุมแล้ว · แจ้งเตือนพนักงานทุกคนแล้ว' : `นัดประชุม ${fmtMeet(r.meeting.startsAt)} แล้ว · แจ้งเตือนพนักงานทุกคนแล้ว`);
+        location.hash = '#meetings';
+        await loadMeetings();
+        if (startNow) joinVoice('meeting');
+      } });
+  }
+  function renderHomeMeeting() {
+    const el = $('#homeMeet'); if (!el) return;
+    const live = meetings.find(m => m.status === 'live'), next = meetings.find(m => m.status === 'scheduled');
+    const m = live || next;
+    el.hidden = !m && !me.canHostMeetings;
+    el.innerHTML = m ? `${live ? '<span class="rec"></span>' : ic('cal')}<div class="grow"><b>${live ? 'กำลังประชุม: ' : 'ประชุมถัดไป: '}${esc(m.title)}</b><small class="muted">${live ? `เริ่ม ${time(m.startedAt || m.startsAt)} · โดย ${esc(m.host)}` : `${fmtMeet(m.startsAt)} · ${untilText(new Date(m.startsAt) - Date.now() - meetSkew)}`}</small></div><span class="btn btn-sm ${live ? 'btn-white' : ''}">${live ? 'เข้าร่วม' : 'ดูนัดประชุม'}</span>`
+      : `${ic('cal')}<div class="grow"><b>ประชุม</b><small class="muted">ยังไม่มีนัดประชุม</small></div><span class="btn btn-sm">เปิดประชุม</span>`;
+  }
+
+  // ---------- push notifications on this device ----------
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const b64u = k => { const p = '='.repeat((4 - k.length % 4) % 4); const raw = atob((k + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map(c => c.charCodeAt(0))); };
+  async function pushOn() {
+    if (!pushSupported || Notification.permission !== 'granted') return false;
+    const reg = await navigator.serviceWorker.getRegistration('/'); return !!(reg && await reg.pushManager.getSubscription());
+  }
+  async function renderPushHead() {
+    const el = $('#pushHead'); if (!el) return;
+    if (!pushSupported) { el.innerHTML = isIOS ? `<button class="btn" type="button" id="pushIos">${ic('bell')}แจ้งเตือน</button>` : ''; $('#pushIos')?.addEventListener('click', () => confirmModal('แจ้งเตือนบน iPhone / iPad', 'แตะปุ่มแชร์ใน Safari → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดเว็บจากไอคอนบนหน้าจอโฮม จากนั้นกดเปิดการแจ้งเตือนที่หน้านี้อีกครั้ง (iOS 16.4 ขึ้นไป)', 'เข้าใจแล้ว')); return; }
+    const on = await pushOn();
+    el.innerHTML = on ? `<button class="btn" type="button" id="pushBtn" title="ปิดการแจ้งเตือนบนอุปกรณ์นี้">${ic('bell')}แจ้งเตือนเปิดอยู่</button>`
+      : Notification.permission === 'denied' ? `<button class="btn" type="button" id="pushBtn" disabled title="อนุญาตการแจ้งเตือนในการตั้งค่าเบราว์เซอร์">${ic('bell')}การแจ้งเตือนถูกปิดกั้น</button>`
+      : `<button class="btn" type="button" id="pushBtn">${ic('bell')}เปิดแจ้งเตือนบนอุปกรณ์นี้</button>`;
+    $('#pushBtn')?.addEventListener('click', async e => {
+      e.currentTarget.disabled = true;
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+        if (on) { const sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {}); await sub.unsubscribe(); } toast('ปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว'); }
+        else {
+          if (await Notification.requestPermission() !== 'granted') throw new Error('ยังไม่ได้อนุญาตการแจ้งเตือน');
+          const { publicKey } = await (await fetch('/api/push/key')).json();
+          const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(publicKey) });
+          await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON() }) });
+          toast('เปิดแจ้งเตือนแล้ว · จะได้รับแจ้งเมื่อมีนัดประชุม');
+        }
+      } catch (err) { toast(err.message || 'เปิดการแจ้งเตือนไม่ได้'); }
+      renderPushHead();
+    });
+  }
+
   // ---------- command palette (Ctrl K) ----------
   function destinations() {
     return [
@@ -825,6 +1067,8 @@
       { label: 'เข้างาน / ออกงาน', icon: 'clock', go: '#attend' },
       { label: 'ส่งงาน', icon: 'upload', go: '#submit' },
       { label: 'ส่งงานใหม่', icon: 'plus', run: newSubmission },
+      { label: 'ประชุม', hint: 'นัดประชุม', icon: 'cal', go: '#meetings' },
+      ...(me.canHostMeetings ? [{ label: 'เปิดประชุม', hint: 'เริ่มทันทีหรือนัดล่วงหน้า', icon: 'plus', run: () => { location.hash = '#meetings'; setTimeout(newMeeting, 50); } }] : []),
       ...(me.canManage ? [{ label: 'จัดการตำแหน่ง', icon: 'users', go: '#manage' }, { label: 'แต่งตั้งพนักงาน', icon: 'plus', run: () => { location.hash = '#manage'; setTimeout(() => appoint(), 50); } }] : []),
       ...(me.canReviewApps ? [{ label: 'ใบสมัครงาน', hint: 'พิจารณาผู้สมัคร', icon: 'file', go: '#apps' }] : []),
       ...(me.canEditSite ? [{ label: 'ตั้งค่าเว็บ', hint: 'ลิงก์ Discord', icon: 'gear', go: '#settings' }] : []),
@@ -894,7 +1138,7 @@
       syncPeers(r.peers);
       voice.timer = setInterval(voicePoll, 1000);
       poke(room);
-      renderVoiceBar(); loadVoiceRooms(true);
+      renderVoiceBar(); loadVoiceRooms(true); if (room === 'meeting') loadMeetings().catch(() => {});
     } catch (e) { stopLocal(); toast(e.message); }
     finally { btn?.classList.remove('joining'); }
   }
@@ -1021,9 +1265,11 @@
     renderVoiceLists();
   }
   // Occupants in the sidebar and on the overview page.
+  const roomOpen = { meeting: false };
   function renderVoiceLists() {
     for (const v of me?.voiceRooms || []) {
       const peers = occupancy[v.id] || [];
+      $(`[data-vroom="${v.id}"]`)?.classList.toggle('closed', roomOpen[v.id] === false);
       const occ = $(`[data-occ="${v.id}"]`); if (occ) occ.innerHTML = peers.map(p => `<div class="vocc-p">${avatar(p.name, byId(p.userId)?.avatarUrl, 'xs')}<span>${esc(p.name)}</span></div>`).join('');
       const cnt = $(`[data-vcount="${v.id}"]`); if (cnt) cnt.textContent = peers.length || '';
     }
@@ -1032,7 +1278,7 @@
       home.innerHTML = me.voiceRooms.map(v => { const peers = occupancy[v.id] || []; const inIt = voice.room === v.id;
         return `<div class="list-row">${ic('volume')}<div class="grow"><b>${esc(v.th)}</b><small>${peers.length ? peers.map(p => esc(p.name)).join(', ') : 'ว่าง'}</small></div>
           <div class="av-stack">${peers.slice(0, 4).map(p => avatar(p.name, byId(p.userId)?.avatarUrl, 'xs')).join('')}</div>
-          <button class="btn btn-sm ${inIt ? '' : 'btn-white'}" data-hvoice="${v.id}" ${inIt ? 'disabled' : ''}>${inIt ? 'อยู่ในห้อง' : 'เข้าร่วม'}</button></div>`; }).join('');
+          ${roomOpen[v.id] === false ? '<span class="muted small">ปิดอยู่</span>' : `<button class="btn btn-sm ${inIt ? '' : 'btn-white'}" data-hvoice="${v.id}" ${inIt ? 'disabled' : ''}>${inIt ? 'อยู่ในห้อง' : 'เข้าร่วม'}</button>`}</div>`; }).join('');
       $$('[data-hvoice]').forEach(b => b.addEventListener('click', () => joinVoice(b.dataset.hvoice)));
     }
   }
@@ -1042,7 +1288,12 @@
     if (!me.voiceRooms.length || (document.hidden && !force)) return;
     if (roomsBusy) { roomsAgain = true; return; }
     roomsBusy = true; roomsAgain = false;
-    try { const { rooms } = await api('/api/staff/voice'); occupancy = Object.fromEntries(rooms.map(r => [r.id, r.peers])); renderVoiceLists(); }
+    try {
+      const { rooms } = await api('/api/staff/voice');
+      occupancy = Object.fromEntries(rooms.map(r => [r.id, r.peers]));
+      for (const r of rooms) roomOpen[r.id] = r.open !== false;
+      renderVoiceLists();
+    }
     catch (e) {}
     finally { roomsBusy = false; if (roomsAgain) loadVoiceRooms(true); }
   }
@@ -1067,6 +1318,8 @@
     if (me.canReviewApps) { loadApps().catch(() => {}); setInterval(() => loadApps().catch(() => {}), 30000); }
     loadAtt().catch(() => {});
     loadVoiceRooms();
+    loadMeetings().catch(() => {});
+    setInterval(() => { if (!document.hidden) loadMeetings().catch(() => {}); }, 30000);
     setInterval(pollSubs, 10000);
     setInterval(loadVoiceRooms, 4000);
     setupRealtime();

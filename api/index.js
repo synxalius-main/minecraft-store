@@ -1647,7 +1647,11 @@ const CHANNELS = {
   hr:         { th: 'ทรัพยากรบุคคล', en: 'Human Resources', dept: 'hr' },
   game_dev:   { th: 'ผู้พัฒนาส่วนเสริมและระบบเซิฟ', en: 'Add-on & Server Systems', dept: 'game_dev' }
 };
-const VOICE_ROOMS = ['exec', 'hr', 'game_dev']; // one voice room per department; same access as its chat room
+// Voice rooms: one for everyone, the meeting room (open while a meeting is live; the executive department any time),
+// and one per department with the same access as its chat room.
+const VOICE_ROOMS = ['general', 'meeting', 'exec', 'hr', 'game_dev'];
+const VOICE_TH = { general: 'ห้องเสียงทั่วไป', meeting: 'ห้องประชุม' };
+const isExecMember = (rank, row) => rank <= 1 || deptOf(row) === 'exec';
 const MANAGER_POSITIONS = ['president', 'vice_president', 'vice_president_right', 'head_hr', 'head_game_dev'];
 // Positions anyone may apply for (the president's seat is never open).
 const APPLY_POSITIONS = [...BOARD, 'head_hr', 'head_game_dev', 'staff'];
@@ -1768,7 +1772,8 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       submissionScope: submissionScope(rank, row),
       attendanceScope: attendanceScope(rank, row),
       channels: channelsFor(rank, row),
-      voiceRooms: VOICE_ROOMS.filter(id => accessible(CHANNELS[id])).map(id => ({ id, th: CHANNELS[id].th })),
+      voiceRooms: VOICE_ROOMS.filter(id => id === 'meeting' || accessible(CHANNELS[id])).map(id => ({ id, th: VOICE_TH[id] || CHANNELS[id].th })),
+      canHostMeetings: isExecMember(rank, row),
       positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, duty: p.duty || null, rank: p.rank })),
       departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, positions: DEPARTMENTS[id].positions })),
       // A department head may manage only staff of their own department (head of HR: every department).
@@ -1851,19 +1856,73 @@ function channelAccess(req) {
   return ch;
 }
 
-// ?after=<id> returns only newer messages (polling); otherwise the latest 100.
+const MSG_COLS = 'id, user_id, sender_name, body, created_at, edited_at, deleted_at, updated_at';
+// President, vice presidents and the owner may remove anyone's message; everyone may edit/remove their own.
+const canModerate = (req) => req.staffRank <= 2;
+const msgOut = (m, req) => ({
+  id: m.id, userId: m.user_id, name: m.sender_name, body: m.deleted_at ? '' : m.body, at: m.created_at,
+  edited: !!m.edited_at && !m.deleted_at, deleted: !!m.deleted_at,
+  mine: !!m.user_id && m.user_id === req.user.id, system: !m.user_id,
+  canEdit: !m.deleted_at && !!m.user_id && m.user_id === req.user.id,
+  canDelete: !m.deleted_at && ((!!m.user_id && m.user_id === req.user.id) || canModerate(req))
+});
+
+// ?after=<id> returns newer messages (polling) and, with &since=<time>, earlier ones edited or deleted since then;
+// otherwise the latest 100. `now` is the server time to send back as the next `since`.
 app.get('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res) => {
   try {
     const channel = channelAccess(req);
     const after = Number(req.query.after || 0);
-    let q = supabase.from('staff_messages').select('id, user_id, sender_name, body, created_at').eq('channel', channel);
+    const since = req.query.since && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : null;
+    const now = new Date().toISOString();
+    let q = supabase.from('staff_messages').select(MSG_COLS).eq('channel', channel);
     q = after > 0 ? q.gt('id', after).order('id', { ascending: true }).limit(200) : q.order('id', { ascending: false }).limit(100);
-    const { data, error } = await q;
+    const [{ data, error }, changed] = await Promise.all([
+      q,
+      after > 0 && since ? supabase.from('staff_messages').select(MSG_COLS).eq('channel', channel).lte('id', after).gt('updated_at', since).limit(200) : { data: [] }
+    ]);
     if (error) throw error;
+    if (changed.error) throw changed.error;
     const rows = after > 0 ? data : (data || []).reverse();
     res.set('Cache-Control', 'no-store');
-    res.json({ messages: rows.map(m => ({ id: m.id, userId: m.user_id, name: m.sender_name, body: m.body, at: m.created_at, mine: !!m.user_id && m.user_id === req.user.id, system: !m.user_id })) });
+    res.json({ now, messages: rows.map(m => msgOut(m, req)), changes: (changed.data || []).map(m => msgOut(m, req)) });
   } catch (error) { sendError(res, error, 'Could not load messages.'); }
+});
+
+async function ownMessage(req) {
+  const channel = channelAccess(req);
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'รหัสข้อความไม่ถูกต้อง');
+  const { data, error } = await supabase.from('staff_messages').select(MSG_COLS).eq('id', id).eq('channel', channel).maybeSingle();
+  if (error) throw error;
+  if (!data || data.deleted_at) throw new HttpError(404, 'ไม่พบข้อความนี้');
+  return data;
+}
+
+app.patch('/api/staff/chat/:channel/:id', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const m = await ownMessage(req);
+    if (m.user_id !== req.user.id) throw new HttpError(403, 'แก้ไขได้เฉพาะข้อความของตัวเอง');
+    const body = String(req.body.body || '').replace(/\r\n/g, '\n').trim();
+    if (!body) throw new HttpError(400, 'ข้อความว่างไม่ได้ ถ้าต้องการเอาออกให้ใช้ลบข้อความ');
+    if (body.length > 2000) throw new HttpError(400, 'ข้อความยาวเกิน 2000 ตัวอักษร');
+    if (body === m.body) return res.json({ success: true, message: msgOut(m, req) });
+    const now = new Date().toISOString();
+    const { data, error } = await supabase.from('staff_messages').update({ body, edited_at: now, updated_at: now }).eq('id', m.id).select(MSG_COLS).single();
+    if (error) throw error;
+    res.json({ success: true, message: msgOut(data, req) });
+  } catch (error) { sendError(res, error, 'Could not edit the message.'); }
+});
+
+app.delete('/api/staff/chat/:channel/:id', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const m = await ownMessage(req);
+    if (m.user_id !== req.user.id && !canModerate(req)) throw new HttpError(403, 'ลบได้เฉพาะข้อความของตัวเอง');
+    const now = new Date().toISOString();
+    const { data, error } = await supabase.from('staff_messages').update({ body: '', deleted_at: now, updated_at: now }).eq('id', m.id).select(MSG_COLS).single();
+    if (error) throw error;
+    res.json({ success: true, message: msgOut(data, req) });
+  } catch (error) { sendError(res, error, 'Could not delete the message.'); }
 });
 
 app.post('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res) => {
@@ -1876,7 +1935,7 @@ app.post('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res)
     const { data, error } = await supabase.from('staff_messages')
       .insert([{ channel, user_id: req.user.id, sender_name: sender, body }]).select('id, created_at').single();
     if (error) throw error;
-    res.json({ success: true, message: { id: data.id, userId: req.user.id, name: sender, body, at: data.created_at, mine: true } });
+    res.json({ success: true, message: { id: data.id, userId: req.user.id, name: sender, body, at: data.created_at, mine: true, system: false, edited: false, deleted: false, canEdit: true, canDelete: true } });
   } catch (error) { sendError(res, error, 'Could not send the message.'); }
 });
 
@@ -2123,10 +2182,16 @@ async function voiceAuth(req, res, next) {
     next();
   } catch (error) { sendError(res, error, 'Could not check staff access.'); }
 }
-function voiceRoomAccess(req) {
+// May the caller use this voice room right now? The meeting room needs a live meeting (executives: always).
+async function mayUseVoice(req, room) {
+  if (room === 'meeting') return isExecMember(req.staffRank, req.staff) || !!(await liveMeeting());
+  return mayUseChannel(req.staffRank, req.staff, CHANNELS[room]);
+}
+async function voiceRoomAccess(req) {
   const room = String(req.params.room || '');
   if (!VOICE_ROOMS.includes(room)) throw new HttpError(404, 'ไม่พบห้องเสียงนี้');
-  if (!mayUseChannel(req.staffRank, req.staff, CHANNELS[room])) throw new HttpError(403, `ห้องเสียงนี้สำหรับ${DEPARTMENTS[room].th}เท่านั้น`);
+  if (!(await mayUseVoice(req, room)))
+    throw new HttpError(403, room === 'meeting' ? 'ห้องประชุมเปิดเมื่อมีการประชุมเท่านั้น' : `ห้องเสียงนี้สำหรับ${DEPARTMENTS[room].th}เท่านั้น`);
   return room;
 }
 async function voicePeers(room) {
@@ -2139,18 +2204,20 @@ async function voicePeers(room) {
 // Who is in each voice room the caller may join (for the sidebar).
 app.get('/api/staff/voice', voiceAuth, async (req, res) => {
   try {
-    const rooms = VOICE_ROOMS.filter(id => mayUseChannel(req.staffRank, req.staff, CHANNELS[id]));
+    const live = await liveMeeting();
+    const rooms = VOICE_ROOMS.filter(id => id === 'meeting' || mayUseChannel(req.staffRank, req.staff, CHANNELS[id]));
     const { data, error } = await supabase.from('staff_voice_peers').select('room, user_id, name')
       .in('room', rooms).gt('last_seen', new Date(Date.now() - VOICE_STALE_MS).toISOString());
     if (error) throw error;
     res.set('Cache-Control', 'no-store');
-    res.json({ rooms: rooms.map(id => ({ id, th: CHANNELS[id].th, peers: (data || []).filter(p => p.room === id).map(p => ({ userId: p.user_id, name: p.name })) })) });
+    res.json({ rooms: rooms.map(id => ({ id, th: VOICE_TH[id] || CHANNELS[id].th, open: id !== 'meeting' || !!live || isExecMember(req.staffRank, req.staff),
+      live: id === 'meeting' ? !!live : undefined, peers: (data || []).filter(p => p.room === id).map(p => ({ userId: p.user_id, name: p.name })) })) });
   } catch (error) { sendError(res, error, 'Could not load voice rooms.'); }
 });
 
 app.post('/api/staff/voice/:room/join', voiceAuth, async (req, res) => {
   try {
-    const room = voiceRoomAccess(req);
+    const room = await voiceRoomAccess(req);
     const now = new Date().toISOString();
     // One voice room at a time: leave any other room first.
     await Promise.all([
@@ -2167,7 +2234,7 @@ app.post('/api/staff/voice/:room/join', voiceAuth, async (req, res) => {
 // Heartbeat + peers + signals addressed to the caller after <after>.
 app.get('/api/staff/voice/:room/poll', voiceAuth, async (req, res) => {
   try {
-    const room = voiceRoomAccess(req);
+    const room = await voiceRoomAccess(req);
     const after = Number(req.query.after || 0);
     // Heartbeat, cleanup, new signals and the member list in one round trip.
     const [hb, , sig, peers] = await Promise.all([
@@ -2188,7 +2255,7 @@ app.get('/api/staff/voice/:room/poll', voiceAuth, async (req, res) => {
 
 app.post('/api/staff/voice/:room/signal', voiceAuth, async (req, res) => {
   try {
-    const room = voiceRoomAccess(req);
+    const room = await voiceRoomAccess(req);
     const to = String(req.body.to || '');
     const kind = String(req.body.kind || '');
     const sdp = String(req.body.sdp || '');
@@ -2204,13 +2271,163 @@ app.post('/api/staff/voice/:room/signal', voiceAuth, async (req, res) => {
 
 app.post('/api/staff/voice/:room/leave', voiceAuth, async (req, res) => {
   try {
-    const room = voiceRoomAccess(req);
+    const room = await voiceRoomAccess(req);
     await Promise.all([
       supabase.from('staff_voice_peers').delete().eq('room', room).eq('user_id', req.user.id),
       supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id)
     ]);
     res.json({ success: true });
   } catch (error) { sendError(res, error, 'Could not leave the voice room.'); }
+});
+
+
+// ---------- meetings (opened by the executive department; everyone is told in #general and by push) ----------
+const MEETING_COLS = 'id, title, agenda, starts_at, status, created_by, creator_name, created_at, started_at, ended_at, remind_notified, start_notified';
+const MEETING_MAX_HOURS = 6; // a live meeting nobody ended closes itself after this long
+const MEETING_TH = { scheduled: 'นัดไว้', live: 'กำลังประชุม', ended: 'จบแล้ว', cancelled: 'ยกเลิก' };
+const meetingOut = (m) => ({
+  id: m.id, title: m.title, agenda: m.agenda, startsAt: m.starts_at, status: m.status, statusTh: MEETING_TH[m.status],
+  host: m.creator_name, hostId: m.created_by, createdAt: m.created_at, startedAt: m.started_at, endedAt: m.ended_at
+});
+const fmtThai = (iso) => new Date(iso).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short' });
+let liveCache = { at: 0, value: null };
+async function liveMeeting(fresh = false) {
+  if (!fresh && Date.now() - liveCache.at < 5000) return liveCache.value;
+  const { data, error } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('status', 'live').order('started_at', { ascending: false }).limit(1);
+  if (error) throw error;
+  liveCache = { at: Date.now(), value: data?.[0] || null };
+  return liveCache.value;
+}
+// Everyone who should hear about a meeting: all staff and the owner.
+async function meetingAudience() {
+  const ids = new Set((await allStaff()).map(m => m.user_id));
+  if (OWNER_USER_ID) ids.add(OWNER_USER_ID);
+  return [...ids];
+}
+async function announceMeeting(m, kind) {
+  const when = fmtThai(m.starts_at);
+  const text = {
+    scheduled: `📅 นัดประชุม: ${m.title}\nเวลา ${when} · โดย ${m.creator_name}\n\nวาระการประชุม\n${m.agenda}`,
+    reminder: `⏰ อีกไม่ถึง 10 นาทีเริ่มประชุม: ${m.title} (${when})`,
+    live: `🔴 เริ่มประชุมแล้ว: ${m.title}\nเข้าห้องประชุมได้ที่เมนู "ห้องประชุม"\n\nวาระการประชุม\n${m.agenda}`,
+    cancelled: `✖ ยกเลิกการประชุม: ${m.title} (เดิม ${when})`,
+    ended: `✔ จบการประชุม: ${m.title}`
+  }[kind];
+  const { error } = await supabase.from('staff_messages').insert([{ channel: 'general', user_id: null, sender_name: 'ระบบประชุม', body: text.slice(0, 2000) }]);
+  if (error) console.error('meeting chat note:', error.message);
+  if (kind === 'ended') return;
+  const push = {
+    scheduled: { title: '📅 นัดประชุมใหม่', body: `${m.title}\n${when}` },
+    reminder: { title: '⏰ ใกล้ถึงเวลาประชุม', body: `${m.title} เริ่ม ${when}` },
+    live: { title: '🔴 เริ่มประชุมแล้ว', body: `${m.title}\nแตะเพื่อเข้าห้องประชุม` },
+    cancelled: { title: 'ยกเลิกการประชุม', body: m.title }
+  }[kind];
+  const ids = await meetingAudience();
+  await Promise.allSettled(ids.map(id => sendPush(id, { ...push, url: '/staff#meetings', tag: `meeting-${m.id}` })));
+}
+async function goLive(m, now = new Date().toISOString()) {
+  const { data, error } = await supabase.from('staff_meetings').update({ status: 'live', started_at: now, start_notified: true, remind_notified: true })
+    .eq('id', m.id).eq('status', 'scheduled').eq('start_notified', false).select(MEETING_COLS).maybeSingle();
+  if (error) throw error;
+  liveCache.at = 0;
+  if (data) await announceMeeting(data, 'live');
+  return data;
+}
+// Run every minute by the Worker's cron (and on reads, so nothing waits on the cron): reminders, starts, auto-end.
+export async function meetingTick() {
+  const now = Date.now();
+  const { data, error } = await supabase.from('staff_meetings').select(MEETING_COLS).in('status', ['scheduled', 'live']).limit(50);
+  if (error) throw error;
+  for (const m of data || []) {
+    const t = Date.parse(m.starts_at);
+    if (m.status === 'scheduled' && t <= now) await goLive(m);
+    else if (m.status === 'scheduled' && !m.remind_notified && t - now <= 10 * 60e3) {
+      const { data: r } = await supabase.from('staff_meetings').update({ remind_notified: true }).eq('id', m.id).eq('remind_notified', false).select('id').maybeSingle();
+      if (r) await announceMeeting(m, 'reminder');
+    } else if (m.status === 'live' && now - Date.parse(m.started_at || m.starts_at) > MEETING_MAX_HOURS * 3600e3) {
+      await supabase.from('staff_meetings').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', m.id).eq('status', 'live');
+      liveCache.at = 0;
+    }
+  }
+}
+function requireHost(req) {
+  if (!isExecMember(req.staffRank, req.staff)) throw new HttpError(403, 'เปิดหรือจัดการประชุมได้เฉพาะแผนกบริหาร');
+}
+async function meetingById(id) {
+  const { data, error } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('id', Number(id)).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new HttpError(404, 'ไม่พบการประชุมนี้');
+  return data;
+}
+
+app.get('/api/staff/meetings', requireAuth, requireStaff, async (req, res) => {
+  try {
+    await meetingTick().catch(e => console.error('meeting tick:', e.message));
+    const [open, past] = await Promise.all([
+      supabase.from('staff_meetings').select(MEETING_COLS).in('status', ['scheduled', 'live']).order('starts_at', { ascending: true }).limit(50),
+      supabase.from('staff_meetings').select(MEETING_COLS).in('status', ['ended', 'cancelled']).order('starts_at', { ascending: false }).limit(15)
+    ]);
+    if (open.error) throw open.error;
+    if (past.error) throw past.error;
+    res.set('Cache-Control', 'no-store');
+    res.json({ meetings: (open.data || []).map(meetingOut), past: (past.data || []).map(meetingOut), canHost: isExecMember(req.staffRank, req.staff), now: new Date().toISOString() });
+  } catch (error) { sendError(res, error, 'Could not load meetings.'); }
+});
+
+app.post('/api/staff/meetings', requireAuth, requireStaff, async (req, res) => {
+  try {
+    requireHost(req);
+    const title = cleanText(req.body.title, 120);
+    const agenda = cleanText(req.body.agenda, 4000);
+    if (title.length < 2) throw new HttpError(400, 'ใส่หัวข้อการประชุม');
+    if (agenda.length < 5) throw new HttpError(400, 'ใส่เนื้อหาหรือวาระการประชุมอย่างน้อย 5 ตัวอักษร');
+    const startNow = req.body.startNow === true;
+    let startsAt = new Date();
+    if (!startNow) {
+      const t = Date.parse(req.body.startsAt);
+      if (Number.isNaN(t)) throw new HttpError(400, 'เลือกวันและเวลาประชุม');
+      if (t < Date.now() + 60e3) throw new HttpError(400, 'เวลานัดต้องอยู่ในอนาคต หรือเลือกเริ่มทันที');
+      if (t > Date.now() + 90 * 86400e3) throw new HttpError(400, 'นัดล่วงหน้าได้ไม่เกิน 90 วัน');
+      startsAt = new Date(t);
+    }
+    if (startNow && await liveMeeting(true)) throw new HttpError(409, 'มีการประชุมที่กำลังดำเนินอยู่ จบการประชุมนั้นก่อน');
+    const row = { title, agenda, starts_at: startsAt.toISOString(), status: 'scheduled', created_by: req.user.id, creator_name: req.staff.display_name || nameFromUser(req.user),
+      remind_notified: !startNow && startsAt.getTime() - Date.now() <= 10 * 60e3 };
+    const { data, error } = await supabase.from('staff_meetings').insert([row]).select(MEETING_COLS).single();
+    if (error) throw error;
+    const out = startNow ? await goLive(data, startsAt.toISOString()) : (await announceMeeting(data, 'scheduled'), data);
+    res.json({ success: true, meeting: meetingOut(out || data) });
+  } catch (error) { sendError(res, error, 'Could not create the meeting.'); }
+});
+
+app.post('/api/staff/meetings/:id/:action', requireAuth, requireStaff, async (req, res) => {
+  try {
+    requireHost(req);
+    const action = String(req.params.action);
+    if (!['start', 'end', 'cancel'].includes(action)) throw new HttpError(404, 'ไม่พบคำสั่งนี้');
+    const m = await meetingById(req.params.id);
+    const now = new Date().toISOString();
+    let out;
+    if (action === 'start') {
+      if (m.status !== 'scheduled') throw new HttpError(409, 'การประชุมนี้เริ่มหรือปิดไปแล้ว');
+      if (await liveMeeting(true)) throw new HttpError(409, 'มีการประชุมที่กำลังดำเนินอยู่ จบการประชุมนั้นก่อน');
+      out = await goLive(m, now);
+      if (!out) throw new HttpError(409, 'การประชุมนี้เริ่มไปแล้ว');
+    } else if (action === 'end') {
+      if (m.status !== 'live') throw new HttpError(409, 'การประชุมนี้ไม่ได้กำลังดำเนินอยู่');
+      const { data, error } = await supabase.from('staff_meetings').update({ status: 'ended', ended_at: now }).eq('id', m.id).eq('status', 'live').select(MEETING_COLS).single();
+      if (error) throw error;
+      out = data; liveCache.at = 0;
+      await announceMeeting(out, 'ended');
+    } else {
+      if (m.status !== 'scheduled') throw new HttpError(409, 'ยกเลิกได้เฉพาะการประชุมที่ยังไม่เริ่ม');
+      const { data, error } = await supabase.from('staff_meetings').update({ status: 'cancelled', ended_at: now }).eq('id', m.id).eq('status', 'scheduled').select(MEETING_COLS).single();
+      if (error) throw error;
+      out = data;
+      await announceMeeting(out, 'cancelled');
+    }
+    res.json({ success: true, meeting: meetingOut(out) });
+  } catch (error) { sendError(res, error, 'Could not update the meeting.'); }
 });
 
 // ---------- Site settings (edited from the staff portal, no database table needed) ----------
