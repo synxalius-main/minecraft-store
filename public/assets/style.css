@@ -20,6 +20,9 @@ img,canvas{display:block}
 /* ---------- logo ---------- */
 .logo{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:700;letter-spacing:.18em;font-size:.82rem}
 .logo > svg{width:28px;height:28px}
+.wordmark{display:block;height:38px;width:auto}
+.auth-form .logo .wordmark{height:64px}
+.boot-card .wordmark{height:48px;margin-bottom:6px}
 
 /* ---------- nav ---------- */
 .nav{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px clamp(20px,4vw,48px);background:rgba(10,10,10,.82);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
@@ -328,6 +331,7 @@ img,canvas{display:block}
 .tabbar{display:none}
 @media (max-width:720px){
   .nav{padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top))}
+  .nav .wordmark{height:32px}
   .nav-links a{display:none}
   .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;height:calc(62px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:rgba(10,10,10,.94);backdrop-filter:blur(12px);border-top:1px solid var(--line)}
   .tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--dim);text-decoration:none;font-size:.68rem;font-weight:500;-webkit-tap-highlight-color:transparent}

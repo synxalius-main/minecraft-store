@@ -37,7 +37,8 @@ kbd{font-family:var(--mono);font-size:.68rem;padding:2px 6px;border:1px solid va
 .ws.with-members{grid-template-columns:264px minmax(0,1fr) 248px;grid-template-areas:"top top top" "nav main members"}
 .ws-top{grid-area:top;display:flex;align-items:center;gap:12px;padding:0 14px 0 18px;border-bottom:1px solid var(--line);background:var(--bg);position:relative;z-index:20}
 .ws-brand{display:flex;align-items:center;gap:9px;color:var(--white);text-decoration:none;font-weight:700;letter-spacing:.14em;font-size:.84rem;width:232px}
-.ws-brand svg{width:24px;height:24px}
+.ws-brand .wordmark{height:30px;width:auto;display:block}
+.boot-card .wordmark{height:52px;width:auto;margin-bottom:6px}
 .ws-brand em{font-style:normal;font-family:var(--mono);font-size:.62rem;letter-spacing:.12em;color:var(--black);background:var(--white);padding:2px 6px;font-weight:500}
 .jump{display:flex;align-items:center;gap:10px;flex:0 1 420px;height:36px;padding:0 10px 0 12px;background:var(--panel);border:1px solid var(--line);color:var(--muted);cursor:pointer;font:inherit;font-size:.86rem;transition:border-color .15s}
 .jump:hover{border-color:var(--line-2);color:var(--text)}

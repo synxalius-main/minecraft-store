@@ -2,6 +2,8 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>พนักงาน — Worlex Group</title>
 <meta name="theme-color" content="#0a0a0a">
@@ -131,7 +133,7 @@
     <div class="ws" id="ws">
       <header class="ws-top">
         <button class="icon-btn only-m" id="navToggle" aria-label="เปิดเมนู" aria-controls="nav">${ic('menu')}</button>
-        <a class="ws-brand" href="#home">${ICONS.logo}<span>WORLEX</span><em>STAFF</em></a>
+        <a class="ws-brand" href="#home"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"><em>STAFF</em></a>
         <button class="jump" id="jumpBtn" type="button">${ic('search')}<span>ค้นหา / ไปที่…</span><kbd>Ctrl K</kbd></button>
         <div class="ws-top-r">
           <div class="dd" id="bellDd">
@@ -900,7 +902,7 @@
     token = data.session.access_token;
     try { me = await storeApi('/api/staff/me'); }
     catch (e) { $('#app').innerHTML = `<div class="boot">${esc(e.message)}</div>`; return; }
-    if (!me.staff) { $('#app').innerHTML = `<div class="boot"><div class="boot-card">${ICONS.logo}<h2>เฉพาะพนักงาน</h2><p>บัญชีนี้ยังไม่มีตำแหน่งในบริษัท ติดต่อแผนกทรัพยากรบุคคลเพื่อขอสิทธิ์</p><a class="btn" href="/">กลับหน้าแรก</a></div></div>`; return; }
+    if (!me.staff) { $('#app').innerHTML = `<div class="boot"><div class="boot-card"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"><h2>เฉพาะพนักงาน</h2><p>บัญชีนี้ยังไม่มีตำแหน่งในบริษัท ติดต่อแผนกทรัพยากรบุคคลเพื่อขอสิทธิ์</p><a class="btn" href="/">กลับหน้าแรก</a></div></div>`; return; }
     layout();
     try { await reloadMembers(); } catch (e) {}
     const legacy = new URLSearchParams(location.search).get('tab');
