@@ -42,7 +42,7 @@
     --shadow:0 10px 30px rgba(0,0,0,.28); --shadow-lg:0 24px 60px rgba(0,0,0,.45);
     --ring:0 0 0 2px rgba(255,255,255,.5);
     --ease:cubic-bezier(.2,.8,.2,1);
-    --header-h:64px; --tabbar-h:0px;
+    --header-h:64px; --tabbar-h:0px; --subnav-h:46px;
     --safe-top:env(safe-area-inset-top); --safe-bottom:env(safe-area-inset-bottom);
     --pixel:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M0 0h16v16H0zM16 16h16v16H16z' fill='%23ffffff' fill-opacity='.025'/%3E%3C/svg%3E");
   }
@@ -189,7 +189,7 @@
   .hero-points span{display:inline-flex;align-items:center;gap:6px}
   .hero-points b{color:var(--text);font-weight:700}
   .hero-block{position:absolute;right:40px;top:50%;transform:translateY(-50%);font-size:5.2rem;filter:drop-shadow(0 18px 30px rgba(0,0,0,.45));animation:float 6s ease-in-out infinite;pointer-events:none}
-  .toolbar{position:sticky;top:calc(var(--header-h) + var(--safe-top));z-index:40;display:flex;gap:10px;align-items:center;padding:12px 0;margin-bottom:4px;
+  .toolbar{position:sticky;top:calc(var(--header-h) + var(--subnav-h) + var(--safe-top));z-index:40;display:flex;gap:10px;align-items:center;padding:12px 0;margin-bottom:4px;
     background:var(--bg);box-shadow:0 10px 16px -12px rgba(0,0,0,.6)}
   .search{flex:1;position:relative;min-width:0}
   .search input{width:100%;height:46px;padding:0 44px 0 44px;background:var(--surface);border:1px solid var(--line-2);border-radius:4px;color:var(--text);font-family:inherit;font-size:.92rem;outline:none;transition:border-color .15s,box-shadow .15s}
@@ -724,7 +724,8 @@
     .analytics-grid{grid-template-columns:1fr}
   }
   @media (max-width:820px){
-    :root{--header-h:58px;--tabbar-h:64px}
+    :root{--header-h:58px;--tabbar-h:64px;--subnav-h:0px}
+    .site-links,.subnav{display:none!important}
     header{gap:8px;padding:var(--safe-top) 14px 0}
     nav:not(.tabbar),.auth-btn#authBtn{display:none}
     .caret{display:inline-block}
@@ -736,12 +737,13 @@
     .wallet-pill{padding:0 11px}
     .wallet-pill span{display:none}
     .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:80;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;height:calc(var(--tabbar-h) + var(--safe-bottom));padding-bottom:var(--safe-bottom);
-      background:rgba(17,17,17,.94);border-top:1px solid var(--line-2);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-    .tabbar button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;background:none;border:none;color:var(--dim);font-size:.68rem;font-weight:600;padding:0}
-    .tabbar button .ti{font-size:1.25rem;line-height:1;filter:grayscale(1) brightness(1.3);opacity:.7;transition:.15s}
-    .tabbar button.active{color:var(--text)}
-    .tabbar button.active .ti{filter:none;opacity:1}
-    .tabbar button.active::before{content:'';position:absolute;top:0;left:30%;right:30%;height:2px;border-radius:0 0 2px 2px;background:var(--primary)}
+      background:rgba(10,10,10,.94);border-top:1px solid #262626;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+    .tabbar button,.tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:none;border:none;color:var(--dim);font-size:.68rem;font-weight:500;padding:0;text-decoration:none;-webkit-tap-highlight-color:transparent}
+    .tabbar .ti{display:grid;place-items:center;line-height:1}
+    .tabbar .ti svg{width:22px;height:22px}
+    .tabbar button.active{color:#fff}
+    .tabbar button.active::before{content:'';position:absolute;top:0;left:32%;right:32%;height:2px;background:#fff}
+    .tabbar button:active,.tabbar a:active{background:#111}
     .tabbar .tab-badge{position:absolute;top:8px;left:calc(50% + 6px);min-width:17px;height:17px;padding:0 5px;border-radius:3px;background:var(--primary);color:var(--primary-ink);font-size:.62rem;font-weight:800;display:grid;place-items:center}
     .tabbar .tab-badge:empty,.tabbar .tab-badge[data-n="0"]{display:none}
     main{padding:0 14px calc(40px + var(--tabbar-h) + var(--safe-bottom))}
@@ -760,7 +762,7 @@
     .hero-points,.marketplace-head p{display:none}
     .store-hero h1{font-size:1.3rem;margin-bottom:4px}
     .store-hero p{font-size:.86rem}
-    .toolbar{top:calc(var(--header-h) + var(--safe-top));padding:10px 0}
+    .toolbar{top:calc(var(--header-h) + var(--subnav-h) + var(--safe-top));padding:10px 0}
     .search input,.sort-select{height:44px}
     .sort-select{max-width:42vw;font-size:.82rem}
     .studio-head{margin:22px 0 14px}
@@ -822,6 +824,19 @@
   .card,.product-card,.modal-box{box-shadow:none}
   h1,h2,h3{letter-spacing:-.02em}
   @media (max-width:760px){.nav-home{display:none}}
+  /* Company links (same order as every Worlex page) + the shop's own sections underneath */
+  nav.site-links{display:flex;align-items:center;gap:clamp(14px,2vw,28px);margin-left:20px;font-size:.88rem}
+  nav.site-links a{color:#8a8a8a;text-decoration:none;white-space:nowrap;position:relative;transition:color .15s}
+  nav.site-links a:hover{color:#fff}
+  nav.site-links a[aria-current]{color:#fff}
+  nav.site-links a[aria-current]::after{content:'';position:absolute;left:0;right:0;bottom:-22px;height:2px;background:#fff}
+  html:not(.is-staff) [data-staff]{display:none!important}
+  .subnav{position:sticky;top:calc(var(--header-h) + var(--safe-top));z-index:55;height:var(--subnav-h);display:flex;align-items:center;
+    padding:0 max(24px,calc((100vw - 1288px)/2));background:rgba(10,10,10,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .subnav nav.store-tabs{margin-left:-14px;height:100%;align-items:center}
+  .subnav nav.store-tabs button.active::after{bottom:-6px}
+  .subnav-label{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:.66rem;letter-spacing:.2em;color:#5c5c5c;padding:0 14px 0 14px;border-right:1px solid var(--line);margin-right:6px}
+  @media (max-width:1100px){nav.site-links a[href="/apply"]{display:none}}
 </style>
 </head>
 <body>
@@ -842,13 +857,12 @@
       <button id="mAuth" onclick="openAuthModal();closeMenu()" data-i18n="menu_login"><span>🔑</span> เข้าสู่ระบบ / สมัครสมาชิก</button>
     </div>
   </div>
-  <nav>
-    <a class="nav-home" href="/">หน้าแรก</a>
-    <button data-view="store" class="active" onclick="switchView('store',this)" data-i18n="nav_explore">สำรวจ</button>
-    <button data-view="dashboard" id="navDashboard" style="display:none" onclick="switchView('dashboard',this)" data-i18n="nav_studio">เจ้าของร้าน</button>
-    <button data-view="profile" id="navProfile" style="display:none" onclick="switchView('profile',this)" data-i18n="nav_library">คลัง</button>
-    <button data-view="voice" onclick="tabGo('voice')" data-i18n="nav_voice">ไมค์</button>
-    <button data-view="account" id="navAccount" style="display:none" onclick="switchView('account',this)" data-i18n="nav_profile">โปรไฟล์</button>
+  <nav class="site-links" aria-label="Worlex Group">
+    <a href="/">หน้าแรก</a>
+    <a href="/team">แผนผังองค์กร</a>
+    <a href="/apply">สมัครงาน</a>
+    <a href="/shop" aria-current="page">ร้านค้า</a>
+    <a href="/staff" data-staff>พนักงาน</a>
   </nav>
   <div class="header-right">
     <button class="auth-btn" id="langToggle" onclick="toggleLanguage()" style="margin-right: 4px;" aria-label="Toggle language">EN</button>
@@ -857,6 +871,16 @@
     <button class="cart-btn" onclick="openCart()" aria-label="Open cart">🛒 <span data-i18n="cart_btn">ตะกร้า</span><span class="cart-count" id="cartCount">0</span></button>
   </div>
 </header>
+<div class="subnav">
+  <nav class="store-tabs" aria-label="Shop">
+    <span class="subnav-label">SHOP</span>
+    <button data-view="store" class="active" onclick="switchView('store',this)" data-i18n="nav_explore">สำรวจ</button>
+    <button data-view="dashboard" id="navDashboard" style="display:none" onclick="switchView('dashboard',this)" data-i18n="nav_studio">เจ้าของร้าน</button>
+    <button data-view="profile" id="navProfile" style="display:none" onclick="switchView('profile',this)" data-i18n="nav_library">คลัง</button>
+    <button data-view="voice" onclick="tabGo('voice')" data-i18n="nav_voice">ไมค์</button>
+    <button data-view="account" id="navAccount" style="display:none" onclick="switchView('account',this)" data-i18n="nav_profile">โปรไฟล์</button>
+  </nav>
+</div>
 
 <main>
   <!-- INTRO PAGE -->
@@ -1505,12 +1529,13 @@
 </div>
 
 <nav class="tabbar" id="tabbar" aria-label="Main">
-  <button type="button" data-view="store" class="active" onclick="tabGo('store')"><span class="ti">🧭</span><span data-i18n="nav_explore">สำรวจ</span></button>
-  <button type="button" data-view="profile" onclick="tabGo('profile')"><span class="ti">📚</span><span data-i18n="nav_library">คลัง</span></button>
-  <button type="button" data-view="voice" onclick="tabGo('voice')"><span class="ti">🎙️</span><span data-i18n="nav_voice">ไมค์</span></button>
-  <button type="button" id="tabCart" onclick="openCart()"><span class="ti">🛒</span><span data-i18n="cart_btn">ตะกร้า</span><span class="tab-badge" id="tabCartCount" data-n="0"></span></button>
-  <button type="button" data-view="dashboard" id="tabDashboard" hidden onclick="tabGo('dashboard')"><span class="ti">🛠️</span><span data-i18n="nav_studio">เจ้าของร้าน</span></button>
-  <button type="button" data-view="account" onclick="tabGo('account')"><span class="ti">👤</span><span id="tabAccountLabel">เข้าสู่ระบบ</span></button>
+  <a href="/" class="tab-home"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></span><span>หน้าแรก</span></a>
+  <button type="button" data-view="store" class="active" onclick="tabGo('store')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8h14l-1 13H6L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg></span><span>ร้านค้า</span></button>
+  <button type="button" data-view="profile" onclick="tabGo('profile')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4V4Zm16 0h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6V4Z"/></svg></span><span data-i18n="nav_library">คลัง</span></button>
+  <button type="button" data-view="voice" onclick="tabGo('voice')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span data-i18n="nav_voice">ไมค์</span></button>
+  <button type="button" id="tabCart" onclick="openCart()"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4h2.5l2.2 11h10.6L20.5 7H7"/><circle cx="9.5" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/></svg></span><span data-i18n="cart_btn">ตะกร้า</span><span class="tab-badge" id="tabCartCount" data-n="0"></span></button>
+  <button type="button" data-view="dashboard" id="tabDashboard" hidden onclick="tabGo('dashboard')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 20h16M6 16V9m4 7V5m4 11v-5m4 5V7"/></svg></span><span data-i18n="nav_studio">เจ้าของร้าน</span></button>
+  <button type="button" data-view="account" onclick="tabGo('account')"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span><span id="tabAccountLabel">เข้าสู่ระบบ</span></button>
 </nav>
 
 <!-- RECEIPTS: list -->
@@ -1541,6 +1566,15 @@
   const SUPABASE_URL = 'https://czuqcewdobkobohavbwo.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_2vycFL8nvwoEpWCW3oEYBQ_RqEnIIJF';
   const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  // Same staff link as the company pages: remembered flag first, then confirmed by the API.
+  try { if (localStorage.getItem('wx-staff') === '1') document.documentElement.classList.add('is-staff'); } catch (e) {}
+  supabaseClient.auth.onAuthStateChange((_e, session) => {
+    if (!session) { document.documentElement.classList.remove('is-staff'); try { localStorage.removeItem('wx-staff'); } catch (e) {} return; }
+    fetch('/api/staff/me', { headers: { Authorization: 'Bearer ' + session.access_token } }).then(r => r.ok ? r.json() : null).then(me => {
+      if (!me) return; const on = !!me.staff;
+      document.documentElement.classList.toggle('is-staff', on); try { localStorage.setItem('wx-staff', on ? '1' : '0'); } catch (e) {}
+    }).catch(() => {});
+  });
 
   const MAIN_CATS = ['Addons','Worlds','Items','Textures'];
   const CATS = ['All', ...MAIN_CATS, 'Other'];

@@ -9,6 +9,13 @@
     // Signed in already? Decide before first paint so login buttons never flash.
     try { if (localStorage.getItem('sb-czuqcewdobkobohavbwo-auth-token')) document.documentElement.classList.add('signed-in'); } catch (e) {}
     if (q.has('product') || /^#(voice|privacy|terms)$/.test(h) || /type=(recovery|signup|email_change)|access_token=/.test(h)) location.replace('/shop' + location.search + h);
+    // First arrival from outside the site (new tab, link, bookmark, app icon): show the welcome page once per visit.
+    else {
+      try {
+        var internal = document.referrer && new URL(document.referrer).origin === location.origin;
+        if (!internal && !h && !location.search && !sessionStorage.getItem('wx-welcomed')) location.replace('/welcome');
+      } catch (e) {}
+    }
   })();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,8 +35,7 @@
 <header class="nav">
   <a class="logo" href="/" aria-label="หน้าแรก"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"></a>
   <nav class="nav-links">
-    <a href="#products">ผลิตภัณฑ์</a>
-    <a href="#about">เกี่ยวกับเรา</a>
+    <a href="/" aria-current="page" style="color:var(--white)">หน้าแรก</a>
     <a href="/team">แผนผังองค์กร</a>
     <a href="/apply">สมัครงาน</a>
     <a data-store-link="/shop">ร้านค้า</a>

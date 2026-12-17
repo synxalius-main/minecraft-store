@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ยินดีต้อนรับ — Worlex Group</title>
+<meta name="description" content="ยินดีต้อนรับสู่ Worlex Group สตูดิโอผู้สร้างแอดออน Minecraft Bedrock และระบบเสียง ProxVoice">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Worlex">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+  html,body{height:100%}
+  body{overflow-x:hidden;background:#050505}
+  .welcome{position:relative;min-height:100dvh;display:grid;grid-template-rows:auto 1fr auto;padding:calc(20px + env(safe-area-inset-top)) clamp(20px,4vw,48px) calc(20px + env(safe-area-inset-bottom));isolation:isolate}
+
+  /* backdrop: fading grid, slow light, drifting blocks */
+  .w-grid{position:absolute;inset:-2px;z-index:-3;background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);
+    background-size:56px 56px;-webkit-mask-image:radial-gradient(ellipse 60% 55% at 50% 48%,#000 20%,transparent 75%);mask-image:radial-gradient(ellipse 60% 55% at 50% 48%,#000 20%,transparent 75%);animation:gridIn 1.6s ease both}
+  .w-light{position:absolute;z-index:-2;width:70vmax;height:70vmax;left:50%;top:48%;translate:-50% -50%;border-radius:50%;
+    background:radial-gradient(circle,#ffffff1f 0%,#ffffff08 35%,transparent 65%);animation:breathe 9s ease-in-out infinite}
+  .w-blocks{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+  .w-blocks i{position:absolute;bottom:-60px;display:block;border:1px solid #ffffff26;background:#ffffff08;animation:rise linear infinite}
+
+  .w-top{display:flex;align-items:center;justify-content:space-between;gap:16px;animation:fadeDown .8s .2s ease both}
+  .w-top .mono{font-family:var(--mono);font-size:.7rem;letter-spacing:.22em;color:var(--dim);text-transform:uppercase}
+  .w-skip{white-space:nowrap;font-size:.85rem;color:var(--muted);text-decoration:none;padding:8px 2px;border-bottom:1px solid transparent;transition:color .15s,border-color .15s}
+  .w-skip:hover{color:#fff;border-color:#fff}
+
+  .w-center{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:0;padding:24px 0}
+  .emblem{position:relative;width:clamp(132px,22vmin,184px);aspect-ratio:1;margin-bottom:36px;animation:emblemIn 1.1s cubic-bezier(.2,.8,.2,1) both}
+  .emblem img{width:100%;height:100%;border-radius:50%;display:block;position:relative;z-index:2;box-shadow:0 0 0 1px #ffffff40,0 30px 80px -20px #ffffff40}
+  .emblem::before,.emblem::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:1px solid #ffffff30;z-index:1}
+  .emblem::after{inset:-30px;border-style:dashed;border-color:#ffffff1c;animation:spin 40s linear infinite}
+  .emblem .pulse{position:absolute;inset:0;border-radius:50%;border:1px solid #fff;opacity:0;animation:pulse 3.2s 1.2s ease-out infinite}
+
+  .w-hello{font-size:.9rem;letter-spacing:.02em;color:var(--muted);margin:0 0 12px;animation:up .8s .45s ease both}
+  .w-title{margin:0;font-size:clamp(2rem,6vw,3.6rem);font-weight:600;letter-spacing:-.03em;line-height:1.08;animation:up .9s .55s ease both}
+  .w-title span{display:block;color:var(--muted);font-weight:500}
+  .w-sub{max-width:520px;margin:18px auto 0;color:var(--muted);line-height:1.7;font-size:clamp(.92rem,2.2vw,1.02rem);animation:up .9s .7s ease both}
+  .w-enter{margin-top:34px;display:inline-flex;align-items:center;gap:12px;height:56px;padding:0 30px 0 34px;background:#fff;color:#000;border:0;font:600 1rem var(--sans);cursor:pointer;
+    text-decoration:none;position:relative;overflow:hidden;animation:up .9s .85s ease both;transition:transform .2s,box-shadow .2s}
+  .w-enter svg{width:20px;height:20px;transition:transform .25s}
+  .w-enter:hover{box-shadow:0 0 0 6px #ffffff1f}
+  .w-enter:hover svg{transform:translateX(4px)}
+  .w-enter:active{transform:scale(.98)}
+  .w-enter:focus-visible{outline:2px solid #fff;outline-offset:4px}
+  .w-quick{margin-top:22px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;animation:up .9s 1s ease both}
+  .w-quick a{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border:1px solid var(--line-2);color:var(--text);text-decoration:none;font-size:.86rem;background:#0a0a0acc;transition:border-color .15s,background .15s}
+  .w-quick a:hover{border-color:#fff;background:#141414}
+  .w-quick svg{width:16px;height:16px}
+
+  .w-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--dim);font-size:.78rem;animation:fadeUp .8s 1.2s ease both}
+  .w-foot kbd{font-family:var(--mono);font-size:.7rem;border:1px solid var(--line-2);padding:2px 6px;color:var(--muted)}
+
+  body.leaving .welcome > *{transition:opacity .45s ease,transform .45s ease;opacity:0}
+  body.leaving .w-center{transform:scale(1.04)}
+
+  @keyframes gridIn{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:none}}
+  @keyframes breathe{0%,100%{opacity:.7;scale:1}50%{opacity:1;scale:1.08}}
+  @keyframes rise{from{transform:translateY(0) rotate(0)}to{transform:translateY(-120vh) rotate(160deg)}}
+  @keyframes emblemIn{from{opacity:0;transform:scale(.7) rotate(-12deg);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{0%{opacity:.5;transform:scale(1)}100%{opacity:0;transform:scale(1.7)}}
+  @keyframes up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+  @keyframes fadeDown{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
+  @keyframes fadeUp{from{opacity:0}to{opacity:1}}
+  @media (max-width:560px){.hide-s{display:none}.emblem{width:120px;margin-bottom:30px}.w-center{padding:12px 0}.w-foot .hint{display:none}.w-foot{justify-content:center}.w-enter{width:100%;max-width:340px;justify-content:center}}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.w-blocks{display:none}}
+</style>
+</head>
+<body>
+<div class="welcome">
+  <div class="w-grid"></div>
+  <div class="w-light"></div>
+  <div class="w-blocks" id="blocks"></div>
+
+  <div class="w-top">
+    <span class="mono">Worlex Group<span class="hide-s"> · Minecraft Bedrock Studio</span></span>
+    <a class="w-skip" href="/" data-enter>ข้าม →</a>
+  </div>
+
+  <main class="w-center">
+    <div class="emblem"><img src="/icon-512.png" alt="Worlex Group" width="512" height="512"><span class="pulse"></span></div>
+    <p class="w-hello" id="hello">Welcome</p>
+    <h1 class="w-title">ยินดีต้อนรับสู่<span>Worlex Group</span></h1>
+    <p class="w-sub">สตูดิโอผู้สร้างแอดออน Minecraft Bedrock และระบบเสียง ProxVoice บัญชีเดียว ใช้ได้ทั้งร้านค้าและทุกบริการของเรา</p>
+    <a class="w-enter" href="/" data-enter id="enterBtn">เข้าสู่หน้าหลัก
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    <nav class="w-quick" aria-label="ทางลัด">
+      <a href="/shop" data-enter><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8h14l-1 13H6L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>ร้านค้า</a>
+      <a href="/team" data-enter><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="3" width="6" height="5"/><rect x="3" y="16" width="6" height="5"/><rect x="15" y="16" width="6" height="5"/><path d="M12 8v4M6 16v-4h12v4"/></svg>แผนผังองค์กร</a>
+      <a href="/apply" data-enter><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="7" width="18" height="13"/><path d="M9 7V4h6v3M3 13h18"/></svg>สมัครงาน</a>
+      <a href="#" data-discord-invite hidden target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.3 5.3A17 17 0 0 0 15 4l-.5 1a15 15 0 0 0-5 0L9 4a17 17 0 0 0-4.3 1.3C2 9.4 1.3 13.4 1.6 17.3A17 17 0 0 0 6.9 20l1.1-1.7a11 11 0 0 1-1.7-.8l.4-.3a12 12 0 0 0 10.6 0l.4.3a11 11 0 0 1-1.7.8l1.1 1.7a17 17 0 0 0 5.3-2.7c.4-4.5-.7-8.5-3.1-12ZM8.7 14.9c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Zm6.6 0c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Z"/></svg>Discord</a>
+    </nav>
+  </main>
+
+  <footer class="w-foot">
+    <span>© <span data-year>2026</span> WORLEX GROUP</span>
+    <span class="hint">กด <kbd>Enter</kbd> เพื่อเข้าสู่หน้าหลัก</span>
+  </footer>
+</div>
+
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+<script>
+(function () {
+  // Greeting by time of day, with the member's name when signed in.
+  const h = new Date().getHours();
+  const part = h < 5 ? 'ราตรีสวัสดิ์' : h < 12 ? 'สวัสดีตอนเช้า' : h < 17 ? 'สวัสดีตอนบ่าย' : h < 21 ? 'สวัสดีตอนเย็น' : 'ราตรีสวัสดิ์';
+  let name = '';
+  try {
+    const t = JSON.parse(localStorage.getItem('sb-czuqcewdobkobohavbwo-auth-token') || 'null');
+    const m = t?.user?.user_metadata || {};
+    name = m.username || m.custom_claims?.global_name || m.full_name || m.name || '';
+  } catch (e) {}
+  document.getElementById('hello').textContent = name ? `${part} · ${name}` : part;
+
+  // Drifting blocks: a quiet nod to the game we build for.
+  const box = document.getElementById('blocks');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    for (let i = 0; i < 16; i++) {
+      const b = document.createElement('i'), s = 10 + Math.random() * 26;
+      Object.assign(b.style, { width: s + 'px', height: s + 'px', left: Math.random() * 100 + '%',
+        animationDuration: 16 + Math.random() * 22 + 's', animationDelay: -Math.random() * 30 + 's', opacity: (0.3 + Math.random() * 0.7).toFixed(2) });
+      box.appendChild(b);
+    }
+  }
+
+  // Leaving: remember for this visit (the home page won't send you back here), fade out, go.
+  function go(href) {
+    try { sessionStorage.setItem('wx-welcomed', '1'); } catch (e) {}
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { location.href = href; return; }
+    document.body.classList.add('leaving');
+    setTimeout(() => { location.href = href; }, 380);
+  }
+  document.querySelectorAll('[data-enter]').forEach(a => a.addEventListener('click', e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault(); go(a.getAttribute('href'));
+  }));
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.closest('a,button')) go('/'); });
+})();
+</script>
+</body>
+</html>

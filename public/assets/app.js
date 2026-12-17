@@ -62,7 +62,7 @@
     const { data } = await sb.auth.getSession();
     document.documentElement.classList.toggle('signed-in', !!data.session);
     if (data.session && document.querySelector('[data-staff]')) {
-      try { const me = await storeApi('/api/staff/me'); document.documentElement.classList.toggle('is-staff', !!me.staff); } catch (e) {}
+      try { const me = await storeApi('/api/staff/me'); document.documentElement.classList.toggle('is-staff', !!me.staff); localStorage.setItem('wx-staff', me.staff ? '1' : '0'); } catch (e) {}
     }
   }
   sb?.auth.onAuthStateChange((_e, session) => document.documentElement.classList.toggle('signed-in', !!session));
