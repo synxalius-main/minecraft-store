@@ -1,3 +1,6 @@
 .preview/
 .shots/
 node_modules/
+.dev.vars
+.wrangler/
+.assets.gen.js

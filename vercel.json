@@ -3,13 +3,35 @@
   "redirects": [
     {
       "source": "/:path((?!api/).*)",
-      "has": [{ "type": "host", "value": "minecraft-store-alpha.vercel.app" }],
-      "destination": "https://worlex-group.vercel.app/:path",
+      "has": [
+        {
+          "type": "host",
+          "value": "minecraft-store-alpha.vercel.app"
+        }
+      ],
+      "destination": "https://worlex-group.maythawin-sae.workers.dev/:path",
+      "permanent": false
+    },
+    {
+      "source": "/:path((?!api/).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "worlex-group.vercel.app"
+        }
+      ],
+      "destination": "https://worlex-group.maythawin-sae.workers.dev/:path",
       "permanent": false
     }
   ],
   "rewrites": [
-    { "source": "/p/:id", "destination": "/api/index" },
-    { "source": "/api/(.*)", "destination": "/api/index" }
+    {
+      "source": "/p/:id",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    }
   ]
 }

@@ -1,22 +1,18 @@
 import express from 'express';
 import multer from 'multer';
-import fetch, { Blob, FormData } from 'node-fetch';
 import { createClient } from '@supabase/supabase-js';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import webpush from 'web-push';
 
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 const app = express();
 
 app.use(express.json());
 
 // CORS for other sites that share the store's accounts (e.g. the company site).
-// CORS_ORIGINS: comma-separated origins, e.g. "https://worlex-group.vercel.app".
+// CORS_ORIGINS: comma-separated origins, e.g. "https://worlex-group.maythawin-sae.workers.dev".
 // Only Bearer tokens are used (no cookies), so credentials are not allowed.
 const CORS_ORIGINS = String(process.env.CORS_ORIGINS || '')
   .split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
@@ -2252,7 +2248,7 @@ app.put('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) 
 // VAPID keys are generated once and kept in the private staff bucket (or VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY env).
 // Each user's browser subscriptions live in _push/<userId>.json. A send never blocks or fails the request that caused it.
 const VAPID_PATH = '_site/vapid.json';
-const PUSH_SUBJECT = 'https://worlex-group.vercel.app';
+const PUSH_SUBJECT = 'https://worlex-group.maythawin-sae.workers.dev';
 let vapidKeys = null;
 async function readJson(objectPath) {
   const { data, error } = await supabase.storage.from(STAFF_BUCKET).download(objectPath);
