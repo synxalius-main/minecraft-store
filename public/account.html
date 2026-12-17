@@ -43,7 +43,6 @@
   const code = id => 'C-' + String(id).replace(/-/g, '').slice(0, 8).toUpperCase();
   const PROVIDERS = [
     { id: 'discord', name: 'Discord', icon: 'discord' },
-    { id: 'google', name: 'Google', icon: 'google' },
     { id: 'email', name: 'อีเมลและรหัสผ่าน', icon: 'mail' }
   ];
   let recovering = location.hash.includes('recovery') || location.hash.includes('type=recovery');

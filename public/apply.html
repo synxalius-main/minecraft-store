@@ -219,7 +219,7 @@
     if (!s.session) {
       $('#app').innerHTML = `
         <section class="box apply-login"><h2>เข้าสู่ระบบก่อนสมัคร</h2>
-        <p class="muted" style="margin:0 0 20px">ใช้บัญชีเดียวกับร้านค้า สมัครด้วย Discord หรือ Google ได้ภายในไม่ถึงนาที แล้วกลับมากรอกใบสมัครที่หน้านี้</p>
+        <p class="muted" style="margin:0 0 20px">ใช้บัญชีเดียวกับร้านค้า สมัครด้วย Discord หรืออีเมลได้ภายในไม่ถึงนาที แล้วกลับมากรอกใบสมัครที่หน้านี้</p>
         <a class="btn btn-white" href="/login?next=/apply" data-icon="discord">เข้าสู่ระบบเพื่อสมัครงาน</a></section>
         <div class="dept-pick" style="margin-top:20px">${Object.entries(DEPT_INFO).map(([id, t]) => `<div class="dept-opt static"><span><b>${{ exec: 'แผนกบริหาร', hr: 'แผนกทรัพยากรบุคคล', game_dev: 'แผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ' }[id]}</b><small>${t}</small></span></div>`).join('')}</div>`;
       App.fillIcons($('#app'));
