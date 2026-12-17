@@ -25,6 +25,7 @@
 <script src="/assets/vendor/supabase.js"></script>
 <script src="/assets/config.js"></script>
 <script src="/assets/app.js"></script>
+<script src="/assets/push.js" defer></script>
 <script>
 (function () {
   const { sb, $, esc, storeApi, ICONS } = App;
@@ -1193,6 +1194,7 @@
     if (!pushSupported || Notification.permission !== 'granted') return false;
     const reg = await navigator.serviceWorker.getRegistration('/'); return !!(reg && await reg.pushManager.getSubscription());
   }
+  window.addEventListener('wx-push', () => renderPushHead());
   async function renderPushHead() {
     const el = $('#pushHead'); if (!el) return;
     if (!pushSupported) { el.innerHTML = isIOS ? `<button class="btn" type="button" id="pushIos">${ic('bell')}แจ้งเตือน</button>` : ''; $('#pushIos')?.addEventListener('click', () => confirmModal('แจ้งเตือนบน iPhone / iPad', 'แตะปุ่มแชร์ใน Safari → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดเว็บจากไอคอนบนหน้าจอโฮม จากนั้นกดเปิดการแจ้งเตือนที่หน้านี้อีกครั้ง (iOS 16.4 ขึ้นไป)', 'เข้าใจแล้ว')); return; }
