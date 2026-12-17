@@ -111,7 +111,7 @@ async function optionalAuth(req, res, next) {
   next();
 }
 
-const sanitizeFilename = (name) => String(name || 'file').replace(/[^a-zA-Z0-9.\-_]+/g, '_').slice(-120);
+const sanitizeFilename = (name) => String(name || 'file').replace(/[^a-zA-Z0-9.\-_]+/g, '_').replace(/\.{2,}/g, '.').slice(-120);
 const randomId = () => Math.random().toString(36).slice(2, 10);
 
 // Authenticated API responses must never be cached by the browser, a proxy or the service worker.
@@ -2699,13 +2699,44 @@ app.post('/api/staff/meetings/:id/:action', requireAuth, requireStaff, async (re
 });
 
 // ---------- meeting minutes (one per meeting; executive department writes, all staff read) ----------
-const MINUTES_COLS = 'id, meeting_id, summary, decisions, attendees, actions, author_id, author_name, updated_by_name, created_at, updated_at';
+const MINUTES_COLS = 'id, meeting_id, summary, decisions, attendees, actions, author_id, author_name, updated_by_name, created_at, updated_at, attachments';
+const MINUTES_COLS_OLD = MINUTES_COLS.replace(', attachments', '');
+// Until the attachments column exists, minutes keep working without files. build(cols, legacy) runs the query.
+async function minutesQ(build, files = 0) {
+  let r = await build(MINUTES_COLS, false);
+  if (r.error?.code === '42703') {
+    if (files) throw new HttpError(503, 'ยังแนบไฟล์ในสรุปประชุมไม่ได้ (ฐานข้อมูลยังไม่อัปเดต) — ลบไฟล์แนบออกแล้วบันทึกก่อน');
+    r = await build(MINUTES_COLS_OLD, true);
+  }
+  return r;
+}
+const noFiles = (row, legacy) => { if (!legacy) return row; const { attachments, ...rest } = row; return rest; };
+// Files of a minutes record: ones already on it are kept as saved; new ones must be the caller's own uploads (POST /api/staff/uploads).
+async function cleanMinuteFiles(body, req, existing = []) {
+  const files = Array.isArray(body.attachments) ? body.attachments : [];
+  if (files.length > MAX_STAFF_FILES) throw new HttpError(400, `แนบได้ไม่เกิน ${MAX_STAFF_FILES} ไฟล์`);
+  const old = new Map(existing.map(a => [a.path, a]));
+  const out = [], seen = new Set();
+  for (const f of files) {
+    const p = String(f?.path || '');
+    if (seen.has(p)) continue;
+    seen.add(p);
+    if (old.has(p)) { out.push(old.get(p)); continue; }
+    if (!p.startsWith(`staff/${req.user.id}/`) || p.includes('..')) throw new HttpError(400, 'ไฟล์แนบไม่ถูกต้อง');
+    const info = await objectInfo(STAFF_BUCKET, p);
+    if (!info) throw new HttpError(400, 'ไม่พบไฟล์ที่อัปโหลด ลองอัปโหลดใหม่');
+    if (info.size > MAX_STAFF_FILE_BYTES) { await removeObjects(STAFF_BUCKET, [p]); throw new HttpError(400, 'ไฟล์ใหญ่เกินกำหนด'); }
+    out.push({ path: p, name: String(f.name || p.split('/').pop()).slice(0, 150), size: info.size, type: info.mimetype || 'application/octet-stream' });
+  }
+  return out;
+}
 const canWriteMinutes = (req) => isExecMember(req.staffRank, req.staff) && req.staff?.position !== 'intern';
 const minutesOut = (r, m, req) => ({
   id: r.id, meetingId: r.meeting_id, meeting: m ? meetingOut(m) : null,
   summary: r.summary, decisions: r.decisions || '',
   attendees: Array.isArray(r.attendees) ? r.attendees : [], actions: (Array.isArray(r.actions) ? r.actions : []).map((a, i) => ({ ...a, index: i,
     canToggle: canWriteMinutes(req) || (!!a.ownerId && a.ownerId === req.user.id) })),
+  attachments: (Array.isArray(r.attachments) ? r.attachments : []).map(a => ({ path: a.path, name: a.name, size: a.size, type: a.type, kind: fileKind(a.type) })),
   author: r.author_name, authorId: r.author_id, updatedBy: r.updated_by_name || null, createdAt: r.created_at, updatedAt: r.updated_at,
   canEdit: canWriteMinutes(req)
 });
@@ -2761,7 +2792,7 @@ async function notifyMinutes(row, meeting, kind, prevOwners = new Set()) {
 
 app.get('/api/staff/minutes', requireAuth, requireStaff, async (req, res) => {
   try {
-    const { data: rows, error } = await supabase.from('staff_meeting_minutes').select(MINUTES_COLS).order('created_at', { ascending: false }).limit(200);
+    const { data: rows, error } = await minutesQ(cols => supabase.from('staff_meeting_minutes').select(cols).order('created_at', { ascending: false }).limit(200));
     if (error) throw error;
     const ids = (rows || []).map(r => r.meeting_id);
     const since = new Date(Date.now() - 365 * 864e5).toISOString();
@@ -2774,10 +2805,12 @@ app.get('/api/staff/minutes', requireAuth, requireStaff, async (req, res) => {
     if (hist.error) throw hist.error;
     const byId = new Map((linked.data || []).map(m => [m.id, m]));
     const taken = new Set(ids);
+    const minutes = (rows || []).map(r => minutesOut(r, byId.get(r.meeting_id), req)).sort((a, b) => (b.meeting?.startsAt || '').localeCompare(a.meeting?.startsAt || ''));
+    await signAttachments(minutes);
     res.set('Cache-Control', 'no-store');
     res.json({
-      canWrite: canWriteMinutes(req),
-      minutes: (rows || []).map(r => minutesOut(r, byId.get(r.meeting_id), req)).sort((a, b) => (b.meeting?.startsAt || '').localeCompare(a.meeting?.startsAt || '')),
+      canWrite: canWriteMinutes(req), maxFileMb: MAX_STAFF_FILE_BYTES / 1048576, maxFiles: MAX_STAFF_FILES,
+      minutes,
       meetings: (hist.data || []).map(m => ({ ...meetingOut(m), hasMinutes: taken.has(m.id) }))
     });
   } catch (error) { sendError(res, error, 'Could not load meeting minutes.'); }
@@ -2788,21 +2821,24 @@ app.post('/api/staff/minutes', requireAuth, requireStaff, async (req, res) => {
     if (!canWriteMinutes(req)) throw new HttpError(403, 'เขียนสรุปประชุมได้เฉพาะแผนกบริหาร');
     const meeting = await minutesMeeting(Number(req.body.meetingId));
     const fields = await cleanMinutes(req.body);
+    const attachments = await cleanMinuteFiles(req.body, req);
     const name = req.staff.display_name || nameFromUser(req.user);
-    const { data, error } = await supabase.from('staff_meeting_minutes')
-      .insert([{ meeting_id: meeting.id, ...fields, author_id: req.user.id, author_name: name }]).select(MINUTES_COLS).single();
+    const row = { meeting_id: meeting.id, ...fields, attachments, author_id: req.user.id, author_name: name };
+    const { data, error } = await minutesQ((cols, legacy) => supabase.from('staff_meeting_minutes').insert([noFiles(row, legacy)]).select(cols).single(), attachments.length);
     if (error) {
       if (error.code === '23505') throw new HttpError(409, 'การประชุมนี้มีสรุปแล้ว แก้ไขจากสรุปเดิมได้เลย');
       if (error.code === '42P01' || error.code === 'PGRST205') throw new HttpError(503, 'ระบบสรุปประชุมยังไม่พร้อม (ฐานข้อมูลยังไม่อัปเดต)');
       throw error;
     }
     notifyMinutes(data, meeting, 'new');
-    res.json({ success: true, minutes: minutesOut(data, meeting, req) });
+    const out = minutesOut(data, meeting, req);
+    await signAttachments([out]);
+    res.json({ success: true, minutes: out });
   } catch (error) { sendError(res, error, 'Could not save the minutes.'); }
 });
 
 async function minutesById(id) {
-  const { data, error } = await supabase.from('staff_meeting_minutes').select(MINUTES_COLS).eq('id', id).maybeSingle();
+  const { data, error } = await minutesQ(cols => supabase.from('staff_meeting_minutes').select(cols).eq('id', id).maybeSingle());
   if (error) throw error;
   if (!data) throw new HttpError(404, 'ไม่พบสรุปประชุมนี้');
   return data;
@@ -2816,13 +2852,20 @@ app.put('/api/staff/minutes/:id', requireAuth, requireStaff, async (req, res) =>
     // "Done" ticks belong to the checkbox endpoint: keep the saved state of items that are still there.
     const before = Array.isArray(cur.actions) ? cur.actions : [];
     fields.actions = fields.actions.map(a => ({ ...a, done: !!before.find(p => p.text === a.text && (p.ownerId || null) === a.ownerId)?.done }));
-    const { data, error } = await supabase.from('staff_meeting_minutes')
-      .update({ ...fields, updated_by_name: req.staff.display_name || nameFromUser(req.user), updated_at: new Date().toISOString() })
-      .eq('id', cur.id).select(MINUTES_COLS).maybeSingle();
+    const had = Array.isArray(cur.attachments) ? cur.attachments : [];
+    // Without "attachments" in the body (older pages), the saved files stay as they are.
+    const attachments = Array.isArray(req.body.attachments) ? await cleanMinuteFiles(req.body, req, had) : had;
+    const upd = { ...fields, attachments, updated_by_name: req.staff.display_name || nameFromUser(req.user), updated_at: new Date().toISOString() };
+    const { data, error } = await minutesQ((cols, legacy) => supabase.from('staff_meeting_minutes')
+      .update(noFiles(upd, legacy)).eq('id', cur.id).select(cols).maybeSingle(), attachments.length);
     if (error) throw error;
+    const kept = new Set(attachments.map(a => a.path));
+    removeObjects(STAFF_BUCKET, had.map(a => a.path).filter(p => !kept.has(p))).catch(() => {});
     const { data: meeting } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('id', cur.meeting_id).maybeSingle();
     notifyMinutes(data, meeting || { title: 'การประชุม', starts_at: cur.created_at }, 'edit', new Set((cur.actions || []).map(a => a.ownerId).filter(Boolean)));
-    res.json({ success: true, minutes: minutesOut(data, meeting, req) });
+    const out = minutesOut(data, meeting, req);
+    await signAttachments([out]);
+    res.json({ success: true, minutes: out });
   } catch (error) { sendError(res, error, 'Could not update the minutes.'); }
 });
 
@@ -2834,10 +2877,12 @@ app.post('/api/staff/minutes/:id/actions/:index', requireAuth, requireStaff, asy
     if (!Number.isInteger(i) || !list[i]) throw new HttpError(404, 'ไม่พบงานนี้');
     if (!canWriteMinutes(req) && list[i].ownerId !== req.user.id) throw new HttpError(403, 'ติ๊กได้เฉพาะงานของคุณ');
     list[i] = { ...list[i], done: !!req.body.done };
-    const { data, error } = await supabase.from('staff_meeting_minutes').update({ actions: list }).eq('id', cur.id).select(MINUTES_COLS).maybeSingle();
+    const { data, error } = await minutesQ(cols => supabase.from('staff_meeting_minutes').update({ actions: list }).eq('id', cur.id).select(cols).maybeSingle());
     if (error) throw error;
     const { data: meeting } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('id', cur.meeting_id).maybeSingle();
-    res.json({ success: true, minutes: minutesOut(data, meeting, req) });
+    const out = minutesOut(data, meeting, req);
+    await signAttachments([out]);
+    res.json({ success: true, minutes: out });
   } catch (error) { sendError(res, error, 'Could not update the action item.'); }
 });
 
@@ -2847,6 +2892,8 @@ app.delete('/api/staff/minutes/:id', requireAuth, requireStaff, async (req, res)
     if (!(req.staffRank <= 2 || cur.author_id === req.user.id)) throw new HttpError(403, 'ลบได้เฉพาะผู้เขียน ประธาน หรือรองประธาน');
     const { error } = await supabase.from('staff_meeting_minutes').delete().eq('id', cur.id);
     if (error) throw error;
+    const files = (Array.isArray(cur.attachments) ? cur.attachments : []).map(a => a.path);
+    if (files.length) removeObjects(STAFF_BUCKET, files).catch(() => {});
     res.json({ success: true });
   } catch (error) { sendError(res, error, 'Could not delete the minutes.'); }
 });

@@ -1032,13 +1032,14 @@
         <div class="meet-when"><span class="meet-day">${d.toLocaleDateString('th-TH', { day: 'numeric' })}</span><span class="meet-mon">${d.toLocaleDateString('th-TH', { month: 'short', year: '2-digit' })}</span><span class="mono small">${time(mt.startsAt)}</span></div>
         <div class="grow"><h3>${esc(mt.title)}</h3>
           <small class="muted">${mt.host ? `ประธานการประชุม ${esc(mt.host)} · ` : ''}บันทึกโดย ${esc(m.author)}${m.updatedBy ? ` · แก้ไขล่าสุดโดย ${esc(m.updatedBy)}` : ''}</small>
-          <div class="min-meta">${m.attendees.length ? `<span class="pill pill-dim">${ic('users', 'xs')}${m.attendees.length} คน</span>` : ''}${m.actions.length ? `<span class="pill ${done === m.actions.length ? 'pill-white' : ''}">${ic('check', 'xs')}งาน ${done}/${m.actions.length}</span>` : ''}${m.decisions ? '<span class="pill pill-dim">มีมติ</span>' : ''}</div>
+          <div class="min-meta">${m.attendees.length ? `<span class="pill pill-dim">${ic('users', 'xs')}${m.attendees.length} คน</span>` : ''}${m.actions.length ? `<span class="pill ${done === m.actions.length ? 'pill-white' : ''}">${ic('check', 'xs')}งาน ${done}/${m.actions.length}</span>` : ''}${m.decisions ? '<span class="pill pill-dim">มีมติ</span>' : ''}${m.attachments?.length ? `<span class="pill pill-dim">${ic('clip', 'xs')}${m.attachments.length} ไฟล์</span>` : ''}</div>
           ${open ? '' : `<p class="min-peek">${esc(m.summary.slice(0, 180))}${m.summary.length > 180 ? '…' : ''}</p>`}
         </div>${ic('chevron', 'chev')}
       </button>
       ${open ? `<div class="min-body">
         <section><h4>สรุปการประชุม</h4><div class="sub-body">${esc(m.summary)}</div></section>
         ${m.decisions ? `<section><h4>มติที่ประชุม</h4><div class="sub-body">${esc(m.decisions)}</div></section>` : ''}
+        ${m.attachments?.length ? `<section><h4>เอกสารสรุป</h4>${attachmentsHtml(m.attachments)}</section>` : ''}
         ${m.actions.length ? `<section><h4>งานที่ต้องทำ</h4><div class="min-acts">${m.actions.map(a => `<label class="min-act ${a.done ? 'done' : ''}"><input type="checkbox" class="chk" data-mtick="${m.id}:${a.index}" ${a.done ? 'checked' : ''} ${a.canToggle ? '' : 'disabled'}><span class="grow">${esc(a.text)}<small class="muted">${a.ownerName ? esc(a.ownerName) : 'ยังไม่มอบหมาย'}${a.due ? ` · กำหนด ${thDay(a.due)}` : ''}</small></span>${a.ownerId ? avatar(a.ownerName, byId(a.ownerId)?.avatarUrl, 'xs') : ''}</label>`).join('')}</div></section>` : ''}
         ${m.attendees.length ? `<section><h4>ผู้เข้าร่วม (${m.attendees.length})</h4><div class="min-people">${m.attendees.map(p => `<span class="min-person">${avatar(p.name, byId(p.id)?.avatarUrl, 'xs')}${esc(p.name)}</span>`).join('')}</div></section>` : ''}
         ${mt.agenda ? `<details class="min-agenda"><summary>วาระการประชุมที่นัดไว้</summary><div class="sub-body">${esc(mt.agenda)}</div></details>` : ''}
@@ -1051,6 +1052,8 @@
     const people = members.slice().sort((a, b) => a.name.localeCompare(b.name, 'th'));
     let acts = cur ? cur.actions.map(a => ({ text: a.text, ownerId: a.ownerId || '', due: a.due || '' })) : [];
     const chosen = new Set(cur ? cur.attendees.map(a => a.id) : []);
+    let kept = cur ? (cur.attachments || []).slice() : [], pending = [];
+    const lim = { maxFiles: minutesData?.maxFiles || fileLimits.maxFiles, maxFileMb: minutesData?.maxFileMb || fileLimits.maxFileMb };
     const opt = m => `<option value="${m.id}" ${m.hasMinutes ? 'disabled' : ''} ${meetingId === m.id ? 'selected' : ''}>${esc(m.title)} — ${fmtMeet(m.startsAt)} · ${esc(m.statusTh)}${m.hasMinutes ? ' (มีสรุปแล้ว)' : ''}</option>`;
     openModal({ title: cur ? 'แก้ไขสรุปประชุม' : 'เขียนสรุปประชุม', submit: cur ? 'บันทึก' : 'บันทึกสรุป', wide: true,
       body: `
@@ -1059,10 +1062,13 @@
           : `<p class="form-msg err" style="margin:0">ยังไม่มีการประชุมในประวัติที่รอสรุป — เปิดหรือนัดประชุมที่เมนู "ประชุม" ก่อน</p>`}
         <label class="field"><span>สรุปการประชุม <i>*</i></span><textarea name="summary" rows="6" maxlength="8000" required placeholder="ประเด็นที่คุยกัน ข้อมูลที่แจ้ง ความคืบหน้า">${esc(cur?.summary || '')}</textarea></label>
         <label class="field"><span>มติที่ประชุม</span><textarea name="decisions" rows="3" maxlength="4000" placeholder="สิ่งที่ตกลงกัน (ไม่บังคับ)">${esc(cur?.decisions || '')}</textarea></label>
+        <div class="field"><span>เอกสารสรุป (ไม่บังคับ)</span>
+          <label class="drop" id="mDrop"><input type="file" id="mFiles" multiple hidden>${ic('clip')}<b>แนบไฟล์เอกสารสรุป</b><small>PDF, Word, สไลด์, รูปภาพ ฯลฯ · ลากมาวางหรือคลิกเพื่อเลือก · สูงสุด ${lim.maxFiles} ไฟล์ ไฟล์ละไม่เกิน ${lim.maxFileMb} MB</small></label>
+          <div class="pending" id="mPending"></div></div>
         <div class="field"><span>งานที่ต้องทำ</span><div id="actRows" class="act-rows"></div><button type="button" class="btn btn-sm" id="addAct" style="justify-self:start">${ic('plus', 'xs')}เพิ่มงาน</button></div>
         <div class="field"><span>ผู้เข้าร่วม <button type="button" class="link small" id="pickAll">เลือกทั้งหมด</button></span>
           <div class="min-pick">${people.map(p => `<label><input type="checkbox" name="att" value="${esc(p.userId)}" ${chosen.has(p.userId) ? 'checked' : ''}><span>${avatar(p.name, p.avatarUrl, 'xs')}${esc(p.name)}</span></label>`).join('')}</div></div>`,
-      onOpen: form => {
+      onOpen: (form, setMsg) => {
         const ownerOpts = sel => `<option value="">ผู้รับผิดชอบ</option>${people.map(p => `<option value="${esc(p.userId)}" ${sel === p.userId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}`;
         const draw = () => {
           $('#actRows').innerHTML = acts.map((a, i) => `<div class="act-row">
@@ -1076,6 +1082,27 @@
         draw();
         $('#addAct').addEventListener('click', () => { if (acts.length >= 30) return; acts.push({ text: '', ownerId: '', due: '' }); draw(); $$('#actRows [data-k="text"]').pop()?.focus(); });
         $('#pickAll').addEventListener('click', () => { const boxes = $$('[name="att"]', form); const all = boxes.every(b => b.checked); boxes.forEach(b => { b.checked = !all; }); });
+        const drawFiles = () => {
+          $('#mPending').innerHTML = kept.map((a, i) => `<div class="pfile"><span>${fileIcon(a)}</span><span class="pname">${esc(a.name)}</span><small class="muted">${fmtSize(a.size || 0)} · แนบไว้แล้ว</small><button type="button" class="icon-btn sm" data-unkeep="${i}" aria-label="เอาไฟล์นี้ออก">${ic('x')}</button></div>`).join('')
+            + pending.map((f, i) => `<div class="pfile"><span>${fileIcon(f)}</span><span class="pname">${esc(f.name)}</span><small class="muted">${fmtSize(f.size)}</small><button type="button" class="icon-btn sm" data-unpick="${i}" aria-label="เอาไฟล์นี้ออก">${ic('x')}</button></div>`).join('');
+          $$('#mPending [data-unkeep]').forEach(b => b.addEventListener('click', () => { kept.splice(Number(b.dataset.unkeep), 1); drawFiles(); }));
+          $$('#mPending [data-unpick]').forEach(b => b.addEventListener('click', () => { pending.splice(Number(b.dataset.unpick), 1); drawFiles(); }));
+        };
+        const pickFiles = list => {
+          setMsg('');
+          for (const f of list) {
+            if (kept.length + pending.length >= lim.maxFiles) { setMsg(`แนบได้ไม่เกิน ${lim.maxFiles} ไฟล์`, 'err'); break; }
+            if (f.size > lim.maxFileMb * 1048576) { setMsg(`${f.name} ใหญ่เกิน ${lim.maxFileMb} MB`, 'err'); continue; }
+            if (f.size) pending.push(f);
+          }
+          drawFiles();
+        };
+        $('#mFiles').addEventListener('change', e => { pickFiles([...e.target.files]); e.target.value = ''; });
+        const mDrop = $('#mDrop');
+        ['dragenter', 'dragover'].forEach(ev => mDrop.addEventListener(ev, e => { e.preventDefault(); mDrop.classList.add('over'); }));
+        ['dragleave', 'drop'].forEach(ev => mDrop.addEventListener(ev, e => { e.preventDefault(); mDrop.classList.remove('over'); }));
+        mDrop.addEventListener('drop', e => pickFiles([...(e.dataTransfer?.files || [])]));
+        drawFiles();
         const sel = form.meeting;
         const showAgenda = () => { const m = meetings.find(x => x.id === Number(sel.value)); $('#minAgenda').textContent = m ? `วาระ: ${m.agenda.slice(0, 160)}${m.agenda.length > 160 ? '…' : ''} · โดย ${m.host}` : ''; };
         sel?.addEventListener('change', showAgenda); if (sel) showAgenda();
@@ -1085,6 +1112,19 @@
           attendees: $$('[name="att"]:checked', form).map(b => b.value), actions: acts.filter(a => a.text.trim()).map(a => ({ text: a.text.trim(), ownerId: a.ownerId || null, due: a.due || null })) };
         if (!cur) { if (!form.meeting?.value) { setMsg('เลือกการประชุมจากประวัติ', 'err'); return false; } body.meetingId = Number(form.meeting.value); }
         if (!body.summary) { setMsg('ใส่สรุปการประชุม', 'err'); return false; }
+        body.attachments = kept.map(a => ({ path: a.path, name: a.name }));
+        // Upload one by one; a file that made it is moved to "kept", so a retry after an error doesn't send it twice.
+        const total = pending.length;
+        while (pending.length) {
+          const f = pending[0];
+          setMsg(`กำลังอัปโหลด ${total - pending.length + 1}/${total}: ${f.name}`);
+          const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
+          const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
+          if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
+          kept.push({ path: up.path, name: f.name, size: f.size, type: f.type }); body.attachments.push({ path: up.path, name: f.name });
+          pending.shift();
+        }
+        setMsg('กำลังบันทึก...');
         const r = await api(cur ? `/api/staff/minutes/${cur.id}` : '/api/staff/minutes', { method: cur ? 'PUT' : 'POST', body: JSON.stringify(body) });
         toast(cur ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกสรุปประชุมแล้ว · แจ้งเตือนพนักงานแล้ว');
         minOpen.add(r.minutes.id);
