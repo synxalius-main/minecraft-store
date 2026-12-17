@@ -1231,6 +1231,7 @@ const OMISE_METHOD_NAMES = {
 };
 const OMISE_METHODS = String(process.env.OMISE_METHODS || 'promptpay').split(',').map(s => s.trim()).filter(m => OMISE_METHOD_NAMES[m]);
 const CHARGE_ID_RE = /^chrg_[A-Za-z0-9_]+$/;
+const OMISE_MIN_SATANG = 2000; // Omise's smallest charge and transfer: ฿20
 
 async function omise(method, path, body) {
   if (!OMISE_ON) throw new HttpError(503, 'ยังไม่ได้เปิดใช้ Omise');
@@ -1242,6 +1243,9 @@ async function omise(method, path, body) {
   const data = await res.json().catch(() => null);
   if (!res.ok || !data || data.object === 'error') {
     console.error('Omise', method, path, res.status, data?.code, data?.message);
+    if (data?.code === 'not_authorized' && /^\/(recipients|transfers)/.test(path)) {
+      throw new HttpError(403, 'บัญชี Omise ยังไม่ได้เปิดสิทธิ์โอนเงินผ่าน API (Recipients/Transfers) — ติดต่อ Omise ให้เปิดก่อน หรือโอนเองแล้วบันทึกแบบไม่ติ๊ก Omise');
+    }
     throw new HttpError(res.status >= 500 || !data ? 502 : 400, data?.message ? `Omise: ${data.message}` : 'ติดต่อ Omise ไม่สำเร็จ ลองใหม่อีกครั้ง');
   }
   return data;
@@ -1252,7 +1256,7 @@ const chargeOut = (row, ch) => {
     chargeId: row.charge_id, purpose: row.purpose, method: row.method, amount: Number(row.amount),
     status: row.fulfilled_at ? 'successful' : row.status,
     qr: sc ? `/api/omise/charges/${row.charge_id}/qr` : null,
-    authorizeUri: ch?.authorize_uri || null, expiresAt: ch?.expires_at || null,
+    authorizeUri: sc ? null : ch?.authorize_uri || null, expiresAt: ch?.expires_at || null,
     purchasedIds: row.purpose === 'cart' && row.fulfilled_at ? (row.items || []).map(i => String(i.id)) : undefined,
     failure: row.failure || null, test: OMISE_TEST
   };
@@ -1329,6 +1333,7 @@ app.post('/api/omise/charge', requireAuth, async (req, res) => {
       amount = quote.total;
       description = quote.paid.map(p => p.name).join(', ').slice(0, 250);
     }
+    if (toSatang(amount) < OMISE_MIN_SATANG) throw new HttpError(400, `ยอดขั้นต่ำสำหรับการจ่ายผ่าน Omise คือ ฿${OMISE_MIN_SATANG / 100} — ยอดที่ต่ำกว่านี้ใช้ MC Wallet แทน`);
     const back = `https://${req.get("host")}/shop?omise=1`;
     const ch = await omise('POST', '/charges', {
       amount: toSatang(amount), currency: 'thb', description,
@@ -1370,7 +1375,9 @@ app.get('/api/omise/charges/:id/qr', requireAuth, async (req, res) => {
     const ch = await omise('GET', `/charges/${row.charge_id}`);
     const uri = ch.source?.scannable_code?.image?.download_uri;
     if (!uri || !uri.startsWith(OMISE_API + '/')) throw new HttpError(404, 'ไม่มี QR สำหรับรายการนี้');
-    const img = await fetch(uri, { headers: { Authorization: 'Basic ' + Buffer.from(OMISE_SKEY + ':').toString('base64') } });
+    let img = await fetch(uri, { headers: { Authorization: 'Basic ' + Buffer.from(OMISE_SKEY + ':').toString('base64') }, redirect: 'manual' });
+    const loc = img.headers.get('location');
+    if (img.status >= 300 && img.status < 400 && /^https:\/\//.test(loc || '')) img = await fetch(loc);
     if (!img.ok) throw new HttpError(502, 'โหลด QR ไม่สำเร็จ');
     res.set('Content-Type', img.headers.get('content-type') || 'image/svg+xml');
     res.set('Cache-Control', 'private, max-age=600');
@@ -2956,6 +2963,7 @@ app.post('/api/revenue/payouts', requireAuth, requireRevenueAdmin, async (req, r
     const note = String(req.body?.note || '').trim().slice(0, 300);
     const viaOmise = req.body?.via === 'omise';
     let recipient = null;
+    if (viaOmise && toSatang(amount) < OMISE_MIN_SATANG) throw new HttpError(400, `โอนผ่าน Omise ได้ขั้นต่ำ ฿${OMISE_MIN_SATANG / 100}`);
     if (viaOmise) recipient = await omiseRecipientFor(holder);
     const { data, error } = await supabase.rpc('revenue_payout', {
       p_holder: holder, p_amount: amount, p_reference: reference, p_note: note, p_paid_by: req.user.id, p_paid_by_name: nameFromUser(req.user)
