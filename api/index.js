@@ -1934,13 +1934,48 @@ app.get('/api/staff/attendance', requireAuth, requireStaff, async (req, res) => 
 
 // ---------- work submissions (the executive department is notified at once) ----------
 const SUB_STATUS = { submitted: 'ส่งแล้ว', reviewed: 'รับทราบแล้ว', approved: 'อนุมัติ', revise: 'ให้แก้ไข' };
+// Files attached to submissions live in a private bucket; viewers get short-lived signed links.
+const STAFF_BUCKET = 'staff-files';
+const MAX_STAFF_FILE_BYTES = (Number(process.env.MAX_STAFF_FILE_MB) || 50) * 1024 * 1024;
+const MAX_STAFF_FILES = 10;
+const BLOCKED_EXTS = ['.exe', '.msi', '.bat', '.cmd', '.com', '.scr', '.ps1', '.vbs', '.lnk', '.reg', '.hta', '.cpl'];
+const fileKind = (type) => /^image\//.test(type) ? 'image' : /^video\//.test(type) ? 'video' : /^audio\//.test(type) ? 'audio' : 'file';
+let staffBucketReady = false;
+async function ensureStaffBucket() {
+  if (staffBucketReady) return;
+  const { data } = await supabase.storage.getBucket(STAFF_BUCKET);
+  if (!data) {
+    const { error } = await supabase.storage.createBucket(STAFF_BUCKET, { public: false });
+    if (error && !/exist/i.test(error.message || '')) throw error;
+  }
+  staffBucketReady = true;
+}
+// Adds a signed link to every attachment (inline for images/video/audio, download for other files).
+async function signAttachments(list) {
+  const all = list.flatMap(s => s.attachments || []);
+  if (!all.length) return;
+  await Promise.all(all.map(async a => {
+    const opts = a.kind === 'file' ? { download: a.name } : undefined;
+    const { data } = await supabase.storage.from(STAFF_BUCKET).createSignedUrl(a.path, 3600, opts);
+    a.url = data?.signedUrl || null;
+  }));
+}
 const subOut = (s, me) => ({ id: s.id, userId: s.user_id, name: s.sender_name, department: s.department, departmentTh: DEPARTMENTS[s.department]?.th || null,
   title: s.title, body: s.body, link: s.link, status: s.status, statusTh: SUB_STATUS[s.status], reviewNote: s.review_note,
-  reviewedAt: s.reviewed_at, at: s.created_at, mine: s.user_id === me });
-const SUB_COLS = 'id, user_id, sender_name, department, title, body, link, status, review_note, reviewed_at, created_at';
+  reviewedAt: s.reviewed_at, at: s.created_at, mine: s.user_id === me,
+  attachments: (Array.isArray(s.attachments) ? s.attachments : []).map(a => ({ path: a.path, name: a.name, size: a.size, type: a.type, kind: fileKind(a.type) })) });
+const SUB_COLS = 'id, user_id, sender_name, department, title, body, link, status, review_note, reviewed_at, created_at, attachments';
+const SUB_COLS_OLD = SUB_COLS.replace(', attachments', '');
+// Until the attachments column exists, keep submissions working without files.
+async function selectSubs(build) {
+  let r = await build(SUB_COLS);
+  if (r.error?.code === '42703') r = await build(SUB_COLS_OLD);
+  return r;
+}
 
 async function notifyExecutives(sub) {
-  const text = `📥 ส่งงานใหม่ #${sub.id}: ${sub.title}\nจาก ${sub.sender_name}${DEPARTMENTS[sub.department] ? ` (${DEPARTMENTS[sub.department].th})` : ''}`;
+  const files = Array.isArray(sub.attachments) ? sub.attachments.length : 0;
+  const text = `📥 ส่งงานใหม่ #${sub.id}: ${sub.title}\nจาก ${sub.sender_name}${DEPARTMENTS[sub.department] ? ` (${DEPARTMENTS[sub.department].th})` : ''}${files ? `\nแนบ ${files} ไฟล์` : ''}`;
   const { error } = await supabase.from('staff_messages').insert([{ channel: 'exec', user_id: null, sender_name: 'ระบบส่งงาน', body: text.slice(0, 2000) }]);
   if (error) console.error('notify exec room:', error.message);
   // Optional: also post to a Discord channel of the executive department.
@@ -1952,19 +1987,40 @@ async function notifyExecutives(sub) {
   }
 }
 
+// Step 1 of attaching a file: a signed upload URL, so the browser sends the file straight to storage
+// (any type except programs that run on Windows; up to MAX_STAFF_FILE_MB each).
+app.post('/api/staff/uploads', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const filename = String(req.body.filename || 'file');
+    const size = Number(req.body.size || 0);
+    const ext = path.extname(filename).toLowerCase();
+    if (BLOCKED_EXTS.includes(ext)) throw new HttpError(400, `ไม่รับไฟล์ ${ext} (ไฟล์โปรแกรม) — บีบอัดเป็น .zip ก่อน`);
+    if (!size) throw new HttpError(400, 'ไฟล์ว่างเปล่า');
+    if (size > MAX_STAFF_FILE_BYTES) throw new HttpError(400, `ไฟล์ใหญ่เกิน ${MAX_STAFF_FILE_BYTES / 1048576} MB — อัปโหลดไว้ที่อื่นแล้วใส่เป็นลิงก์แทน`);
+    await ensureStaffBucket();
+    const objectPath = `staff/${req.user.id}/${Date.now()}-${randomId()}-${sanitizeFilename(filename)}`;
+    const { data, error } = await supabase.storage.from(STAFF_BUCKET).createSignedUploadUrl(objectPath);
+    if (error) throw error;
+    res.json({ success: true, bucket: STAFF_BUCKET, path: data.path || objectPath, token: data.token });
+  } catch (error) { sendError(res, error, 'Could not start the upload.'); }
+});
+
 // ?after=<id>: only newer ones (used by executives to get notified).
 app.get('/api/staff/submissions', requireAuth, requireStaff, async (req, res) => {
   try {
     const scope = submissionScope(req.staffRank, req.staff);
     const after = Number(req.query.after || 0);
-    let q = supabase.from('staff_submissions').select(SUB_COLS);
-    if (!scope) q = q.eq('user_id', req.user.id);
-    else if (scope !== 'all') q = q.eq('department', scope);
-    q = after > 0 ? q.gt('id', after).order('id', { ascending: true }).limit(50) : q.order('id', { ascending: false }).limit(100);
-    const { data, error } = await q;
+    const { data, error } = await selectSubs(cols => {
+      let q = supabase.from('staff_submissions').select(cols);
+      if (!scope) q = q.eq('user_id', req.user.id);
+      else if (scope !== 'all') q = q.eq('department', scope);
+      return after > 0 ? q.gt('id', after).order('id', { ascending: true }).limit(50) : q.order('id', { ascending: false }).limit(100);
+    });
     if (error) throw error;
+    const list = (data || []).map(s => subOut(s, req.user.id));
+    await signAttachments(list);
     res.set('Cache-Control', 'no-store');
-    res.json({ scope: scope || 'mine', canReview: isReviewer(req.staffRank, req.staff), submissions: (data || []).map(s => subOut(s, req.user.id)) });
+    res.json({ scope: scope || 'mine', canReview: isReviewer(req.staffRank, req.staff), maxFileMb: MAX_STAFF_FILE_BYTES / 1048576, maxFiles: MAX_STAFF_FILES, submissions: list });
   } catch (error) { sendError(res, error, 'Could not load submissions.'); }
 });
 
@@ -1977,12 +2033,30 @@ app.post('/api/staff/submissions', requireAuth, requireStaff, async (req, res) =
     if (title.length > 120) throw new HttpError(400, 'หัวข้อยาวเกิน 120 ตัวอักษร');
     if (body.length > 4000) throw new HttpError(400, 'รายละเอียดยาวเกิน 4000 ตัวอักษร');
     if (link && (!/^https?:\/\/\S+$/i.test(link) || link.length > 500)) throw new HttpError(400, 'ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://');
-    if (!body && !link) throw new HttpError(400, 'ใส่รายละเอียดหรือลิงก์งานอย่างน้อยหนึ่งอย่าง');
+    // Files were uploaded straight to storage (POST /api/staff/uploads); check each one is the caller's and really there.
+    const files = Array.isArray(req.body.attachments) ? req.body.attachments : [];
+    if (files.length > MAX_STAFF_FILES) throw new HttpError(400, `แนบได้ไม่เกิน ${MAX_STAFF_FILES} ไฟล์`);
+    const attachments = [];
+    for (const f of files) {
+      const p = String(f?.path || '');
+      if (!p.startsWith(`staff/${req.user.id}/`) || p.includes('..')) throw new HttpError(400, 'ไฟล์แนบไม่ถูกต้อง');
+      const info = await objectInfo(STAFF_BUCKET, p);
+      if (!info) throw new HttpError(400, 'ไม่พบไฟล์ที่อัปโหลด ลองอัปโหลดใหม่');
+      if (info.size > MAX_STAFF_FILE_BYTES) { await removeObjects(STAFF_BUCKET, [p]); throw new HttpError(400, 'ไฟล์ใหญ่เกินกำหนด'); }
+      attachments.push({ path: p, name: String(f.name || p.split('/').pop()).slice(0, 150), size: info.size, type: info.mimetype || 'application/octet-stream' });
+    }
+    if (!body && !link && !attachments.length) throw new HttpError(400, 'ใส่รายละเอียด ลิงก์ หรือแนบไฟล์อย่างน้อยหนึ่งอย่าง');
     const row = { user_id: req.user.id, sender_name: req.staff.display_name || nameFromUser(req.user), department: deptOf(req.staff), title, body, link: link || null };
-    const { data, error } = await supabase.from('staff_submissions').insert([row]).select(SUB_COLS).single();
-    if (error) throw error;
+    if (attachments.length) row.attachments = attachments;
+    const { data, error } = await supabase.from('staff_submissions').insert([row]).select(attachments.length ? SUB_COLS : SUB_COLS_OLD).single();
+    if (error) {
+      if (error.code === '42703' || error.code === 'PGRST204') throw new HttpError(503, 'ระบบแนบไฟล์ยังไม่พร้อม (ฐานข้อมูลยังไม่อัปเดต) ส่งเป็นลิงก์ไปก่อน');
+      throw error;
+    }
     await notifyExecutives(data);
-    res.json({ success: true, submission: subOut(data, req.user.id) });
+    const out = subOut(data, req.user.id);
+    await signAttachments([out]);
+    res.json({ success: true, submission: out });
   } catch (error) { sendError(res, error, 'Could not submit the work.'); }
 });
 
@@ -1994,12 +2068,14 @@ app.post('/api/staff/submissions/:id/review', requireAuth, requireStaff, async (
     if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'รหัสงานไม่ถูกต้อง');
     if (!['reviewed', 'approved', 'revise'].includes(status)) throw new HttpError(400, 'สถานะไม่ถูกต้อง');
     const note = String(req.body.note || '').trim().slice(0, 1000) || null;
-    const { data, error } = await supabase.from('staff_submissions')
+    const { data, error } = await selectSubs(cols => supabase.from('staff_submissions')
       .update({ status, review_note: note, reviewed_by: req.user.id, reviewed_at: new Date().toISOString() })
-      .eq('id', id).select(SUB_COLS).maybeSingle();
+      .eq('id', id).select(cols).maybeSingle());
     if (error) throw error;
     if (!data) throw new HttpError(404, 'ไม่พบงานนี้');
-    res.json({ success: true, submission: subOut(data, req.user.id) });
+    const out = subOut(data, req.user.id);
+    await signAttachments([out]);
+    res.json({ success: true, submission: out });
   } catch (error) { sendError(res, error, 'Could not review the work.'); }
 });
 

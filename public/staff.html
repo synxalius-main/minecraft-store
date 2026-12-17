@@ -235,7 +235,9 @@
   }
 
   // ---------- work submissions ----------
-  let subs = [], subMax = 0;
+  let subs = [], subMax = 0, pending = [], fileLimits = { maxFileMb: 50, maxFiles: 10 };
+  const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const fileIcon = f => /^image\//.test(f.type) ? '🖼' : /^video\//.test(f.type) ? '🎬' : /^audio\//.test(f.type) ? '🎵' : '📄';
   const seenKey = () => 'worlex-sub-seen-' + me.staff.userId;
   const STATUS_CLASS = { submitted: '', reviewed: 'pill-dim', approved: 'pill-white', revise: 'pill-warn' };
   function updateBadge() {
@@ -247,6 +249,7 @@
   async function loadSubs() {
     const r = await api('/api/staff/submissions');
     subs = r.submissions; subMax = Math.max(0, ...subs.map(s => s.id));
+    if (r.maxFileMb) fileLimits = { maxFileMb: r.maxFileMb, maxFiles: r.maxFiles };
     if (!localStorage.getItem(seenKey())) localStorage.setItem(seenKey(), String(subMax));
     updateBadge();
   }
@@ -277,7 +280,13 @@
           <input id="sTitle" required maxlength="120" placeholder="หัวข้องาน">
           <input id="sLink" maxlength="500" placeholder="ลิงก์งาน เช่น Google Drive, GitHub (ไม่บังคับ)">
           <textarea id="sBody" rows="4" maxlength="4000" placeholder="รายละเอียดงาน"></textarea>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn-white" id="sBtn">ส่งงาน</button><small class="muted">แผนกบริหารจะได้รับแจ้งเตือนทันที</small></div>
+          <label class="drop" id="drop">
+            <input type="file" id="sFiles" multiple hidden>
+            <b>แนบรูปภาพ วิดีโอ หรือไฟล์</b>
+            <small class="muted">ลากไฟล์มาวาง หรือคลิกเพื่อเลือก · สูงสุด ${fileLimits.maxFiles} ไฟล์ ไฟล์ละไม่เกิน ${fileLimits.maxFileMb} MB</small>
+          </label>
+          <div id="pendingList" class="pending"></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn-white" id="sBtn">ส่งงาน</button><small class="muted" id="sHint">แผนกบริหารจะได้รับแจ้งเตือนทันที</small></div>
         </form>
         <p class="msg" id="sMsg" style="text-align:left"></p>
       </div>
@@ -286,11 +295,42 @@
         <div id="subList" style="margin-top:14px">${subs.map(subCard).join('') || '<p class="note">ยังไม่มีงานที่ส่ง</p>'}</div>
       </div>`;
     $('#notifyBtn')?.addEventListener('click', async () => { await Notification.requestPermission(); renderSubmit(); });
+    const renderPending = () => {
+      $('#pendingList').innerHTML = pending.map((f, i) => `<div class="pfile"><span>${fileIcon(f)}</span><span class="pname">${esc(f.name)}</span><small class="muted">${fmtSize(f.size)}</small><button type="button" class="btn" data-unpick="${i}">ลบ</button></div>`).join('');
+      document.querySelectorAll('[data-unpick]').forEach(b => b.addEventListener('click', () => { pending.splice(Number(b.dataset.unpick), 1); renderPending(); }));
+    };
+    const pick = list => {
+      const m = $('#sMsg'); m.className = 'msg'; m.textContent = '';
+      for (const f of list) {
+        if (pending.length >= fileLimits.maxFiles) { m.className = 'msg err'; m.textContent = `แนบได้ไม่เกิน ${fileLimits.maxFiles} ไฟล์`; break; }
+        if (f.size > fileLimits.maxFileMb * 1048576) { m.className = 'msg err'; m.textContent = `${f.name} ใหญ่เกิน ${fileLimits.maxFileMb} MB — อัปโหลดไว้ที่อื่นแล้วใส่เป็นลิงก์แทน`; continue; }
+        if (!f.size) continue;
+        pending.push(f);
+      }
+      renderPending();
+    };
+    renderPending();
+    $('#sFiles').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
+    const drop = $('#drop');
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => pick([...(e.dataTransfer?.files || [])]));
     $('#subForm').addEventListener('submit', async e => {
       e.preventDefault();
-      const m = $('#sMsg'); $('#sBtn').disabled = true; m.className = 'msg'; m.textContent = 'กำลังส่ง...';
+      const m = $('#sMsg'); $('#sBtn').disabled = true; m.className = 'msg';
       try {
-        await api('/api/staff/submissions', { method: 'POST', body: JSON.stringify({ title: $('#sTitle').value, link: $('#sLink').value, body: $('#sBody').value }) });
+        // Each file goes straight to storage with a one-time signed URL, then the submission lists them.
+        const attachments = [];
+        for (const [i, f] of pending.entries()) {
+          m.textContent = `กำลังอัปโหลด ${i + 1}/${pending.length}: ${f.name}`;
+          const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
+          const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
+          if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
+          attachments.push({ path: up.path, name: f.name });
+        }
+        m.textContent = 'กำลังส่ง...';
+        await api('/api/staff/submissions', { method: 'POST', body: JSON.stringify({ title: $('#sTitle').value, link: $('#sLink').value, body: $('#sBody').value, attachments }) });
+        pending = [];
         toast('ส่งงานแล้ว แผนกบริหารได้รับแจ้งเตือนแล้ว');
         await loadSubs(); renderSubmit();
       } catch (err) { m.className = 'msg err'; m.textContent = err.message; $('#sBtn').disabled = false; }
@@ -305,6 +345,19 @@
       } catch (err) { alert(err.message); }
     }));
   }
+  function attachmentsHtml(list) {
+    if (!list.length) return '';
+    const media = list.filter(a => a.url && (a.kind === 'image' || a.kind === 'video'));
+    const others = list.filter(a => !media.includes(a));
+    return `<div class="att">
+      ${media.length ? `<div class="att-media">${media.map(a => a.kind === 'image'
+        ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" title="${esc(a.name)}"><img src="${esc(a.url)}" alt="${esc(a.name)}" loading="lazy"></a>`
+        : `<video src="${esc(a.url)}" controls preload="metadata" title="${esc(a.name)}"></video>`).join('')}</div>` : ''}
+      ${others.map(a => a.kind === 'audio' && a.url
+        ? `<div class="att-file">🎵 <span class="pname">${esc(a.name)}</span><audio src="${esc(a.url)}" controls preload="none"></audio></div>`
+        : `<div class="att-file">📄 ${a.url ? `<a class="pname" href="${esc(a.url)}" rel="noopener noreferrer">${esc(a.name)}</a>` : `<span class="pname">${esc(a.name)}</span>`}<small class="muted">${fmtSize(a.size || 0)}</small>${a.url ? `<a class="btn" href="${esc(a.url)}" rel="noopener noreferrer">ดาวน์โหลด</a>` : ''}</div>`).join('')}
+    </div>`;
+  }
   function subCard(s) {
     const link = s.link && /^https?:\/\//i.test(s.link) ? `<a href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${esc(s.link)}</a>` : '';
     return `<article class="sub-card">
@@ -312,6 +365,7 @@
       <small class="muted">${esc(s.name)}${s.departmentTh ? ' · ' + esc(s.departmentTh) : ''} · ${dateTime(s.at)}</small>
       ${s.body ? `<div class="msg-text" style="margin-top:8px">${esc(s.body)}</div>` : ''}
       ${link ? `<div style="margin-top:6px;word-break:break-all">${link}</div>` : ''}
+      ${attachmentsHtml(s.attachments || [])}
       ${s.reviewNote ? `<div class="review-note">ความเห็น: ${esc(s.reviewNote)}</div>` : ''}
       ${me.canReview ? `<div class="sub-actions">
         <button class="btn" data-review="${s.id}" data-status="reviewed">รับทราบ</button>
