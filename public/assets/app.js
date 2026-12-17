@@ -21,7 +21,18 @@
     wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7h16a2 2 0 0 1 2 2v10H3V7Z"/><path d="M3 7l12-3v3M16 13h2"/></svg>',
     mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
     receipt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/></svg>',
-    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>'
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
+    camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+    upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 15v5h16v-5"/></svg>',
+    cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4m8-4v4"/></svg>',
+    leave: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4m8-4v4M9.5 15h5"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+    team: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.8-3.4 3.2-5.2 6-5.2s5.2 1.8 6 5.2"/><path d="M16 4.8a3 3 0 0 1 0 6M18 14.6c1.6.7 2.6 2.4 3 5.4"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+    logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></svg>'
   };
 
   const $ = (s, r = document) => r.querySelector(s);
@@ -67,6 +78,68 @@
     }
   }
   sb?.auth.onAuthStateChange((_e, session) => document.documentElement.classList.toggle('signed-in', !!session));
+
+  const who = (u) => {
+    const m = u?.user_metadata || {};
+    const name = m.username || m.custom_claims?.global_name || m.full_name || m.name || (u?.email || '').split('@')[0] || 'ผู้ใช้';
+    const pic = m.custom_avatar || m.avatar_url || m.picture || '';
+    return { name, pic: /^https?:\/\//.test(pic) ? pic : '', email: u?.email || '' };
+  };
+  const avatarHtml = ({ name, pic }) => pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase());
+
+  // Desktop: the "บัญชีของฉัน" button becomes the signed-in person's picture and name,
+  // opening a menu with the places people go most (staff area, account, shop, library, sign out).
+  async function navMe() {
+    const links = document.querySelector('header.nav .nav-links');
+    if (!sb || !links || links.querySelector('.nav-me')) return;
+    const { data } = await sb.auth.getSession();
+    const u = data.session?.user; if (!u) return;
+    const anchor = links.querySelector('a[data-member][href="/account"]') || links.querySelector('#logoutBtn');
+    if (!anchor) return;
+    const p = who(u), here = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
+    const item = (href, icon, label, attr = '') => `<a href="${href}" role="menuitem" ${attr} ${here === href ? 'aria-current="page"' : ''}>${ICONS[icon] || ''}<span>${label}</span></a>`;
+    const box = document.createElement('div');
+    box.className = 'nav-me'; box.setAttribute('data-member', '');
+    box.innerHTML = `<button type="button" aria-haspopup="menu" aria-expanded="false" title="บัญชีของฉัน">
+        <span class="avatar">${avatarHtml(p)}</span><span class="nm-name">${esc(p.name)}</span>${ICONS.chev.replace('<svg', '<svg class="nm-chev"')}</button>
+      <div class="nm-menu" role="menu" aria-label="บัญชีของฉัน">
+        <div class="nm-head"><span class="avatar">${avatarHtml(p)}</span><span><b>${esc(p.name)}</b><small>${esc(p.email)}</small></span></div>
+        ${item('/staff', 'brief', 'พื้นที่พนักงาน', 'data-staff')}
+        ${item('/account', 'user', 'บัญชีและรูปโปรไฟล์')}
+        ${item('/shop', 'bag', 'ร้านค้า')}
+        ${item('/shop#library', 'file', 'คลังแอดออนของฉัน')}
+        <hr><button type="button" role="menuitem" class="danger" data-nm="out">${ICONS.logout}<span>ออกจากระบบ</span></button>
+      </div>`;
+    anchor.after(box); anchor.classList.add('nm-replaced');
+    const btn = box.querySelector('button'), menu = box.querySelector('.nm-menu');
+    const items = () => [...menu.querySelectorAll('[role=menuitem]')].filter(el => el.offsetParent !== null);
+    const open = (focusFirst) => { box.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); if (focusFirst) items()[0]?.focus(); };
+    const close = (refocus) => { if (!box.classList.contains('open')) return; box.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); };
+    btn.addEventListener('click', () => box.classList.contains('open') ? close() : open());
+    btn.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(true); } });
+    menu.addEventListener('keydown', e => {
+      const list = items(), i = list.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length]?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); list[0]?.focus(); }
+      else if (e.key === 'End') { e.preventDefault(); list[list.length - 1]?.focus(); }
+      else if (e.key === 'Tab') close();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
+    document.addEventListener('pointerdown', e => { if (!box.contains(e.target)) close(); });
+    menu.querySelector('[data-nm=out]').addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try { await sb.auth.signOut(); } catch (err) {}
+      localStorage.removeItem('wx-staff'); location.replace('/');
+    });
+    // A new profile picture or name shows up here without reloading the page.
+    sb.auth.onAuthStateChange((_e, s) => {
+      if (!s?.user) return;
+      const q = who(s.user);
+      box.querySelectorAll('.avatar').forEach(a => { a.innerHTML = avatarHtml(q); });
+      box.querySelectorAll('.nm-name,.nm-head b').forEach(n => { n.textContent = q.name; });
+    });
+  }
 
   function reveal() {
     const els = document.querySelectorAll('.reveal');
@@ -138,9 +211,30 @@
     document.body.classList.add('has-tabbar');
   }
 
-  window.App = { sb, S, $, esc, ICONS, storeApi, fillIcons, nextPath, countUp };
+  // Small notices at the bottom of the screen (company pages). kind: '' | 'ok' | 'err'.
+  function toast(text, kind = '') {
+    let box = document.querySelector('.toasts');
+    if (!box) { box = document.createElement('div'); box.className = 'toasts'; box.setAttribute('role', 'status'); box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+    const t = document.createElement('div');
+    t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = text;
+    box.appendChild(t);
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, kind === 'err' ? 5200 : 3200);
+  }
+  // Calls to the store API that change something (POST/PUT/DELETE), with the user's token.
+  async function storeSend(path, { method = 'POST', body } = {}) {
+    const { data } = await sb.auth.getSession();
+    if (!data.session) throw new Error('Not signed in');
+    const isForm = body instanceof FormData;
+    const res = await fetch(S.STORE_URL + path, { method, headers: { Authorization: `Bearer ${data.session.access_token}`, ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}) },
+      body: body == null ? undefined : isForm ? body : JSON.stringify(body) });
+    const out = await res.json().catch(() => null);
+    if (!res.ok || out?.success === false) throw new Error(out?.message || `HTTP ${res.status}`);
+    return out;
+  }
+
+  window.App = { sb, S, $, esc, ICONS, storeApi, storeSend, fillIcons, nextPath, countUp, toast };
   document.addEventListener('DOMContentLoaded', () => {
-    tabbar(); fillIcons(); navState(); reveal(); watchStagger(); if (document.querySelector('[data-discord-invite]')) loadSettings();
+    tabbar(); fillIcons(); navState(); navMe(); reveal(); watchStagger(); if (document.querySelector('[data-discord-invite]')) loadSettings();
     const y = $('[data-year]'); if (y) y.textContent = new Date().getFullYear();
   });
 })();

@@ -16,6 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
 <link rel="stylesheet" href="/assets/staff.css">
+<link rel="stylesheet" href="/assets/glass.css">
 </head>
 <body class="app-body">
 <div id="app"><div class="boot"><span class="spinner"></span>กำลังโหลด...</div></div>
@@ -651,7 +652,7 @@
   }
   async function showApps() {
     view = 'apps'; markNav('apps');
-    setHead('ใบสมัครงาน', `${me.manageDepartment ? 'ผู้สมัครแผนกของคุณ' : 'ผู้สมัครทุกแผนก'} · รับเข้าทำงานแล้วระบบจะแต่งตั้งเป็นพนักงานของแผนกให้ทันที`,
+    setHead('ใบสมัครงาน', `${me.manageWing ? `ผู้สมัครแผนก${me.manageWingTh}และหน่วยส่วนกลาง` : me.manageDepartment ? 'ผู้สมัครแผนกของคุณ' : 'ผู้สมัครทุกแผนก'} · รับเข้าทำงานแล้วระบบจะแต่งตั้งเป็นพนักงานของแผนกให้ทันที`,
       `<a class="btn" href="/apply" target="_blank" rel="noopener">${ic('link')}เปิดหน้าสมัครงาน</a>`);
     $('#vBody').innerHTML = `
       <div class="toolbar">
@@ -892,7 +893,7 @@
         <select id="mDept" class="select-sm" aria-label="แผนก"><option value="">ทุกแผนก</option>${me.departments.map(d => `<option value="${d.id}">${esc(d.th)}</option>`).join('')}</select>
       </div>
       <div id="mList"></div>
-      <p class="muted small rules">ประธานกรรมการบริหารและเจ้าของเว็บแต่งตั้งได้ทุกตำแหน่ง · <b>แผนกบริหารทุกตำแหน่ง แต่งตั้ง ย้าย หรือปลดได้โดยประธานหรือเจ้าของเว็บเท่านั้น</b> · รองประธานบริหารและหัวหน้าแผนก HR แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนก/หน่วยอื่นจัดการได้เฉพาะคนในแผนกตัวเอง · <b>ผู้บริหาร (ประธาน รองประธาน และตำแหน่งในแผนกบริหาร) เลื่อนขั้นเด็กฝึกงานเป็นพนักงาน หรือลดขั้นได้ทันที</b> · ตำแหน่งหัวหน้ามีได้ตำแหน่งละ 1 คน</p>`;
+      <p class="muted small rules">ประธานกรรมการบริหารและเจ้าของเว็บแต่งตั้งได้ทุกตำแหน่ง · <b>แผนกบริหารทุกตำแหน่ง แต่งตั้ง ย้าย หรือปลดได้โดยประธานหรือเจ้าของเว็บเท่านั้น</b> · <b>รองประธานฝ่ายซ้ายดูแลแผนกฝ่ายซ้าย รองประธานฝ่ายขวาดูแลแผนกฝ่ายขวา</b> ส่วนหน่วยส่วนกลาง (เลขานุการ STP ตรวจสอบ) ดูแลได้ทั้งสองคน · รองประธานและหัวหน้าแผนก HR แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนก/หน่วยอื่นจัดการได้เฉพาะคนในแผนกตัวเอง · <b>ผู้บริหาร (ประธาน รองประธาน และตำแหน่งในแผนกบริหาร) เลื่อนขั้นเด็กฝึกงานเป็นพนักงาน หรือลดขั้นได้ทันที</b> · ตำแหน่งหัวหน้ามีได้ตำแหน่งละ 1 คน</p>`;
     $('#mDept').value = mDept;
     $('#mQ').addEventListener('input', e => { mQuery = e.target.value; renderMemberList(); });
     $('#mDept').addEventListener('change', e => { mDept = e.target.value; renderMemberList(); });
@@ -909,7 +910,7 @@
           <div class="grow"><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div>
           <small class="muted hide-s">ตั้งแต่ ${new Date(m.since).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</small>
           ${m.position === 'intern' ? '<span class="pill intern-pill">ฝึกงาน</span>' : ''}
-          ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : levelBtn(m) + (me.canManage ? `<div class="dd"><button class="icon-btn" data-dd aria-label="ตัวเลือก">${ic('more')}</button>
+          ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : levelBtn(m) + (mayTouch(m) ? `<div class="dd"><button class="icon-btn" data-dd aria-label="ตัวเลือก">${ic('more')}</button>
             <div class="dd-menu right"><button type="button" data-move="${m.userId}">${ic('users')}ย้าย / เปลี่ยนตำแหน่ง</button><button type="button" class="danger" data-remove="${m.userId}">${ic('x')}ปลดออก</button></div></div>` : '')}
         </div>`).join('') + '</section>' : '';
     }).join('');
@@ -923,8 +924,14 @@
       catch (err) { toast(err.message); }
     }));
   }
-  // Promote an intern to staff or move staff back to intern (executives; executive-department people: top only).
-  const mayLevel = m => me.canPromote && ['staff', 'intern'].includes(m.position) && (m.department !== 'exec' || me.canAppointExec);
+  // Promote an intern to staff or move staff back to intern (executives; executive-department people: top only;
+  // a vice president only inside their wing and the central units).
+  const myRankNow = () => me.owner ? 0 : rankOf(me.staff.position);
+  const inMyScope = (list, m) => !list || list.includes(m.department);
+  const mayLevel = m => me.canPromote && ['staff', 'intern'].includes(m.position) && (m.department !== 'exec' || me.canAppointExec) && inMyScope(me.wingDepartments, m);
+  // Move / remove: the president and owner anyone; others only people below them, outside the executive department,
+  // inside their wing (vice presidents) or department (heads).
+  const mayTouch = m => me.canManage && (myRankNow() <= 1 || (m.department !== 'exec' && rankOf(m.position) > myRankNow() && inMyScope(me.manageDepartments, m)));
   const levelBtn = m => !mayLevel(m) ? '' : m.position === 'intern'
     ? `<button class="btn btn-sm btn-white" data-level="${m.userId}" data-to="staff">${ic('check', 'xs')}เลื่อนเป็นพนักงาน</button>`
     : `<button class="btn btn-sm" data-level="${m.userId}" data-to="intern">ลดเป็นเด็กฝึกงาน</button>`;
@@ -943,7 +950,8 @@
     const myRank = me.owner ? 0 : rankOf(me.staff.position);
     const top = myRank <= 1;
     const posTh = (dept, id) => id === 'staff' || id === 'intern' ? (id === 'staff' ? 'พนักงาน' : 'เด็กฝึกงาน') + deptTh(dept) : (me.positions.find(p => p.id === id) || {}).th;
-    const depts = me.departments.filter(d => !own || d.id === own).filter(d => top || d.id !== 'exec').filter(d => top || d.positions.some(p => rankOf(p) > myRank));
+    const depts = me.departments.filter(d => !own || d.id === own).filter(d => !me.manageDepartments || d.id === 'exec' || me.manageDepartments.includes(d.id))
+      .filter(d => top || d.id !== 'exec').filter(d => top || d.positions.some(p => rankOf(p) > myRank));
     openModal({ title: member ? `ย้าย / เปลี่ยนตำแหน่ง: ${member.name}` : 'แต่งตั้งพนักงาน', submit: 'บันทึก',
       body: `
         ${member ? `<div class="who-card">${avatar(member.name, member.avatarUrl)}<div><b>${esc(member.name)}</b><small>ตอนนี้: ${esc(member.positionTh)}</small></div></div><input type="hidden" name="user" value="${esc(member.userId)}">`

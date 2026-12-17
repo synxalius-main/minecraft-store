@@ -928,6 +928,39 @@
 .omise-qr{display:block;width:220px;max-width:100%;margin:10px auto;background:var(--hff);padding:8px}
 .omise-note{font-size:.8rem;opacity:.75;margin:6px 0 0}
 .omise-test{font-size:.78rem;color:#ffb347;margin:4px 0 0}
+/* ---------- liquid glass: same material as the company pages ---------- */
+:root{--spring:cubic-bezier(.34,1.56,.64,1);--gl:rgba(var(--c255),.055);--gl-hover:rgba(var(--c255),.1);--gl-edge:rgba(var(--c255),.13);
+  --gl-hl:inset 0 1px 0 rgba(255,255,255,.12),inset 0 -1px 0 rgba(0,0,0,.18);--gl-blur:saturate(1.8) blur(20px)}
+html[data-theme="light"]{--gl:rgba(255,255,255,.62);--gl-hover:rgba(255,255,255,.9);--gl-edge:rgba(0,0,0,.09);--gl-hl:inset 0 1px 0 rgba(255,255,255,.9),0 1px 2px rgba(0,0,0,.06)}
+header,.subnav{background:color-mix(in srgb,var(--bg) 72%,transparent);-webkit-backdrop-filter:var(--gl-blur);backdrop-filter:var(--gl-blur);border-bottom:1px solid var(--gl-edge)}
+.auth-btn,.cart-btn,.wallet-pill,.theme-toggle,#langToggle,.btn-ghost,.btn-edit,.btn-hero-secondary,.hide-intro{background:var(--gl);border-color:var(--gl-edge);box-shadow:var(--gl-hl);-webkit-backdrop-filter:var(--gl-blur);backdrop-filter:var(--gl-blur)}
+.auth-btn:hover,.cart-btn:hover,.wallet-pill:hover,.theme-toggle:hover,#langToggle:hover,.btn-ghost:hover:not(:disabled),.btn-edit:hover,.btn-hero-secondary:hover{background:var(--gl-hover);border-color:var(--gl-edge)}
+.theme-toggle{width:40px;height:40px}
+.btn-primary{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 18px -8px color-mix(in srgb,var(--accent) 80%,transparent)!important}
+.btn-primary:hover:not(:disabled){box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 10px 24px -8px color-mix(in srgb,var(--accent) 85%,transparent)!important}
+.auth-btn,.cart-btn,.wallet-pill,.theme-toggle,.chip,.btn{transition:transform .35s var(--spring),background .2s,border-color .2s,color .2s,box-shadow .2s}
+.auth-btn:active,.cart-btn:active,.wallet-pill:active,.theme-toggle:active,.chip:active,.btn:not(:disabled):active{transform:scale(.95);transition-duration:.1s}
+/* company links: the current page is a glass pill, not an underline */
+nav.site-links{gap:2px}
+nav.site-links a{padding:8px 14px;border-radius:999px;transition:background .2s,color .2s}
+nav.site-links a:hover{background:var(--gl)}
+nav.site-links a[aria-current]{background:var(--gl-hover);box-shadow:var(--gl-hl)}
+nav.site-links a[aria-current]::after{display:none}
+/* profile picture on the profile tab (Discord or uploaded) */
+.p-avatar{text-decoration:none;overflow:hidden;position:relative}
+.p-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.p-avatar:hover::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.25)}
+/* phones: floating glass tab bar */
+@media (max-width:820px){
+  .toasts{bottom:calc(var(--tabbar-h) + var(--safe-bottom) + 22px)}
+  .install-bar{bottom:calc(var(--tabbar-h) + 22px + env(safe-area-inset-bottom))}
+  .tabbar{left:12px;right:12px;bottom:calc(10px + var(--safe-bottom));height:var(--tabbar-h);padding-bottom:0;border-radius:26px;border:1px solid var(--gl-edge);
+    background:color-mix(in srgb,var(--bg) 70%,transparent);-webkit-backdrop-filter:var(--gl-blur);backdrop-filter:var(--gl-blur);box-shadow:var(--gl-hl),0 12px 34px -10px rgba(0,0,0,.5)}
+  .tabbar button.active::before{display:none}
+  .tabbar button.active .ti{background:var(--gl-hover);box-shadow:var(--gl-hl);border-radius:999px;padding:3px 16px}
+  .tabbar button:active,.tabbar a:active{background:none;transform:scale(.94)}
+}
+@media (prefers-reduced-motion:reduce){.auth-btn,.cart-btn,.wallet-pill,.theme-toggle,.chip,.btn{transition:none}}
 </style>
 </head>
 <body>
@@ -1400,8 +1433,7 @@
     <div id="signUpFields" style="display:none">
       <div class="form-group"><label data-i18n="label_profile">โปรไฟล์</label>
         <input type="text" id="authUsername" data-i18n-placeholder="ph_username" placeholder="ชื่อผู้ใช้">
-        <input type="text" id="authIgn" data-i18n-placeholder="ph_ign" placeholder="Xbox Gamertag" style="margin-top:8px">
-        <input type="tel" id="authPhone" data-i18n-placeholder="ph_phone" placeholder="เบอร์โทรศัพท์ (เช่น 0812345678)" style="margin-top:8px" inputmode="tel"></div>
+        <input type="text" id="authIgn" data-i18n-placeholder="ph_ign" placeholder="Xbox Gamertag" style="margin-top:8px"></div>
       <div class="form-group">
         <div class="upgrade-card" style="margin:0">
           <h3>🔒 ร้านค้าแบบเจ้าของคนเดียว</h3>
@@ -1435,7 +1467,7 @@
       <h4 data-i18n="terms_h3">3. เนื้อหาในร้าน</h4>
       <p data-i18n="terms_p4">แอดออนทั้งหมดลงขายโดยเจ้าของร้าน หากพบเนื้อหาที่ละเมิดลิขสิทธิ์ แจ้งได้ผ่านปุ่มรายงานในหน้าสินค้า ร้านจะตรวจสอบและนำออกหากละเมิดจริง</p>
       <h4 data-i18n="terms_h4">4. บัญชีผู้ใช้</h4>
-      <p data-i18n="terms_p5">คุณรับผิดชอบในการเก็บรักษารหัสผ่านและข้อมูลบัญชีของตนเอง รวมถึงเบอร์โทรศัพท์ที่ลงทะเบียนไว้</p>
+      <p data-i18n="terms_p5">คุณรับผิดชอบในการเก็บรักษารหัสผ่านและข้อมูลบัญชีของตนเอง</p>
       <h4 data-i18n="terms_h5">5. การคืนเงิน</h4>
       <p data-i18n="terms_p6">สินค้าเป็นเนื้อหาดิจิทัล ไม่สามารถขอคืนเงินได้หลังจากดาวน์โหลดแล้ว ยกเว้นกรณีที่ไฟล์เสียหายหรือไม่ตรงกับคำอธิบาย</p>
       <h4 data-i18n="terms_h6">6. ProxVoice Premium</h4>
@@ -1472,7 +1504,7 @@
       <div class="lang-th">
         <p>นโยบายนี้อธิบายว่า MC Store และระบบไมค์ ProxVoice เก็บข้อมูลอะไรของคุณ ใช้ทำอะไร และคุณมีสิทธิ์อะไรบ้าง ตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล (PDPA)</p>
         <h4>1. ข้อมูลที่เราเก็บ</h4>
-        <p><b>บัญชีร้าน:</b> อีเมล ชื่อผู้ใช้ ชื่อ Xbox (Gamertag) เบอร์โทรศัพท์ และรหัสผ่าน (เก็บแบบเข้ารหัสโดย Supabase เราไม่เห็นรหัสผ่านจริง)<br>
+        <p><b>บัญชีร้าน:</b> อีเมล ชื่อผู้ใช้ ชื่อ Xbox (Gamertag) รูปโปรไฟล์ และรหัสผ่าน (เก็บแบบเข้ารหัสโดย Supabase เราไม่เห็นรหัสผ่านจริง)<br>
         <b>การซื้อและ Wallet:</b> รายการที่ซื้อ ยอดเงิน ประวัติ Wallet เลขอ้างอิงและยอดเงินจากสลิปโอนเงิน (ไม่เก็บรูปสลิป)<br>
         <b>รีวิวและการรายงาน:</b> ข้อความที่คุณเขียนในร้าน<br>
         <b>ProxVoice:</b> ชื่อในเกมและตำแหน่งในเกมของผู้เล่น (ใช้ขณะเล่นเท่านั้น ไม่บันทึกย้อนหลัง) ชื่อห้องและเจ้าของห้อง IP ของเซิร์ฟเวอร์เกมที่ต่อเข้ามา การจับคู่บัญชีร้าน/Discord กับผู้เล่นในเกม</p>
@@ -1492,7 +1524,7 @@
       <div class="lang-en">
         <p>This policy explains what MC Store and the ProxVoice voice chat collect about you, why, and your rights under Thailand's Personal Data Protection Act (PDPA).</p>
         <h4>1. What we collect</h4>
-        <p><b>Store account:</b> email, username, Xbox gamertag, phone number and password (hashed by Supabase; we never see it).<br>
+        <p><b>Store account:</b> email, username, Xbox gamertag, profile picture and password (hashed by Supabase; we never see it).<br>
         <b>Purchases and Wallet:</b> what you bought, amounts, Wallet history, and the reference number and amount of transfer slips (slip images are not kept).<br>
         <b>Reviews and reports:</b> what you write in the store.<br>
         <b>ProxVoice:</b> players' in-game names and positions (used live only, not stored as history), room names and owners, the IP of game servers that connect, and which store/Discord account is linked to which player.</p>
@@ -1520,7 +1552,6 @@
     <h2 data-i18n="edit_profile_title">✏️ แก้ไขโปรไฟล์</h2>
     <div class="form-group"><label data-i18n="label_username">ชื่อผู้ใช้</label><input type="text" id="epUsername"></div>
     <div class="form-group"><label>Xbox Gamertag</label><input type="text" id="epIgn"></div>
-    <div class="form-group"><label data-i18n="label_phone">เบอร์โทรศัพท์</label><input type="tel" id="epPhone" inputmode="tel"></div>
     <button class="btn btn-primary w100" onclick="saveProfile()" data-i18n="btn_save">บันทึก</button>
   </div>
 </div>
@@ -1736,7 +1767,7 @@
       success_title: "ชำระเงินสำเร็จ! 🎉", success_desc: "ระบบกำลังตรวจสอบสลิปการโอน<br>แอดออนจะปรากฏในคลังของคุณทันที",
       btn_go_library: "📚 ไปที่คลังของฉัน", btn_shop_more: "🛍️ ซื้อเพิ่ม",
       total_items: "ยอดรวม", total_items_unit: "รายการ", btn_proceed: "ดำเนินการชำระเงิน →", btn_back: "← กลับไปแก้ไข", btn_confirm_pay: "ยืนยันการชำระเงิน ✓", footer_thanks: "ขอบคุณที่ใช้บริการ MC Store ❤️",
-      auth_login_title: "เข้าสู่ระบบ", label_profile: "โปรไฟล์", ph_username: "ชื่อผู้ใช้", ph_ign: "ชื่อ Xbox (Gamertag)", ph_phone: "เบอร์โทรศัพท์ (เช่น 0812345678)",
+      auth_login_title: "เข้าสู่ระบบ", label_profile: "โปรไฟล์", ph_username: "ชื่อผู้ใช้", ph_ign: "ชื่อ Xbox (Gamertag)",
       label_account_type: "ประเภทบัญชี", role_member: "สมาชิก", role_creator: "🛠️ ผู้สร้าง", hint_creator: "ผู้สร้างสามารถอัปโหลดและขายแอดออนได้",
       terms_check: 'ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และ<a onclick="event.stopPropagation();openPrivacyModal()">นโยบายความเป็นส่วนตัว</a>',
       terms_h6: "6. ProxVoice Premium", terms_p7: "Premium เป็นบริการรายเดือน ชำระด้วย MC Wallet ครั้งละ 30 วัน ไม่ตัดเงินอัตโนมัติ ต่ออายุแล้ววันที่เหลือจะถูกบวกต่อ เมื่อหมดอายุห้องจะกลับเป็นแบบฟรี (ห้องไม่ถูกลบ)",
@@ -1750,9 +1781,9 @@
       terms_h1: "1. การซื้อและดาวน์โหลด", terms_p2: "สินค้าที่ซื้อแล้วจะอยู่ในคลังของคุณเพื่อการใช้งานส่วนตัว ห้ามแจกจ่ายหรือขายต่อไฟล์แอดออนโดยไม่ได้รับอนุญาตจากเจ้าของผลงาน",
       terms_h2: "2. การชำระเงิน", terms_p3: "การชำระเงินดำเนินการผ่าน PromptPay และตรวจสอบด้วยสลิปการโอน ยอดเงินต้องตรงกับราคาสินค้า",
       terms_h3: "3. เนื้อหาในร้าน", terms_p4: "แอดออนทั้งหมดลงขายโดยเจ้าของร้าน หากพบเนื้อหาที่ละเมิดลิขสิทธิ์ แจ้งได้ผ่านปุ่มรายงานในหน้าสินค้า ร้านจะตรวจสอบและนำออกหากละเมิดจริง",
-      terms_h4: "4. บัญชีผู้ใช้", terms_p5: "คุณรับผิดชอบในการเก็บรักษารหัสผ่านและข้อมูลบัญชีของตนเอง รวมถึงเบอร์โทรศัพท์ที่ลงทะเบียนไว้",
+      terms_h4: "4. บัญชีผู้ใช้", terms_p5: "คุณรับผิดชอบในการเก็บรักษารหัสผ่านและข้อมูลบัญชีของตนเอง",
       terms_h5: "5. การคืนเงิน", terms_p6: "สินค้าเป็นเนื้อหาดิจิทัล ไม่สามารถขอคืนเงินได้หลังจากดาวน์โหลดแล้ว ยกเว้นกรณีที่ไฟล์เสียหายหรือไม่ตรงกับคำอธิบาย",
-      btn_understand: "เข้าใจแล้ว ✓", edit_profile_title: "✏️ แก้ไขโปรไฟล์", label_username: "ชื่อผู้ใช้", label_phone: "เบอร์โทรศัพท์", btn_save: "บันทึก",
+      btn_understand: "เข้าใจแล้ว ✓", edit_profile_title: "✏️ แก้ไขโปรไฟล์", label_username: "ชื่อผู้ใช้", btn_save: "บันทึก",
       modal_upload_title: "อัปโหลดแอดออน", label_addon_name: "ชื่อแอดออน", ph_addon_name: "เช่น Epic Swords Pack", label_desc: "คำอธิบาย",
       ph_desc: "อธิบายแอดออนของคุณ...\n\n- จุดเด่นหนึ่ง\n- จุดเด่นสอง", hint_desc: "ขึ้นบรรทัดใหม่ได้ • เริ่มบรรทัดด้วย '- ' เพื่อทำหัวข้อย่อย",
       label_price: "ราคา (บาท)", label_category: "หมวดหมู่", label_thumb: "ภาพปก", ph_thumb_zone: "🖼️ คลิกหรือวางรูป", hint_thumb: "แนะนำอัตราส่วน 16:9",
@@ -1766,8 +1797,7 @@
       msg_network_error: "เครือข่ายขัดข้อง", msg_empty_cart: "ตะกร้าว่างเปล่า", msg_login_to_pay: "เข้าสู่ระบบเพื่อชำระเงิน", wallet: "กระเป๋าเงิน", wallet_balance: "ยอดคงเหลือ", wallet_insufficient: "ยอดเงินใน Wallet ไม่พอ", wallet_paid: "ชำระด้วย Wallet สำเร็จ", wallet_topup_success: "เติมเงินเข้า Wallet สำเร็จ",
       msg_upload_image_only: "กรุณาอัปโหลดไฟล์รูปภาพเท่านั้น", msg_upload_success: "อัปโหลดสลิปสำเร็จ ✓",
       msg_upload_slip_req: "กรุณาอัปโหลดสลิปการโอน", msg_verifying: "⏳ กำลังตรวจสอบ...", msg_verify_success: "ชำระเงินสำเร็จ! 🎉",
-      msg_verify_failed: "ตรวจสอบไม่ผ่าน", msg_creator_mode: "🎉 คุณเป็นผู้สร้างแล้ว!", msg_profile_saved: "บันทึกโปรไฟล์แล้ว!", show_pw: "แสดงรหัสผ่าน", forgot_pw: "ลืมรหัสผ่าน?", pw_current: "รหัสผ่านปัจจุบัน", pw_new: "รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)", email_title: "✉️ เปลี่ยนอีเมล", email_hint: "เราจะส่งลิงก์ยืนยันไปที่อีเมลใหม่ อีเมลจะเปลี่ยนหลังคุณกดลิงก์นั้น", email_new: "อีเมลใหม่", email_send: "ส่งลิงก์ยืนยัน",
-      msg_phone_invalid: "เบอร์โทรไม่ถูกต้อง", msg_username_req: "ใส่ชื่อผู้ใช้", msg_terms_req: "กรุณายอมรับข้อตกลงการใช้งาน",
+      msg_verify_failed: "ตรวจสอบไม่ผ่าน", msg_creator_mode: "🎉 คุณเป็นผู้สร้างแล้ว!", msg_profile_saved: "บันทึกโปรไฟล์แล้ว!", show_pw: "แสดงรหัสผ่าน", forgot_pw: "ลืมรหัสผ่าน?", pw_current: "รหัสผ่านปัจจุบัน", pw_new: "รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)", email_title: "✉️ เปลี่ยนอีเมล", email_hint: "เราจะส่งลิงก์ยืนยันไปที่อีเมลใหม่ อีเมลจะเปลี่ยนหลังคุณกดลิงก์นั้น", email_new: "อีเมลใหม่", email_send: "ส่งลิงก์ยืนยัน", msg_username_req: "ใส่ชื่อผู้ใช้", msg_terms_req: "กรุณายอมรับข้อตกลงการใช้งาน",
       msg_pass_mismatch: "รหัสผ่านไม่ตรงกัน", msg_pass_short: "รหัสผ่านต้องอย่างน้อย 6 ตัว", msg_fill_all: "กรอกข้อมูลให้ครบ"
     },
     en: {
@@ -1805,7 +1835,7 @@
       success_title: "Payment Successful! 🎉", success_desc: "The system is verifying your slip.<br>The addon will appear in your library shortly.",
       btn_go_library: "📚 Go to My Library", btn_shop_more: "🛍️ Shop More",
       total_items: "Total", total_items_unit: "items", btn_proceed: "Proceed to Payment →", btn_back: "← Back to Edit", btn_confirm_pay: "Confirm Payment ✓", footer_thanks: "Thank you for using MC Store ❤️",
-      auth_login_title: "Login", label_profile: "Profile", ph_username: "Username / Creator Name", ph_ign: "Xbox Gamertag", ph_phone: "Phone Number (e.g., 0812345678)",
+      auth_login_title: "Login", label_profile: "Profile", ph_username: "Username / Creator Name", ph_ign: "Xbox Gamertag",
       label_account_type: "Account Type", role_member: "Member", role_creator: "🛠️ Creator", hint_creator: "Creators can upload and sell addons.",
       terms_check: 'I have read and agree to the <a onclick="event.stopPropagation();openTermsModal()">Terms of Service</a> and <a onclick="event.stopPropagation();openPrivacyModal()">Privacy Policy</a>',
       terms_h6: "6. ProxVoice Premium", terms_p7: "Premium is a monthly service paid with MC Wallet, 30 days per payment. Nothing is charged automatically; renewing adds to the days left. When it ends, rooms go back to free (they are not deleted).",
@@ -1819,9 +1849,9 @@
       terms_h1: "1. Purchase and Download", terms_p2: "Purchased items are in your library for personal use. Do not distribute or resell addon files without the creator's permission.",
       terms_h2: "2. Payment", terms_p3: "Payments are processed via PromptPay and verified by transfer slip. The amount must match the product price.",
       terms_h3: "3. Store content", terms_p4: "All add-ons are published by the store owner. If you find infringing content, report it from the product page and it will be reviewed and removed if confirmed.",
-      terms_h4: "4. User Accounts", terms_p5: "You are responsible for keeping your password and account information, including registered phone numbers, secure.",
+      terms_h4: "4. User Accounts", terms_p5: "You are responsible for keeping your password and account information secure.",
       terms_h5: "5. Refunds", terms_p6: "Products are digital goods. No refunds after download, except in cases of corrupted files or misrepresentation.",
-      btn_understand: "Understood ✓", edit_profile_title: "✏️ Edit Profile", label_username: "Username", label_phone: "Phone Number", btn_save: "Save",
+      btn_understand: "Understood ✓", edit_profile_title: "✏️ Edit Profile", label_username: "Username", btn_save: "Save",
       modal_upload_title: "Upload Addon", label_addon_name: "Addon Name", ph_addon_name: "e.g., Epic Swords Pack", label_desc: "Description",
       ph_desc: "Describe your addon...\n\n- Feature one\n- Feature two", hint_desc: "Line breaks allowed • Start line with '- ' for bullet points",
       label_price: "Price (THB)", label_category: "Category", label_thumb: "Thumbnail", ph_thumb_zone: "🖼️ Click or drop image", hint_thumb: "16:9 aspect ratio recommended",
@@ -1835,8 +1865,7 @@
       msg_network_error: "Network error", msg_empty_cart: "Cart is empty", msg_login_to_pay: "Please log in to checkout", wallet: "Wallet", wallet_balance: "Balance", wallet_insufficient: "Insufficient wallet balance", wallet_paid: "Paid with wallet", wallet_topup_success: "Wallet top-up successful",
       msg_upload_image_only: "Please upload an image file only", msg_upload_success: "Slip uploaded successfully ✓",
       msg_upload_slip_req: "Please upload the transfer slip", msg_verifying: "⏳ Verifying...", msg_verify_success: "Payment successful! 🎉",
-      msg_verify_failed: "Verification failed", msg_creator_mode: "🎉 You are now a Creator!", msg_profile_saved: "Profile saved!", show_pw: "Show password", forgot_pw: "Forgot password?", pw_current: "Current password", pw_new: "New password (at least 6 characters)", email_title: "✉️ Change email", email_hint: "We'll send a confirmation link to the new address. Your email changes after you open it.", email_new: "New email", email_send: "Send confirmation link",
-      msg_phone_invalid: "Invalid phone number", msg_username_req: "Please enter a username", msg_terms_req: "Please accept the Terms of Service",
+      msg_verify_failed: "Verification failed", msg_creator_mode: "🎉 You are now a Creator!", msg_profile_saved: "Profile saved!", show_pw: "Show password", forgot_pw: "Forgot password?", pw_current: "Current password", pw_new: "New password (at least 6 characters)", email_title: "✉️ Change email", email_hint: "We'll send a confirmation link to the new address. Your email changes after you open it.", email_new: "New email", email_send: "Send confirmation link", msg_username_req: "Please enter a username", msg_terms_req: "Please accept the Terms of Service",
       msg_pass_mismatch: "Passwords do not match", msg_pass_short: "Password must be at least 6 characters", msg_fill_all: "Please fill in all fields"
     }
   };
@@ -2479,7 +2508,7 @@ async function initAuth() {
     const pendingEmail = currentUser.new_email;
     $('profileCard').innerHTML = `
       <div class="p-head">
-        <div class="p-avatar">${esc((m.username || m.full_name || m.name || currentUser.email || 'U').charAt(0).toUpperCase())}</div>
+        <a class="p-avatar" href="/account" title="${th ? 'เปลี่ยนรูปโปรไฟล์' : 'Change profile picture'}">${/^https:\/\//.test(m.custom_avatar || m.avatar_url || m.picture || '') ? `<img src="${esc(m.custom_avatar || m.avatar_url || m.picture)}" alt="" referrerpolicy="no-referrer">` : esc((m.username || m.full_name || m.name || currentUser.email || 'U').charAt(0).toUpperCase())}</a>
         <div>
           <h3>${esc(m.username || m.custom_claims?.global_name || m.full_name || m.name || (currentUser.email || '').split('@')[0] || 'User')}</h3>
           <span class="role-badge ${creator ? 'creator' : 'member'}">${creator ? (th ? '👑 เจ้าของร้าน' : '👑 Store Owner') : (th ? '👤 สมาชิก (Member)' : '👤 Member')}</span>
@@ -2495,7 +2524,6 @@ async function initAuth() {
         <div class="p-row"><span>${th ? 'อีเมล' : 'Email'}</span><b>${esc(currentUser.email || '-')}<button class="p-link" onclick="openEmailModal()">${currentUser.email ? (th ? 'เปลี่ยน' : 'Change') : (th ? 'เพิ่ม' : 'Add')}</button></b></div>
         ${pendingEmail ? `<div class="p-row"><span>${th ? 'รอยืนยัน' : 'Pending'}</span><b>${esc(pendingEmail)} — ${th ? 'กดลิงก์ในอีเมล' : 'open the link in your inbox'}</b></div>` : ''}
         <div class="p-row"><span>${th ? 'รหัสผ่าน' : 'Password'}</span><b>••••••••<button class="p-link" onclick="openPasswordModal(false)">${th ? 'เปลี่ยน' : 'Change'}</button></b></div>
-        <div class="p-row"><span>${th ? 'เบอร์โทร' : 'Phone'}</span><b>${esc(m.phone || (th ? 'ยังไม่ระบุ' : 'Not specified'))}</b></div>
         <div class="p-row"><span>Xbox</span><b>${esc(m.minecraft_ign || '-')}</b></div>
         <div class="p-row"><span>${th ? 'ข้อตกลงการใช้งาน' : 'Terms of Service'}</span><b class="ok">✓ ${th ? 'ยอมรับแล้ว' : 'Accepted'}</b></div>
         <div class="p-row"><span>${th ? 'สมัครเมื่อ' : 'Joined'}</span><b>${new Date(currentUser.created_at).toLocaleDateString(th ? 'th-TH' : 'en-US')}</b></div>
@@ -2589,18 +2617,15 @@ async function initAuth() {
     const m = currentUser?.user_metadata || {};
     $('epUsername').value = m.username || '';
     $('epIgn').value = m.minecraft_ign || '';
-    $('epPhone').value = m.phone || '';
     $('editProfileModal').classList.add('active'); document.body.style.overflow = 'hidden';
   }
   async function saveProfile() {
     try {
       const username = $('epUsername').value.trim();
       if (!username) { showToast(t('msg_username_req'), 'error'); return; }
-      const phone = $('epPhone').value.trim();
-      if (phone && !/^0\d{8,9}$/.test(phone)) { showToast(t('msg_phone_invalid'), 'error'); return; }
       const session = await ensureSession();
       if (!session) return;
-      const { error } = await supabaseClient.auth.updateUser({ data: { username, minecraft_ign: $('epIgn').value.trim() || 'Steve', phone } });
+      const { error } = await supabaseClient.auth.updateUser({ data: { username, minecraft_ign: $('epIgn').value.trim() || 'Steve', ...(currentUser?.user_metadata?.phone ? { phone: null } : {}) } });
       if (error) { showToast(error.message, 'error'); return; }
       currentUser = session.user;
       closeModal('editProfileModal'); updateAuthUI(); loadProfile();
@@ -4359,15 +4384,13 @@ async function initAuth() {
     try {
       if (isSignUp) {
         const username = $('authUsername').value.trim(), ign = $('authIgn').value.trim(), confirm = $('authConfirmPassword').value;
-        const phone = $('authPhone').value.trim();
         if (!username) { showToast(t('msg_username_req'), 'error'); return; }
-        if (!phone || !/^0\d{8,9}$/.test(phone)) { showToast(t('msg_phone_invalid'), 'error'); return; }
         if (!$('authTerms').checked) { showToast(t('msg_terms_req'), 'error'); return; }
         if (password !== confirm) { showToast(t('msg_pass_mismatch'), 'error'); return; }
         if (password.length < 6) { showToast(t('msg_pass_short'), 'error'); return; }
         const { error } = await supabaseClient.auth.signUp({
           email, password,
-          options: { data: { username, minecraft_ign: ign || 'Steve', phone, role: 'member', terms_accepted: true } }
+          options: { data: { username, minecraft_ign: ign || 'Steve', role: 'member', terms_accepted: true } }
         });
         if (error) showToast(error.message, 'error'); else { showToast(`${t('msg_welcome')}, ${username}!`); toggleAuthMode(); }
       } else {

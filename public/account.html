@@ -15,6 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/glass.css">
 </head>
 <body>
 <header class="nav">
@@ -70,13 +71,18 @@
         <p class="msg" id="pwMsg" style="text-align:left"></p>
       </div>` : ''}
       <div class="acct-head">
-        <div class="avatar">${avatar ? `<img src="${esc(avatar)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase())}</div>
-        <div>
+        <button class="avatar-edit" id="avBtn" type="button" title="เปลี่ยนรูปโปรไฟล์ (หรือลากรูปมาวางที่นี่)" aria-label="เปลี่ยนรูปโปรไฟล์">
+          <span class="avatar" id="acAvatar">${avHtml(avatar, name)}</span>
+          <span class="av-cam" data-icon="camera"></span>
+        </button>
+        <div class="acct-id">
           <h1>${esc(name)}</h1>
           <div class="sub">${esc(u.email || '')} · <span class="mono">${esc(code(u.id))}</span></div>
+          <div class="av-links" id="avLinks">${avLinks(m)}</div>
         </div>
         <div class="actions"><a class="btn btn-white" data-store-link="/shop" data-icon="arrow">ไปที่ร้านค้า</a></div>
       </div>
+      <input type="file" id="avFile" accept="image/*" hidden>
 
       <div class="acct-grid">
         <div>
@@ -91,26 +97,19 @@
             <div class="rows" id="infoRows">
               <div class="row"><span>ชื่อผู้ใช้</span><b>${esc(m.username || '— ยังไม่ได้ตั้ง')}</b></div>
               <div class="row"><span>ชื่อ Xbox (Gamertag)</span><b>${esc(m.minecraft_ign || '-')}</b></div>
-              <div class="row"><span>เบอร์โทรศัพท์</span><b class="mono">${esc(m.phone || '-')}</b></div>
               <div class="row"><span>อีเมล</span><b>${esc(u.email || '-')}${u.new_email ? `<small class="pending">รอยืนยัน → ${esc(u.new_email)}</small>` : ''}</b></div>
               <div class="row"><span>รหัสลูกค้า</span><b class="mono">${esc(u.id)}</b></div>
               <div class="row"><span>สมัครเมื่อ</span><b>${day(u.created_at)}</b></div>
               <div class="row"><span>ตำแหน่งในบริษัท</span><b id="sPos">-</b></div>
             </div>
             <form id="profileForm" class="profile-form" hidden novalidate>
-              <label class="pf-avatar">
-                <span class="avatar" id="pfAvatarPrev">${avatar ? `<img src="${esc(avatar)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase())}</span>
-                <span><b>รูปโปรไฟล์</b><small>วางลิงก์รูป (https://) หรือเว้นว่างเพื่อใช้รูปจาก Discord</small></span>
-              </label>
               <div class="pf-grid">
-                <label class="field wide"><span>ลิงก์รูปโปรไฟล์</span><input name="avatar" type="url" maxlength="500" placeholder="https://..." value="${esc(m.custom_avatar || '')}"></label>
                 <label class="field"><span>ชื่อผู้ใช้ *</span><input name="username" required minlength="2" maxlength="32" autocomplete="nickname" value="${esc(m.username || '')}"></label>
                 <label class="field"><span>ชื่อ Xbox (Gamertag)</span><input name="ign" maxlength="40" autocomplete="off" placeholder="เช่น Steve" value="${esc(m.minecraft_ign || '')}"></label>
-                <label class="field"><span>เบอร์โทรศัพท์</span><input name="phone" type="tel" inputmode="tel" maxlength="12" placeholder="0812345678" value="${esc(m.phone || '')}"></label>
-                <label class="field"><span>อีเมล</span><input name="email" type="email" autocomplete="email" value="${esc(u.email || '')}"></label>
+                <label class="field wide"><span>อีเมล</span><input name="email" type="email" autocomplete="email" value="${esc(u.email || '')}"></label>
                 <label class="field wide"><span>รหัสผ่านใหม่ <small>(เว้นว่างถ้าไม่เปลี่ยน)</small></span><input name="password" type="password" minlength="6" autocomplete="new-password" placeholder="อย่างน้อย 6 ตัวอักษร"></label>
               </div>
-              <p class="note">ชื่อ, Gamertag และเบอร์โทรใช้ร่วมกับร้านค้า · เปลี่ยนอีเมลแล้วต้องกดยืนยันในอีเมลใหม่ก่อนจึงจะมีผล</p>
+              <p class="note">ชื่อ รูปโปรไฟล์ และ Gamertag ใช้ร่วมกับร้านค้าและพื้นที่พนักงาน · เปลี่ยนอีเมลแล้วต้องกดยืนยันในอีเมลใหม่ก่อนจึงจะมีผล</p>
               <div class="pf-actions">
                 <button class="btn btn-white" id="pfSave">บันทึกข้อมูล</button>
                 <button class="btn" type="button" id="pfCancel">ยกเลิก</button>
@@ -137,6 +136,7 @@
       <section class="box earn" id="earnings" hidden></section>`;
     fillIcons($('#main'));
     bind(u);
+    bindAvatar(u);
     loadStore();
     loadEarnings();
   }
@@ -210,6 +210,166 @@
     });
   }
 
+  // ---------- profile picture: pick, crop (drag, pinch, wheel, slider, keys), 512 px WebP, upload ----------
+  // GIFs go up as they are so they stay animated. Drop a picture on the avatar to start too.
+  const MAX_GIF = 3 * 1024 * 1024, MAX_SRC = 25 * 1024 * 1024, OUT = 512;
+  function avHtml(url, name) { return url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : esc(String(name || '?').slice(0, 1).toUpperCase()); }
+  function avLinks(m) {
+    const other = m.avatar_url || m.picture;
+    return `<button class="link" type="button" data-av="pick">${ICONS.camera}เปลี่ยนรูปโปรไฟล์</button>`
+      + (m.custom_avatar ? `<button class="link" type="button" data-av="reset">${other ? 'ใช้รูปจาก Discord' : 'ลบรูป'}</button>` : '');
+  }
+  function paintAvatar(u) {
+    const m = u.user_metadata || {};
+    $('#acAvatar').innerHTML = avHtml(m.custom_avatar || m.avatar_url || m.picture, displayName(u));
+    $('#avLinks').innerHTML = avLinks(m);
+  }
+  function bindAvatar(u) {
+    const file = $('#avFile'), btn = $('#avBtn');
+    btn.addEventListener('click', () => file.click());
+    $('#avLinks').addEventListener('click', e => {
+      const a = e.target.closest('[data-av]')?.dataset.av;
+      if (a === 'pick') file.click(); else if (a === 'reset') resetAvatar(u);
+    });
+    file.addEventListener('change', () => { const f = file.files[0]; file.value = ''; if (f) chooseAvatar(u, f); });
+    ['dragenter', 'dragover'].forEach(t => btn.addEventListener(t, e => { e.preventDefault(); btn.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => btn.addEventListener(t, e => { e.preventDefault(); btn.classList.remove('over'); }));
+    btn.addEventListener('drop', e => { const f = e.dataTransfer?.files?.[0]; if (f) chooseAvatar(u, f); });
+  }
+  async function chooseAvatar(u, f) {
+    if (!/^image\//.test(f.type)) return App.toast('เลือกไฟล์รูปภาพ (JPG, PNG, WebP หรือ GIF)', 'err');
+    if (f.type === 'image/gif') {
+      if (f.size > MAX_GIF) return App.toast('รูป GIF ต้องไม่เกิน 3 MB', 'err');
+      return uploadAvatar(u, f, 'avatar.gif');
+    }
+    if (f.size > MAX_SRC) return App.toast('รูปใหญ่เกิน 25 MB', 'err');
+    const blob = await cropSheet(f);
+    if (blob) uploadAvatar(u, blob, blob.type === 'image/webp' ? 'avatar.webp' : 'avatar.jpg');
+  }
+  async function uploadAvatar(u, blob, filename) {
+    const btn = $('#avBtn'); btn.classList.add('busy'); btn.disabled = true;
+    try {
+      const fd = new FormData(); fd.append('avatar', blob, filename);
+      const r = await App.storeSend('/api/profile/avatar', { body: fd });
+      u.user_metadata = { ...(u.user_metadata || {}), custom_avatar: r.avatarUrl };
+      paintAvatar(u);
+      App.toast('อัปเดตรูปโปรไฟล์แล้ว', 'ok');
+      sb.auth.refreshSession().catch(() => {}); // the new token carries the picture to the shop and the home page
+    } catch (x) { App.toast(x.message || 'อัปโหลดรูปไม่สำเร็จ', 'err'); }
+    finally { btn.classList.remove('busy'); btn.disabled = false; }
+  }
+  async function resetAvatar(u) {
+    const btn = $('#avBtn'); btn.classList.add('busy'); btn.disabled = true;
+    try {
+      await App.storeSend('/api/profile/avatar', { method: 'DELETE' });
+      const m = { ...(u.user_metadata || {}) }; delete m.custom_avatar; u.user_metadata = m;
+      paintAvatar(u);
+      App.toast(m.avatar_url || m.picture ? 'กลับไปใช้รูปจาก Discord แล้ว' : 'ลบรูปโปรไฟล์แล้ว', 'ok');
+      sb.auth.refreshSession().catch(() => {});
+    } catch (x) { App.toast(x.message || 'ทำไม่สำเร็จ', 'err'); }
+    finally { btn.classList.remove('busy'); btn.disabled = false; }
+  }
+  // A sheet with the picture under a round window: resolves with the cropped square (or null when cancelled).
+  function cropSheet(f) {
+    return new Promise(resolve => {
+      const url = URL.createObjectURL(f);
+      const dlg = document.createElement('dialog');
+      dlg.className = 'sheet crop-sheet';
+      dlg.setAttribute('aria-labelledby', 'cropTitle');
+      dlg.innerHTML = `
+        <div class="sheet-card">
+          <div class="sheet-grab" aria-hidden="true"></div>
+          <header class="sheet-head">
+            <button type="button" class="btn btn-sm" data-act="cancel">ยกเลิก</button>
+            <h2 id="cropTitle">ปรับรูปโปรไฟล์</h2>
+            <button type="button" class="btn btn-sm btn-white" data-act="ok" disabled>ใช้รูปนี้</button>
+          </header>
+          <div class="crop-stage" tabindex="0" aria-label="ลากเพื่อเลื่อนรูป ปุ่มลูกศรเลื่อน ปุ่ม + และ − ซูม">
+            <img alt="" draggable="false"><div class="crop-ring" aria-hidden="true"></div>
+          </div>
+          <div class="crop-zoom">
+            <button type="button" class="icon-round" data-act="out" aria-label="ซูมออก">−</button>
+            <input type="range" min="1" max="4" step="0.01" value="1" aria-label="ซูม">
+            <button type="button" class="icon-round" data-act="in" aria-label="ซูมเข้า">+</button>
+          </div>
+          <p class="note crop-tip">ลากเพื่อจัดตำแหน่ง · ถ่างนิ้วหรือหมุนล้อเมาส์เพื่อซูม</p>
+        </div>`;
+      document.body.appendChild(dlg);
+      const img = dlg.querySelector('img'), stage = dlg.querySelector('.crop-stage'), zoom = dlg.querySelector('input[type=range]'), ok = dlg.querySelector('[data-act=ok]');
+      let W = 0, H = 0, S = 0, base = 1, z = 1, x = 0, y = 0, result = null;
+      const draw = () => {
+        const sc = base * z;
+        x = Math.min(0, Math.max(S - W * sc, x)); y = Math.min(0, Math.max(S - H * sc, y));
+        img.style.transform = `translate(${x}px,${y}px) scale(${z})`;
+      };
+      const size = () => { img.style.width = W * base + 'px'; img.style.height = H * base + 'px'; };
+      const zoomTo = (nz, px = S / 2, py = S / 2) => {
+        nz = Math.min(4, Math.max(1, nz)); const r = nz / z;
+        x = px - (px - x) * r; y = py - (py - y) * r; z = nz; zoom.value = String(z); draw();
+      };
+      const layout = () => { // keep the same middle when the sheet changes size (rotate, resize)
+        const s = stage.clientWidth; if (!s || !W || s === S) return;
+        const cx = (S / 2 - x) / (base * z), cy = (S / 2 - y) / (base * z);
+        S = s; base = Math.max(S / W, S / H); size();
+        x = S / 2 - cx * base * z; y = S / 2 - cy * base * z; draw();
+      };
+      img.onload = () => {
+        W = img.naturalWidth; H = img.naturalHeight; S = stage.clientWidth; base = Math.max(S / W, S / H); size();
+        x = (S - W * base) / 2; y = (S - H * base) / 2; draw();
+        ok.disabled = false; stage.focus({ preventScroll: true });
+      };
+      img.onerror = () => { App.toast('เปิดรูปนี้ไม่ได้ ลองไฟล์อื่น', 'err'); dlg.close(); };
+      const pts = new Map(); let pinch = null;
+      stage.addEventListener('pointerdown', e => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = null; stage.classList.add('grab'); });
+      stage.addEventListener('pointermove', e => {
+        const prev = pts.get(e.pointerId); if (!prev) return;
+        pts.set(e.pointerId, [e.clientX, e.clientY]);
+        if (pts.size === 1) { x += e.clientX - prev[0]; y += e.clientY - prev[1]; draw(); return; }
+        const [a, b] = [...pts.values()], r = stage.getBoundingClientRect();
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2 - r.left, my = (a[1] + b[1]) / 2 - r.top;
+        if (pinch) { x += mx - pinch.mx; y += my - pinch.my; zoomTo(z * d / pinch.d, mx, my); }
+        pinch = { d, mx, my };
+      });
+      const up = e => { pts.delete(e.pointerId); pinch = null; if (!pts.size) stage.classList.remove('grab'); };
+      stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+      stage.addEventListener('wheel', e => { e.preventDefault(); const r = stage.getBoundingClientRect(); zoomTo(z * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+      stage.addEventListener('keydown', e => {
+        const k = e.key, step = e.shiftKey ? 30 : 8;
+        if (k === '+' || k === '=') { e.preventDefault(); return zoomTo(z * 1.12); }
+        if (k === '-' || k === '_') { e.preventDefault(); return zoomTo(z / 1.12); }
+        const mv = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[k];
+        if (!mv) return;
+        e.preventDefault(); x += mv[0]; y += mv[1]; draw();
+      });
+      zoom.addEventListener('input', () => zoomTo(Number(zoom.value)));
+      dlg.querySelector('[data-act=in]').onclick = () => zoomTo(z * 1.2);
+      dlg.querySelector('[data-act=out]').onclick = () => zoomTo(z / 1.2);
+      dlg.querySelector('[data-act=cancel]').onclick = () => dlg.close();
+      dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+      ok.onclick = async () => {
+        ok.disabled = true; ok.classList.add('busy');
+        try {
+          const c = document.createElement('canvas'); c.width = c.height = OUT;
+          const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+          const sc = base * z;
+          g.drawImage(img, -x / sc, -y / sc, S / sc, S / sc, 0, 0, OUT, OUT);
+          let blob = await new Promise(r => c.toBlob(r, 'image/webp', 0.9));
+          if (!blob || blob.type !== 'image/webp') { // Safari before 14 cannot write WebP: JPEG on white
+            g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, OUT, OUT);
+            blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+          }
+          result = blob;
+        } catch (x) { App.toast('ครอปรูปไม่สำเร็จ', 'err'); }
+        dlg.close();
+      };
+      const onResize = () => layout();
+      window.addEventListener('resize', onResize);
+      dlg.addEventListener('close', () => { window.removeEventListener('resize', onResize); URL.revokeObjectURL(url); dlg.remove(); resolve(result); });
+      dlg.showModal();
+      img.src = url;
+    });
+  }
+
   async function loadStore() {
     const set = (id, html) => { const el = $('#' + id); if (el) el.innerHTML = html; };
     const [wallet, lib, rc, voice, staff] = await Promise.allSettled([
@@ -242,28 +402,19 @@
     editBtn.addEventListener('click', () => setEditing(true));
     $('#pfCancel').addEventListener('click', () => { form.reset(); setEditing(false); });
     if (location.hash === '#edit') setEditing(true);
-    const prev = $('#pfAvatarPrev'), prevHtml = prev.innerHTML;
-    form.avatar.addEventListener('input', () => {
-      const v = form.avatar.value.trim();
-      prev.innerHTML = /^https:\/\/\S+$/.test(v) ? `<img src="${esc(v)}" alt="" referrerpolicy="no-referrer">` : prevHtml;
-    });
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const m = u.user_metadata || {};
       const username = form.username.value.trim(), ign = form.ign.value.trim();
-      const phone = form.phone.value.replace(/[\s-]/g, ''), email = form.email.value.trim().toLowerCase();
-      const avatar = form.avatar.value.trim(), password = form.password.value;
+      const email = form.email.value.trim().toLowerCase(), password = form.password.value;
       const fail = (t, el) => { msg.className = 'msg err'; msg.textContent = t; el?.focus(); };
       if (username.length < 2) return fail('ชื่อผู้ใช้อย่างน้อย 2 ตัวอักษร', form.username);
-      if (phone && !/^0\d{8,9}$/.test(phone)) return fail('เบอร์โทรไม่ถูกต้อง (เช่น 0812345678)', form.phone);
-      if (avatar && !/^https:\/\/\S+$/.test(avatar)) return fail('ลิงก์รูปต้องขึ้นต้นด้วย https://', form.avatar);
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('อีเมลไม่ถูกต้อง', form.email);
       if (password && password.length < 6) return fail('รหัสผ่านอย่างน้อย 6 ตัวอักษร', form.password);
       const data = {};
       if (username !== (m.username || '')) data.username = username;
       if (ign !== (m.minecraft_ign || '')) data.minecraft_ign = ign || null;
-      if (phone !== (m.phone || '')) data.phone = phone || null;
-      if (avatar !== (m.custom_avatar || '')) data.custom_avatar = avatar || null;
+      if (m.phone) data.phone = null; // the phone field is gone: saving clears a number kept from before
       const changeEmail = email && email !== (u.email || '').toLowerCase();
       if (!Object.keys(data).length && !changeEmail && !password) { setEditing(false); return; }
       const btn = $('#pfSave'); btn.disabled = true; btn.textContent = 'กำลังบันทึก...';

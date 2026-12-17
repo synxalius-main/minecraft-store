@@ -1806,6 +1806,80 @@ app.get('/api/owner/customers/lookup', requireOwner, async (req, res) => {
 });
 
 // ==========================================
+// PROFILE PICTURE: cropped in the browser (GIFs kept as they are so they stay animated), stored in a public bucket.
+// One file per user: a new picture replaces the old one.
+// ==========================================
+const AVATAR_BUCKET = 'avatars';
+const MAX_AVATAR_BYTES = 3 * 1024 * 1024;
+const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_AVATAR_BYTES, files: 1 } });
+// The file's real type from its first bytes, never the browser's word for it. Anything else (SVG, HTML...) is refused.
+function sniffImage(buf) {
+  if (!buf || buf.length < 12) return null;
+  const head = (a, b) => buf.subarray(a, b).toString('latin1');
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { type: 'image/jpeg', ext: 'jpg' };
+  if (head(0, 8) === '\x89PNG\r\n\x1a\n') return { type: 'image/png', ext: 'png' };
+  if (head(0, 6) === 'GIF87a' || head(0, 6) === 'GIF89a') return { type: 'image/gif', ext: 'gif' };
+  if (head(0, 4) === 'RIFF' && head(8, 12) === 'WEBP') return { type: 'image/webp', ext: 'webp' };
+  return null;
+}
+let avatarBucketReady = false;
+async function ensureAvatarBucket() {
+  if (avatarBucketReady) return;
+  const { data } = await supabase.storage.getBucket(AVATAR_BUCKET);
+  if (!data) {
+    const { error } = await supabase.storage.createBucket(AVATAR_BUCKET, { public: true, fileSizeLimit: MAX_AVATAR_BYTES, allowedMimeTypes: AVATAR_TYPES });
+    if (error && !/exist/i.test(error.message || '')) throw error;
+  }
+  avatarBucketReady = true;
+}
+// Deletes the user's stored pictures, except `keep`.
+async function clearAvatars(userId, keep) {
+  const dir = `u/${userId}`;
+  const { data, error } = await supabase.storage.from(AVATAR_BUCKET).list(dir, { limit: 100 });
+  if (error) return console.error('avatar list:', error.message);
+  const old = (data || []).map(f => `${dir}/${f.name}`).filter(p => p !== keep);
+  if (old.length) await supabase.storage.from(AVATAR_BUCKET).remove(old);
+}
+// Puts the picture on the account (null = back to the Discord picture) and on the staff card, if any.
+async function setAvatar(user, url) {
+  const { data, error } = await supabase.auth.admin.updateUserById(user.id, { user_metadata: { custom_avatar: url } });
+  if (error) throw error;
+  const fresh = data?.user || user;
+  const { error: se } = await supabase.from('staff_members').update({ avatar_url: avatarFromUser(fresh) }).eq('user_id', user.id);
+  if (se) console.error('staff avatar sync:', se.message);
+  return fresh;
+}
+
+app.post('/api/profile/avatar', requireAuth, (req, res, next) => avatarUpload.single('avatar')(req, res, err => {
+  if (!err) return next();
+  res.status(400).json({ success: false, message: err.code === 'LIMIT_FILE_SIZE' ? `รูปใหญ่เกิน ${MAX_AVATAR_BYTES / 1048576} MB` : 'อัปโหลดรูปไม่สำเร็จ' });
+}), async (req, res) => {
+  try {
+    const kind = sniffImage(req.file?.buffer);
+    if (!kind) throw new HttpError(400, 'ใช้ได้เฉพาะรูป JPG, PNG, WebP หรือ GIF');
+    await ensureAvatarBucket();
+    const path = `u/${req.user.id}/${Date.now().toString(36)}-${randomId()}.${kind.ext}`;
+    const { error } = await supabase.storage.from(AVATAR_BUCKET).upload(path, req.file.buffer, { contentType: kind.type, cacheControl: '31536000', upsert: false });
+    if (error) throw error;
+    const url = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path).data.publicUrl;
+    try { await setAvatar(req.user, url); }
+    catch (e) { await supabase.storage.from(AVATAR_BUCKET).remove([path]).catch(() => {}); throw e; }
+    await clearAvatars(req.user.id, path).catch(e => console.error('avatar cleanup:', e.message));
+    res.json({ success: true, avatarUrl: url });
+  } catch (error) { sendError(res, error, 'Could not save the profile picture.'); }
+});
+
+// Back to the picture from Discord (or initials when there is none).
+app.delete('/api/profile/avatar', requireAuth, async (req, res) => {
+  try {
+    const fresh = await setAvatar(req.user, null);
+    await clearAvatars(req.user.id, null).catch(e => console.error('avatar cleanup:', e.message));
+    res.json({ success: true, avatarUrl: avatarFromUser(fresh) });
+  } catch (error) { sendError(res, error, 'Could not reset the profile picture.'); }
+});
+
+// ==========================================
 // STAFF: departments, positions, chat, attendance, work submissions, voice
 // ==========================================
 // Positions from the top. rank: smaller = higher. One person per executive seat (DB unique index).
@@ -1864,8 +1938,18 @@ const POS_DEPT = {
 // The department a head runs (head_stp runs the STP unit while sitting in the executive department).
 const HEAD_OF = Object.fromEntries(DEPT_ORDER.filter(id => DEPARTMENTS[id].head).map(id => [DEPARTMENTS[id].head, id]));
 const isExecMember = (rank, row) => rank <= 1 || deptOf(row) === 'exec';
-// The president and both vice presidents manage everyone below them; the HR head manages every department but the executive one;
-// every other department head manages their own department.
+// The president manages everyone below them; each vice president manages the departments of their own wing plus the
+// central units (secretariat, STP, audit), which both wings share; the HR head manages every department but the
+// executive one; every other department head manages their own department.
+const VP_WING = { vice_president: 'left', vice_president_right: 'right' };
+const vpWing = (row) => VP_WING[row?.position] || null;
+const WING_DEPTS = Object.fromEntries(Object.values(VP_WING).map(w => [w, DEPT_ORDER.filter(id => [w, 'central'].includes(DEPARTMENTS[id].wing))]));
+// The departments a vice president oversees, or null for anyone else.
+const wingDeptsOf = (row) => WING_DEPTS[vpWing(row)] || null;
+function assertInWing(req, ...depts) {
+  const list = wingDeptsOf(req.staff);
+  if (list && depts.some(d => !list.includes(d))) throw new HttpError(403, `รองประธาน${WINGS[vpWing(req.staff)]}ดูแลได้เฉพาะแผนก${WINGS[vpWing(req.staff)]}และหน่วยส่วนกลาง`);
+}
 const MANAGER_POSITIONS = ['president', 'vice_president', 'vice_president_right', ...Object.keys(HEAD_OF)];
 // Positions anyone may apply for (the president's seat is never open).
 const APPLY_POSITIONS = Object.keys(POSITIONS).filter(p => p !== 'president');
@@ -1929,6 +2013,7 @@ function assertMayAppoint(req, { department, position, current }) {
   if (department === 'exec' || (current && deptOf(current) === 'exec')) throw new HttpError(403, EXEC_ONLY_MSG);
   if (rankOf(position) <= req.staffRank) throw new HttpError(403, 'แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตำแหน่งของคุณ');
   if (current && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'เปลี่ยนตำแหน่งของคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+  assertInWing(req, department, ...(current ? [deptOf(current)] : []));
   const own = ownDeptOnly(req);
   if (own && (department !== own || (current && deptOf(current) !== own))) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
 }
@@ -2001,8 +2086,12 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       canPromote: owner || rank <= 3,
       positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, duty: p.duty || null, rank: p.rank })),
       departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, wing: DEPARTMENTS[id].wing, wingTh: WINGS[DEPARTMENTS[id].wing] || null, positions: DEPARTMENTS[id].positions })),
-      // A department head may manage only staff of their own department (head of HR: every department).
-      manageDepartment: ownDeptOnly({ staff: row })
+      // A department head may manage only staff of their own department (head of HR: every department);
+      // a vice president only the departments of their wing and the central units.
+      manageDepartment: ownDeptOnly({ staff: row }),
+      manageWing: vpWing(row), manageWingTh: WINGS[vpWing(row)] || null,
+      wingDepartments: wingDeptsOf(row),
+      manageDepartments: wingDeptsOf(row) || (ownDeptOnly({ staff: row }) ? [ownDeptOnly({ staff: row })] : null)
     });
   } catch (error) { sendError(res, error, 'Could not load staff status.'); }
 });
@@ -2062,6 +2151,7 @@ app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, 
     if (!current) throw new HttpError(404, 'ผู้ใช้นี้ไม่ได้เป็นพนักงาน');
     if (req.staffRank > 1 && deptOf(current) === 'exec') throw new HttpError(403, 'ปลดฝ่ายบริหารได้โดยประธานหรือเจ้าของเว็บเท่านั้น');
     if (req.staffRank > 1 && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'ปลดคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+    assertInWing(req, deptOf(current));
     const own = ownDeptOnly(req);
     if (own && deptOf(current) !== own) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
     const { error } = await supabase.from('staff_members').delete().eq('user_id', userId);
@@ -2071,8 +2161,8 @@ app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, 
 });
 
 // Promote an intern to staff, or move staff back to intern, in the same department.
-// Executives (rank 3 and up: president, VP, the executive department's seats) and the owner; the executive
-// department's own interns and staff only by the president or the owner.
+// Executives (rank 3 and up: president, VPs, the executive department's seats) and the owner; the executive
+// department's own interns and staff only by the president or the owner; a vice president only inside their wing.
 app.post('/api/staff/members/:userId/level', requireAuth, requireStaff, async (req, res) => {
   try {
     if (req.staffRank > 3) throw new HttpError(403, 'เลื่อนหรือลดขั้นได้เฉพาะผู้บริหารเท่านั้น');
@@ -2085,6 +2175,7 @@ app.post('/api/staff/members/:userId/level', requireAuth, requireStaff, async (r
     if (!isMulti(current.position)) throw new HttpError(400, 'เลื่อน/ลดขั้นได้เฉพาะพนักงานและเด็กฝึกงาน (ตำแหน่งหัวหน้าให้ใช้การแต่งตั้ง)');
     if (current.position === to) throw new HttpError(409, to === 'staff' ? 'เป็นพนักงานอยู่แล้ว' : 'เป็นเด็กฝึกงานอยู่แล้ว');
     if (current.department === 'exec' && req.staffRank > 1) throw new HttpError(403, EXEC_ONLY_MSG);
+    assertInWing(req, deptOf(current));
     if (userId === req.user.id) throw new HttpError(403, 'เปลี่ยนขั้นของตัวเองไม่ได้');
     const { data, error } = await supabase.from('staff_members').update({ position: to, appointed_by: req.user.id, updated_at: new Date().toISOString() })
       .eq('user_id', userId).eq('position', current.position).select(STAFF_COLS).maybeSingle();
@@ -2440,11 +2531,11 @@ const LEAVE_COLS = 'id, user_id, name, department, kind, start_date, end_date, p
 const bkkToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
-// Who approves a request: owner, president, vice presidents, the head of HR (everyone), or the head of
-// the requester's department. Nobody approves their own.
-const leaveAllApprover = (req) => isOwnerId(req.user.id) || req.staffRank <= 2 || req.staff?.position === 'head_hr';
-const leaveDeptOf = (req) => HEAD_OF[req.staff?.position] || null;
-const mayApproveLeave = (req, l) => l.user_id !== req.user.id && (leaveAllApprover(req) || (!!l.department && leaveDeptOf(req) === l.department));
+// Who approves a request: owner, president and the head of HR (everyone); a vice president (their wing and the
+// central units); the head of the requester's department. Nobody approves their own.
+const leaveAllApprover = (req) => isOwnerId(req.user.id) || req.staffRank <= 1 || req.staff?.position === 'head_hr';
+const leaveDeptsOf = (row) => wingDeptsOf(row) || (HEAD_OF[row?.position] ? [HEAD_OF[row.position]] : []);
+const mayApproveLeave = (req, l) => l.user_id !== req.user.id && (leaveAllApprover(req) || (!!l.department && leaveDeptsOf(req.staff).includes(l.department)));
 const leaveOut = (l, req) => ({
   id: l.id, userId: l.user_id, name: l.name, department: l.department, departmentTh: DEPARTMENTS[l.department]?.th || null,
   kind: l.kind, kindTh: LEAVE_KINDS[l.kind] || l.kind, start: l.start_date, end: l.end_date, part: l.part, partTh: LEAVE_PART[l.part] || '',
@@ -2456,22 +2547,22 @@ const leaveOut = (l, req) => ({
 });
 async function leaveApprovers(l) {
   const ids = new Set((await allStaff()).filter(m => m.user_id !== l.user_id &&
-    (rankOf(m.position) <= 2 || m.position === 'head_hr' || (l.department && HEAD_OF[m.position] === l.department))).map(m => m.user_id));
+    (rankOf(m.position) <= 1 || m.position === 'head_hr' || (l.department && leaveDeptsOf(m).includes(l.department)))).map(m => m.user_id));
   if (OWNER_USER_ID && OWNER_USER_ID !== l.user_id) ids.add(OWNER_USER_ID);
   return [...ids];
 }
 const leaveRange = (l) => l.start_date === l.end_date ? fmtDay(l.start_date) + (l.part !== 'full' ? ` (${LEAVE_PART[l.part]})` : '') : `${fmtDay(l.start_date)} – ${fmtDay(l.end_date)}`;
 const fmtDay = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', day: 'numeric', month: 'short', year: '2-digit' });
 
-// My requests, plus the ones I may approve (all, or my department's), newest first.
+// My requests, plus the ones I may approve (all, my wing's or my department's), newest first.
 app.get('/api/staff/leaves', requireAuth, requireStaff, async (req, res) => {
   try {
     const since = addDays(bkkToday(), -180);
-    const all = leaveAllApprover(req), dept = leaveDeptOf(req);
+    const all = leaveAllApprover(req), depts = leaveDeptsOf(req.staff);
     const [mine, others] = await Promise.all([
       supabase.from('staff_leaves').select(LEAVE_COLS).eq('user_id', req.user.id).gte('end_date', since).order('start_date', { ascending: false }).limit(100),
       all ? supabase.from('staff_leaves').select(LEAVE_COLS).gte('end_date', since).order('start_date', { ascending: false }).limit(300)
-        : dept ? supabase.from('staff_leaves').select(LEAVE_COLS).eq('department', dept).gte('end_date', since).order('start_date', { ascending: false }).limit(300)
+        : depts.length ? supabase.from('staff_leaves').select(LEAVE_COLS).in('department', depts).gte('end_date', since).order('start_date', { ascending: false }).limit(300)
         : { data: [], error: null }
     ]);
     if (mine.error) throw mine.error;
@@ -2482,7 +2573,7 @@ app.get('/api/staff/leaves', requireAuth, requireStaff, async (req, res) => {
     res.json({
       today,
       kinds: Object.entries(LEAVE_KINDS).map(([id, th]) => ({ id, th })),
-      canApprove: all || !!dept,
+      canApprove: all || depts.length > 0,
       mine: (mine.data || []).map(l => leaveOut(l, req)),
       team: team.map(l => leaveOut(l, req)),
       onLeaveToday: team.filter(l => l.status === 'approved' && l.start_date <= today && l.end_date >= today).map(l => leaveOut(l, req))
@@ -3290,8 +3381,8 @@ app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
 });
 
 // ---------- staff applications ----------
-// Anyone signed in applies to a department (as staff); managers review: the president, VP and head of HR
-// see every application, the head of add-on & server systems sees their own department's.
+// Anyone signed in applies to a department (as staff); managers review: the president, the heads of HR and STP
+// see every application, a vice president their wing's and the central units', a department head their department's.
 const APP_STATUS = { pending: 'รอพิจารณา', interview: 'นัดสัมภาษณ์', accepted: 'รับเข้าทำงาน', rejected: 'ไม่ผ่าน', withdrawn: 'ถอนใบสมัคร' };
 const APP_COLS = 'id, user_id, department, position, display_name, full_name, age, discord, xbox, experience, motivation, availability, links, status, review_note, reviewer_name, reviewed_at, created_at';
 const cleanText = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
@@ -3304,7 +3395,15 @@ const publicApp = (a, full = true) => ({
   ...(full ? { userId: a.user_id, name: a.display_name, fullName: a.full_name, age: a.age, discord: a.discord, xbox: a.xbox,
     experience: a.experience, motivation: a.motivation, availability: a.availability, links: a.links } : {})
 });
-const appScope = (req) => canReviewApps(req.staff, isOwnerId(req.user.id)) ? (req.staff?.position === 'head_stp' ? 'all' : (ownDeptOnly(req) || 'all')) : null;
+// 'all', a list of departments, or null (no access).
+const appScopeOf = (row, owner) => {
+  if (!canReviewApps(row, owner)) return null;
+  if (owner || row?.position === 'head_stp') return 'all';
+  const own = ownDeptOnly({ staff: row });
+  return wingDeptsOf(row) || (own ? [own] : 'all');
+};
+const appScope = (req) => appScopeOf(req.staff, isOwnerId(req.user.id));
+const inAppScope = (scope, dept) => scope === 'all' || (Array.isArray(scope) && scope.includes(dept));
 // Open positions per department for the application form (taken seats are listed but closed).
 async function openPositions() {
   const taken = new Set((await allStaff()).filter(m => !isMulti(m.position)).map(m => m.position));
@@ -3316,10 +3415,10 @@ async function openPositions() {
   }));
 }
 
-async function notifyHr(text) {
-  // Push to everyone who reviews applications (HR and executives), and the owner.
+async function notifyHr(text, department) {
+  // Push to everyone who reviews applications of this department (HR, executives, its head), and the owner.
   try {
-    const ids = new Set((await allStaff()).filter(m => canReviewApps(m, false)).map(m => m.user_id));
+    const ids = new Set((await allStaff()).filter(m => inAppScope(appScopeOf(m, false), department)).map(m => m.user_id));
     if (OWNER_USER_ID) ids.add(OWNER_USER_ID);
     const [title, ...rest] = String(text).split('\n');
     await Promise.allSettled([...ids].map(id => sendPush(id, { title: title.slice(0, 120), body: rest.join('\n').slice(0, 300), url: '/staff#apps', tag: 'staff-apps' })));
@@ -3369,7 +3468,7 @@ app.post('/api/applications', requireAuth, async (req, res) => {
       throw error;
     }
     await notifyHr(`📝 ใบสมัครใหม่ #${data.id}: ${fullName} (${row.display_name})\nสมัครตำแหน่ง ${appPositionTh(data)} · ${DEPARTMENTS[department].th}`
-      + (department === 'exec' ? '\n(ตำแหน่งฝ่ายบริหาร ประธานหรือเจ้าของเว็บเป็นผู้พิจารณารับเข้า)' : ''));
+      + (department === 'exec' ? '\n(ตำแหน่งฝ่ายบริหาร ประธานหรือเจ้าของเว็บเป็นผู้พิจารณารับเข้า)' : ''), department);
     res.json({ success: true, application: publicApp(data, false) });
   } catch (error) { sendError(res, error, 'Could not send the application.'); }
 });
@@ -3390,7 +3489,7 @@ app.get('/api/staff/applications', requireAuth, requireStaff, async (req, res) =
     const scope = appScope(req);
     if (!scope) throw new HttpError(403, 'ไม่มีสิทธิ์ดูใบสมัคร');
     let q = supabase.from('staff_applications').select(APP_COLS).order('created_at', { ascending: false }).limit(200);
-    if (scope !== 'all') q = q.eq('department', scope);
+    if (scope !== 'all') q = q.in('department', scope);
     const { data, error } = await q;
     if (error) throw error;
     res.set('Cache-Control', 'no-store');
@@ -3408,7 +3507,7 @@ app.post('/api/staff/applications/:id/review', requireAuth, requireStaff, async 
     const note = cleanText(req.body.note, 500) || null;
     const { data: app0, error: e0 } = await supabase.from('staff_applications').select(APP_COLS).eq('id', Number(req.params.id)).maybeSingle();
     if (e0) throw e0;
-    if (!app0 || (scope !== 'all' && app0.department !== scope)) throw new HttpError(404, 'ไม่พบใบสมัคร');
+    if (!app0 || !inAppScope(scope, app0.department)) throw new HttpError(404, 'ไม่พบใบสมัคร');
     if (!['pending', 'interview'].includes(app0.status)) throw new HttpError(409, 'ใบสมัครนี้พิจารณาไปแล้ว');
 
     const position = app0.position || 'staff';
@@ -3433,7 +3532,7 @@ app.post('/api/staff/applications/:id/review', requireAuth, requireStaff, async 
       status, review_note: note, reviewed_by: req.user.id, reviewer_name: reviewer, reviewed_at: new Date().toISOString()
     }).eq('id', app0.id).select(APP_COLS).single();
     if (error) throw error;
-    if (status === 'accepted') await notifyHr(`✅ รับ ${app0.full_name} (${app0.display_name}) เป็น${appPositionTh(app0)} แล้ว โดย ${reviewer}`);
+    if (status === 'accepted') await notifyHr(`✅ รับ ${app0.full_name} (${app0.display_name}) เป็น${appPositionTh(app0)} แล้ว โดย ${reviewer}`, app0.department);
     const dept = appPositionTh(app0);
     await sendPush(app0.user_id, {
       title: { accepted: '🎉 ยินดีด้วย! คุณผ่านการคัดเลือก', interview: '📅 นัดสัมภาษณ์งาน', rejected: 'ผลการสมัครงาน' }[status],

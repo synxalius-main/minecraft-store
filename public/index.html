@@ -31,6 +31,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/glass.css">
 </head>
 <body>
 <header class="nav">
@@ -47,12 +48,13 @@
 </header>
 
 <main>
-  <!-- Signed in: a personal hub with balances and shortcuts -->
+  <!-- Signed in: a personal hub. Staff see their work card first (clock in/out, shortcuts into the staff portal). -->
   <section class="hub" data-member>
     <div class="wrap">
       <div class="hub-head">
-        <div class="avatar" id="hAvatar"></div>
-        <div>
+        <a class="hub-avatar" href="/account" title="บัญชีของฉัน · เปลี่ยนรูปโปรไฟล์" aria-label="บัญชีของฉัน"><span class="avatar" id="hAvatar"></span><span class="av-cam" data-icon="camera"></span></a>
+        <div class="hub-hello">
+          <p class="hub-date" id="hDate"></p>
           <h1 id="hHello">สวัสดี</h1>
           <div class="sub" id="hSub">ยินดีต้อนรับกลับ</div>
         </div>
@@ -62,30 +64,51 @@
         </div>
       </div>
 
-      <div class="hub-stats">
-        <a class="hub-stat" href="/shop#wallet"><small data-icon="wallet">MC Wallet</small><b id="sWallet"><span class="skel"></span></b><em>แตะเพื่อเติมเงิน</em></a>
-        <a class="hub-stat" href="/shop#library"><small data-icon="book">คลังของฉัน</small><b id="sLib"><span class="skel"></span></b><em>แอดออนที่ซื้อแล้ว</em></a>
-        <a class="hub-stat" href="/shop#receipts"><small data-icon="receipt">ใบเสร็จ</small><b id="sRc"><span class="skel"></span></b><em>ดูประวัติการซื้อ</em></a>
-        <a class="hub-stat" href="/shop#voice"><small data-icon="mic">ProxVoice</small><b class="sm" id="sVoice"><span class="skel"></span></b><em>คุยเสียงในเกม</em></a>
-      </div>
+      <div class="hub-grid">
+        <section class="work" data-staff aria-labelledby="wTitle">
+          <div class="work-top">
+            <span class="work-ic" data-icon="brief"></span>
+            <div class="grow"><h2 id="wTitle">พื้นที่พนักงาน</h2><small id="sPos">ส่งงาน ลางาน เข้างาน ประชุม</small></div>
+            <a class="btn btn-sm" href="/staff" data-icon="arrow">เปิด</a>
+          </div>
+          <div class="work-clock">
+            <div class="wc-state" aria-live="polite"><span class="wc-dot"></span><div><b id="wcLabel">กำลังโหลด...</b><small id="wcSub">&nbsp;</small></div></div>
+            <button class="btn btn-white wc-btn" id="wcBtn" type="button" disabled>เข้างาน</button>
+          </div>
+          <nav class="work-quick" aria-label="ทางลัดพนักงาน">
+            <a href="/staff#submit"><span data-icon="upload"></span>ส่งงาน</a>
+            <a href="/staff#leave"><span data-icon="leave"></span>ลางาน<i class="q-badge" id="qLeave" hidden></i></a>
+            <a href="/staff#meetings"><span data-icon="team"></span>ประชุม<i class="q-badge" id="qMeet" hidden></i></a>
+            <a href="/staff#minutes"><span data-icon="file"></span>สรุปประชุม</a>
+            <a href="/staff#attend"><span data-icon="clock"></span>เวลางาน</a>
+          </nav>
+          <a class="work-next" id="wNext" href="/staff#meetings" hidden></a>
+        </section>
 
-      <div class="staff-strip" data-staff>
-        <span class="ico" data-icon="brief"></span>
-        <div><b>พื้นที่พนักงาน</b><small id="sPos">แชท ส่งงาน เข้างาน และห้องคุยเสียง</small></div>
-        <a class="btn btn-white" href="/staff" data-icon="arrow">เข้าพื้นที่พนักงาน</a>
-      </div>
+        <aside class="hub-side">
+          <p class="sec-title">บัญชีร้านค้า</p>
+          <div class="hub-stats">
+            <a class="hub-stat" href="/shop#wallet"><small data-icon="wallet">MC Wallet</small><b id="sWallet"><span class="skel"></span></b><em>แตะเพื่อเติมเงิน</em></a>
+            <a class="hub-stat" href="/shop#library"><small data-icon="book">คลังของฉัน</small><b id="sLib"><span class="skel"></span></b><em>แอดออนที่ซื้อแล้ว</em></a>
+            <a class="hub-stat" href="/shop#receipts"><small data-icon="receipt">ใบเสร็จ</small><b id="sRc"><span class="skel"></span></b><em>ประวัติการซื้อ</em></a>
+            <a class="hub-stat" href="/shop#voice"><small data-icon="mic">ProxVoice</small><b class="sm" id="sVoice"><span class="skel"></span></b><em>คุยเสียงในเกม</em></a>
+          </div>
+        </aside>
 
-      <p class="sec-title">ทางลัด</p>
-      <div class="actions-grid">
-        <a class="act primary" href="/shop"><span class="ico" data-icon="bag"></span><span><b>ร้านค้า</b><small>เลือกซื้อแอดออนใหม่</small></span></a>
-        <a class="act" href="/shop#library"><span class="ico" data-icon="book"></span><span><b>คลังของฉัน</b><small>ดาวน์โหลดไฟล์ที่ซื้อ</small></span></a>
-        <a class="act" href="/shop#wallet"><span class="ico" data-icon="wallet"></span><span><b>เติมเงิน</b><small>เติม MC Wallet</small></span></a>
-        <a class="act" href="/shop#voice"><span class="ico" data-icon="mic"></span><span><b>ProxVoice</b><small>ระบบเสียงในเกม</small></span></a>
-        <a class="act" href="/shop#receipts"><span class="ico" data-icon="receipt"></span><span><b>ใบเสร็จ</b><small>ประวัติการสั่งซื้อ</small></span></a>
-        <a class="act" href="/account"><span class="ico" data-icon="user"></span><span><b>บัญชีของฉัน</b><small>ชื่อ การเชื่อมบัญชี</small></span></a>
-        <a class="act" href="/team"><span class="ico" data-icon="tree"></span><span><b>แผนผังองค์กร</b><small>ทีมงาน Worlex</small></span></a>
-        <a class="act" href="/apply" data-nonstaff><span class="ico" data-icon="brief"></span><span><b>สมัครงาน</b><small>ร่วมทีม Worlex</small></span></a>
-        <a class="act" data-discord-invite href="#" target="_blank" rel="noopener"><span class="ico" data-icon="discord"></span><span><b>Discord</b><small>เข้าร่วมชุมชน</small></span></a>
+        <div class="hub-short">
+          <p class="sec-title">ทางลัด</p>
+          <div class="actions-grid">
+            <a class="act primary" href="/shop"><span class="ico" data-icon="bag"></span><span><b>ร้านค้า</b><small>เลือกซื้อแอดออนใหม่</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act" href="/shop#library"><span class="ico" data-icon="book"></span><span><b>คลังของฉัน</b><small>ดาวน์โหลดไฟล์ที่ซื้อ</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act" href="/shop#wallet"><span class="ico" data-icon="wallet"></span><span><b>เติมเงิน</b><small>เติม MC Wallet</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act" href="/shop#voice"><span class="ico" data-icon="mic"></span><span><b>ProxVoice</b><small>ระบบเสียงในเกม</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act" href="/shop#receipts"><span class="ico" data-icon="receipt"></span><span><b>ใบเสร็จ</b><small>ประวัติการสั่งซื้อ</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act" href="/account"><span class="ico" data-icon="user"></span><span><b>บัญชีของฉัน</b><small>รูปโปรไฟล์ ชื่อ การเชื่อมบัญชี</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act" href="/team"><span class="ico" data-icon="tree"></span><span><b>แผนผังองค์กร</b><small>ทีมงาน Worlex</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act" href="/apply" data-nonstaff><span class="ico" data-icon="brief"></span><span><b>สมัครงาน</b><small>ร่วมทีม Worlex</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act" data-discord-invite href="#" target="_blank" rel="noopener"><span class="ico" data-icon="discord"></span><span><b>Discord</b><small>เข้าร่วมชุมชน</small></span><span class="chev-r" data-icon="chev"></span></a>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -211,6 +234,7 @@
       </a>`).join('') : '<p class="muted">ยังไม่มีสินค้า</p>';
   }).catch(() => { $('.products-sec').hidden = true; });
 
+  const DAY = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
   async function hub() {
     if (!sb) return;
     const { data } = await sb.auth.getSession();
@@ -218,7 +242,8 @@
     const m = u.user_metadata || {};
     const name = m.username || m.custom_claims?.global_name || m.full_name || m.name || (u.email || '').split('@')[0] || 'ผู้ใช้';
     const pic = m.custom_avatar || m.avatar_url || m.picture;
-    const hr = new Date().getHours();
+    const now = new Date(), hr = now.getHours();
+    $('#hDate').textContent = `วัน${DAY[now.getDay()]}ที่ ${now.toLocaleDateString('th-TH', { day: 'numeric', month: 'long' })}`;
     $('#hHello').innerHTML = `${hr < 12 ? 'สวัสดีตอนเช้า' : hr < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'}, <span class="grad-text">${esc(name)}</span>`;
     $('#hAvatar').innerHTML = pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase());
     const [wallet, lib, rc, voice, staff] = await Promise.allSettled([
@@ -228,9 +253,75 @@
     count('sLib', lib.status === 'fulfilled' ? lib.value.length + ' ชิ้น' : '–');
     count('sRc', rc.status === 'fulfilled' ? rc.value.length + ' ใบ' : '–');
     set('sVoice', voice.status === 'fulfilled' ? (voice.value.premium ? 'Premium' : 'ฟรี') : '–');
-    const st = staff.status === 'fulfilled' ? staff.value.staff : null;
+    const me = staff.status === 'fulfilled' ? staff.value : null, st = me?.staff || null;
     document.documentElement.classList.toggle('is-staff', !!st);
-    if (st) { set('sPos', esc(st.positionTh) + ' · แชท ส่งงาน เข้างาน'); $('#hSub').textContent = st.positionTh; }
+    try { localStorage.setItem('wx-staff', st ? '1' : '0'); } catch (e) {}
+    if (st) { $('#sPos').textContent = st.positionTh; $('#hSub').textContent = st.positionTh + (st.departmentTh && st.department !== 'exec' ? ' · ' + st.departmentTh : ''); work(me); }
+  }
+
+  // ---------- staff work card: clock in / out right here, shortcuts, next meeting ----------
+  let shift = null, skew = 0, tick = 0;
+  const hm = d => new Date(d).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+  const dur = s => { const h = Math.floor(s / 3600), mi = Math.floor(s % 3600 / 60); return h ? `${h} ชม. ${mi} นาที` : `${mi} นาที`; };
+  function paintClock() {
+    const card = $('.work'), btn = $('#wcBtn');
+    card.classList.toggle('on', !!shift);
+    if (btn.classList.contains('confirm')) return;
+    if (shift) {
+      const secs = Math.max(0, (Date.now() + skew - new Date(shift.clockIn)) / 1000);
+      $('#wcLabel').textContent = `กำลังทำงาน · ${dur(secs)}`;
+      $('#wcSub').textContent = `เข้างานเมื่อ ${hm(shift.clockIn)} น.`;
+      btn.textContent = 'ออกงาน';
+    } else {
+      $('#wcLabel').textContent = 'ยังไม่ได้เข้างาน';
+      $('#wcSub').textContent = 'กดเข้างานได้จากตรงนี้เลย';
+      btn.textContent = 'เข้างาน';
+    }
+  }
+  async function work(me) {
+    const btn = $('#wcBtn');
+    try {
+      const a = await storeApi('/api/staff/attendance/me');
+      shift = a.open; skew = new Date(a.now) - Date.now();
+      btn.disabled = false; paintClock();
+      clearInterval(tick); tick = setInterval(paintClock, 30000);
+    } catch (e) { $('#wcLabel').textContent = 'โหลดเวลางานไม่ได้'; $('#wcSub').textContent = 'เปิดพื้นที่พนักงานเพื่อเข้างาน'; }
+    // Clocking out asks for a second tap; clocking in is one tap.
+    let armed = 0;
+    btn.onclick = async () => {
+      if (shift && !btn.classList.contains('confirm')) {
+        btn.classList.add('confirm'); btn.textContent = 'แตะอีกครั้งเพื่อออกงาน';
+        clearTimeout(armed); armed = setTimeout(() => { btn.classList.remove('confirm'); paintClock(); }, 4000);
+        return;
+      }
+      clearTimeout(armed); btn.classList.remove('confirm');
+      btn.disabled = true; btn.classList.add('busy');
+      try {
+        const r = await App.storeSend('/api/staff/attendance/clock', { body: { action: shift ? 'out' : 'in' } });
+        const wasIn = !!shift;
+        shift = wasIn ? null : r.shift;
+        App.toast(wasIn ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.seconds || 0)}` : `เข้างานแล้ว ${hm(r.shift.clockIn)} น.${r.shift.lateMinutes ? ` (สาย ${r.shift.lateMinutes} นาที)` : ''}`, 'ok');
+      } catch (e) { App.toast(e.message || 'บันทึกเวลาไม่สำเร็จ', 'err'); }
+      btn.disabled = false; btn.classList.remove('busy'); paintClock();
+    };
+    // Extras: the next meeting, leave requests waiting for me.
+    storeApi('/api/staff/meetings').then(r => {
+      const live = r.meetings.find(x => x.status === 'live');
+      const next = live || r.meetings.filter(x => x.status === 'scheduled' && new Date(x.startsAt) > Date.now() - 3600e3).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+      const q = $('#qMeet'), el = $('#wNext');
+      if (live) { q.hidden = false; q.textContent = 'LIVE'; q.classList.add('live'); }
+      else if (r.meetings.length) { q.hidden = false; q.textContent = r.meetings.length; }
+      if (!next) return;
+      const when = new Date(next.startsAt), today = new Date().toDateString() === when.toDateString();
+      const tmr = new Date(Date.now() + 864e5).toDateString() === when.toDateString();
+      el.className = 'work-next' + (live ? ' live' : '');
+      el.innerHTML = `${App.ICONS.team}<span>${live ? '<b>กำลังประชุม</b>' : '<em>ประชุมถัดไป</em>'} · <b>${esc(next.title)}</b> ${live ? '' : `<em>· ${today ? 'วันนี้' : tmr ? 'พรุ่งนี้' : when.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })} ${hm(when)} น.</em>`}</span>${App.ICONS.chev}`;
+      el.hidden = false;
+    }).catch(() => {});
+    storeApi('/api/staff/leaves').then(r => {
+      const n = (r.team || []).filter(l => l.canReview).length;
+      const q = $('#qLeave'); if (n) { q.hidden = false; q.textContent = n; q.title = `${n} ใบลารออนุมัติ`; }
+    }).catch(() => {});
   }
   document.addEventListener('DOMContentLoaded', hub);
   sb?.auth.onAuthStateChange((e) => { if (e === 'SIGNED_IN') hub(); });
