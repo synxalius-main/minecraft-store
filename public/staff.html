@@ -159,6 +159,7 @@
           <a class="nav-item" href="#home" data-nav="home">${ic('home')}<span>ภาพรวม</span></a>
           <a class="nav-item" href="#attend" data-nav="attend">${ic('clock')}<span>เข้างาน / ออกงาน</span><span class="nav-duty" id="navDuty" hidden></span></a>
           <a class="nav-item" href="#submit" data-nav="submit">${ic('upload')}<span>ส่งงาน</span><span class="badge" id="subBadge" hidden></span></a>
+          ${me.canReviewApps ? `<a class="nav-item" href="#apps" data-nav="apps">${ic('file')}<span>ใบสมัครงาน</span><span class="badge" id="appBadge" hidden></span></a>` : ''}
           ${me.canManage ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
           ${me.canEditSite ? `<a class="nav-item" href="#settings" data-nav="settings">${ic('gear')}<span>ตั้งค่าเว็บ</span></a>` : ''}
           ${grp('chat', 'ห้องแชท', general.map(room).join(''))}
@@ -207,6 +208,7 @@
     if (v === 'submit') return showSubmit();
     if (v === 'manage' && me.canManage) return showManage();
     if (v === 'settings' && me.canEditSite) return showSettings();
+    if (v === 'apps' && me.canReviewApps) return showApps();
     return showHome();
   }
   window.addEventListener('hashchange', route);
@@ -591,6 +593,82 @@
       } });
   }
 
+  // ---------- job applications ----------
+  const APP_ST = { pending: ['รอพิจารณา', ''], interview: ['นัดสัมภาษณ์', 'pill-white'], accepted: ['รับเข้าทำงาน', 'pill-dim'], rejected: ['ไม่ผ่าน', 'pill-warn'], withdrawn: ['ถอนใบสมัคร', 'pill-dim'] };
+  let apps = [], appsLoaded = false, appFilter = 'open', appQuery = '';
+  async function loadApps() {
+    apps = (await api('/api/staff/applications')).applications; appsLoaded = true;
+    const n = apps.filter(a => a.status === 'pending').length, b = $('#appBadge');
+    if (b) { b.hidden = !n; b.textContent = n; }
+    if (view === 'apps') renderAppList();
+  }
+  async function showApps() {
+    view = 'apps'; markNav('apps');
+    setHead('ใบสมัครงาน', `${me.manageDepartment ? 'ผู้สมัครแผนกของคุณ' : 'ผู้สมัครทุกแผนก'} · รับเข้าทำงานแล้วระบบจะแต่งตั้งเป็นพนักงานของแผนกให้ทันที`,
+      `<a class="btn" href="/apply" target="_blank" rel="noopener">${ic('link')}เปิดหน้าสมัครงาน</a>`);
+    $('#vBody').innerHTML = `
+      <div class="toolbar">
+        <div class="seg" id="appSeg"></div>
+        <label class="search">${ic('search')}<input id="appQ" placeholder="ค้นหาชื่อ Discord หรือ IGN" value="${esc(appQuery)}"></label>
+      </div>
+      <div id="appList"><div class="skel" style="height:160px"></div></div>`;
+    $('#appQ').addEventListener('input', e => { appQuery = e.target.value; renderAppList(); });
+    if (!appsLoaded) await loadApps().catch(e => { $('#appList').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; });
+    renderAppList();
+  }
+  function renderAppList() {
+    if (view !== 'apps' || !$('#appSeg')) return;
+    const open = a => a.status === 'pending' || a.status === 'interview';
+    const tabs = [['open', 'กำลังพิจารณา', apps.filter(open).length], ['accepted', 'รับแล้ว'], ['rejected', 'ไม่ผ่าน'], ['withdrawn', 'ถอน'], ['all', 'ทั้งหมด', apps.length]]
+      .map(([k, th, n]) => [k, th, n ?? apps.filter(a => a.status === k).length]);
+    $('#appSeg').innerHTML = tabs.map(([k, th, n]) => `<button data-af="${k}" class="${appFilter === k ? 'on' : ''}">${th} <span class="count">${n}</span></button>`).join('');
+    $$('[data-af]').forEach(b => b.addEventListener('click', () => { appFilter = b.dataset.af; renderAppList(); }));
+    const q = appQuery.trim().toLowerCase();
+    const list = apps.filter(a => (appFilter === 'all' || (appFilter === 'open' ? open(a) : a.status === appFilter))
+      && (!q || `${a.fullName} ${a.name} ${a.discord || ''} ${a.ign || ''}`.toLowerCase().includes(q)));
+    $('#appList').innerHTML = list.length ? list.map(appCard).join('')
+      : emptyState('file', apps.length ? 'ไม่มีใบสมัครในหมวดนี้' : 'ยังไม่มีใบสมัคร', apps.length ? 'ลองเปลี่ยนตัวกรอง' : 'ส่งลิงก์หน้าสมัครงาน (/apply) ให้ผู้ที่สนใจได้เลย');
+    $$('[data-app]').forEach(b => b.addEventListener('click', () => reviewApp(Number(b.dataset.app), b.dataset.status)));
+  }
+  function appCard(a) {
+    const row = (k, v) => v ? `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>` : '';
+    const links = (a.links || '').split(/\s+/).filter(Boolean).map(u => /^https?:\/\//i.test(u)
+      ? `<a class="sub-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${ic('link', 'xs')}${esc(u)}</a>` : esc(u)).join(' ');
+    const live = a.status === 'pending' || a.status === 'interview';
+    return `<article class="card sub-card app-card st-${a.status}">
+      <header class="sub-top">${avatar(a.name, null, 'sm')}
+        <div class="grow"><b class="sub-title">${esc(a.fullName)}</b><small class="muted">บัญชี ${esc(a.name)} · สมัคร${esc(a.departmentTh)} · ${dateTime(a.createdAt)} · #${a.id}</small></div>
+        <span class="pill ${APP_ST[a.status]?.[1] || ''}">${esc(APP_ST[a.status]?.[0] || a.statusTh)}</span>
+      </header>
+      <dl class="app-facts">${row('อายุ', a.age)}${row('Discord', a.discord)}${row('ชื่อในเกม', a.ign)}${row('เวลาที่สะดวก', a.availability)}</dl>
+      <div class="app-q"><b>ทำไมอยากร่วมงาน</b><div class="sub-body">${esc(a.motivation)}</div></div>
+      ${a.experience ? `<div class="app-q"><b>ประสบการณ์ / ทักษะ</b><div class="sub-body">${esc(a.experience)}</div></div>` : ''}
+      ${links ? `<div class="app-q"><b>ผลงาน</b><div>${links}</div></div>` : ''}
+      ${a.note ? `<div class="review-note"><b>บันทึกผู้พิจารณา${a.reviewer ? ' · ' + esc(a.reviewer) : ''}</b>${esc(a.note)}</div>` : ''}
+      ${live ? `<footer class="sub-actions">
+        <button class="btn btn-sm btn-white" data-app="${a.id}" data-status="accepted">${ic('check', 'xs')}รับเข้าทำงาน</button>
+        ${a.status === 'pending' ? `<button class="btn btn-sm" data-app="${a.id}" data-status="interview">นัดสัมภาษณ์</button>` : ''}
+        <button class="btn btn-sm" data-app="${a.id}" data-status="rejected">ไม่ผ่าน</button></footer>` : ''}
+    </article>`;
+  }
+  function reviewApp(id, status) {
+    const a = apps.find(x => x.id === id); if (!a) return;
+    const cfg = {
+      accepted: { title: `รับ ${a.fullName} เข้าทำงาน`, submit: 'รับเข้าทำงาน', label: 'ข้อความถึงผู้สมัคร (ไม่บังคับ)', ph: 'เช่น ยินดีต้อนรับ เริ่มงานวันจันทร์', intro: `<p class="muted small" style="margin:0">ระบบจะแต่งตั้งเป็น <b>พนักงาน${esc(a.departmentTh)}</b> ทันที เปลี่ยนตำแหน่งภายหลังได้ที่หน้าจัดการตำแหน่ง</p>` },
+      interview: { title: 'นัดสัมภาษณ์', submit: 'บันทึก', label: 'วันเวลาและช่องทาง (ผู้สมัครจะเห็นข้อความนี้)', ph: 'เช่น เสาร์ 20 ธ.ค. 2 ทุ่ม ห้องเสียงใน Discord' },
+      rejected: { title: 'ไม่ผ่านการพิจารณา', submit: 'ยืนยัน', label: 'เหตุผล (ผู้สมัครจะเห็นข้อความนี้)', ph: 'เช่น ขอบคุณที่สนใจ ตอนนี้ตำแหน่งเต็มแล้ว', danger: true }
+    }[status];
+    openModal({ title: cfg.title, submit: cfg.submit, danger: cfg.danger,
+      body: `${cfg.intro || ''}<label class="field"><span>${cfg.label}</span><textarea name="note" rows="3" maxlength="500" placeholder="${esc(cfg.ph)}" autofocus></textarea></label>`,
+      onSubmit: async f => {
+        const r = await api(`/api/staff/applications/${id}/review`, { method: 'POST', body: JSON.stringify({ status, note: f.note.value }) });
+        apps = apps.map(x => x.id === id ? r.application : x);
+        if (status === 'accepted') { reloadMembers().catch(() => {}); toast(`รับ ${a.fullName} เข้า${a.departmentTh}แล้ว`); }
+        else toast(status === 'interview' ? 'บันทึกนัดสัมภาษณ์แล้ว' : 'แจ้งผลไม่ผ่านแล้ว');
+        loadApps().catch(() => {}); renderAppList();
+      } });
+  }
+
   // ---------- site settings ----------
   async function showSettings() {
     view = 'settings'; markNav('settings');
@@ -714,6 +792,7 @@
       { label: 'ส่งงาน', icon: 'upload', go: '#submit' },
       { label: 'ส่งงานใหม่', icon: 'plus', run: newSubmission },
       ...(me.canManage ? [{ label: 'จัดการตำแหน่ง', icon: 'users', go: '#manage' }, { label: 'แต่งตั้งพนักงาน', icon: 'plus', run: () => { location.hash = '#manage'; setTimeout(() => appoint(), 50); } }] : []),
+      ...(me.canReviewApps ? [{ label: 'ใบสมัครงาน', hint: 'พิจารณาผู้สมัคร', icon: 'file', go: '#apps' }] : []),
       ...(me.canEditSite ? [{ label: 'ตั้งค่าเว็บ', hint: 'ลิงก์ Discord', icon: 'gear', go: '#settings' }] : []),
       ...me.channels.map(c => ({ label: '# ' + c.th, hint: 'ห้องแชท', icon: 'hash', go: '#chat/' + c.id })),
       ...me.voiceRooms.map(v => ({ label: v.th, hint: 'เข้าห้องเสียง', icon: 'volume', run: () => joinVoice(v.id) })),
@@ -944,13 +1023,14 @@
     token = data.session.access_token;
     try { me = await storeApi('/api/staff/me'); }
     catch (e) { $('#app').innerHTML = `<div class="boot">${esc(e.message)}</div>`; return; }
-    if (!me.staff) { $('#app').innerHTML = `<div class="boot"><div class="boot-card"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"><h2>เฉพาะพนักงาน</h2><p>บัญชีนี้ยังไม่มีตำแหน่งในบริษัท ติดต่อแผนกทรัพยากรบุคคลเพื่อขอสิทธิ์</p><a class="btn" href="/">กลับหน้าแรก</a></div></div>`; return; }
+    if (!me.staff) { $('#app').innerHTML = `<div class="boot"><div class="boot-card"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"><h2>เฉพาะพนักงาน</h2><p>บัญชีนี้ยังไม่มีตำแหน่งในบริษัท สมัครเป็นพนักงานได้ที่หน้าสมัครงาน</p><a class="btn btn-white" href="/apply">สมัครงาน</a><a class="btn" href="/">กลับหน้าแรก</a></div></div>`; return; }
     layout();
     try { await reloadMembers(); } catch (e) {}
     const legacy = new URLSearchParams(location.search).get('tab');
     if (legacy && !location.hash) history.replaceState(null, '', '/staff#' + legacy);
     route();
     loadSubs().catch(() => {});
+    if (me.canReviewApps) { loadApps().catch(() => {}); setInterval(() => loadApps().catch(() => {}), 30000); }
     loadAtt().catch(() => {});
     loadVoiceRooms();
     setInterval(pollSubs, 10000);

@@ -1736,6 +1736,7 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       owner, canManage: owner || MANAGER_POSITIONS.includes(row?.position),
       canReview: isReviewer(rank, row),
       canEditSite: owner || rank <= 2,
+      canReviewApps: owner || MANAGER_POSITIONS.includes(row?.position),
       submissionScope: submissionScope(rank, row),
       attendanceScope: attendanceScope(rank, row),
       channels: channelsFor(rank, row),
@@ -2244,6 +2245,129 @@ app.put('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) 
     siteSettingsCache = { at: Date.now(), value };
     res.json({ success: true, ...value });
   } catch (error) { sendError(res, error, 'Could not save site settings.'); }
+});
+
+// ---------- staff applications ----------
+// Anyone signed in applies to a department (as staff); managers review: the president, VP and head of HR
+// see every application, the head of add-on & server systems sees their own department's.
+const APP_STATUS = { pending: 'รอพิจารณา', interview: 'นัดสัมภาษณ์', accepted: 'รับเข้าทำงาน', rejected: 'ไม่ผ่าน', withdrawn: 'ถอนใบสมัคร' };
+const APP_COLS = 'id, user_id, department, display_name, full_name, age, discord, ign, experience, motivation, availability, links, status, review_note, reviewer_name, reviewed_at, created_at';
+const cleanText = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
+const publicApp = (a, full = true) => ({
+  id: a.id, department: a.department, departmentTh: DEPARTMENTS[a.department]?.th || a.department,
+  status: a.status, statusTh: APP_STATUS[a.status] || a.status, note: a.review_note || null, reviewer: a.reviewer_name || null,
+  reviewedAt: a.reviewed_at, createdAt: a.created_at,
+  ...(full ? { userId: a.user_id, name: a.display_name, fullName: a.full_name, age: a.age, discord: a.discord, ign: a.ign,
+    experience: a.experience, motivation: a.motivation, availability: a.availability, links: a.links } : {})
+});
+const appScope = (req) => canManage(req) ? (ownDeptOnly(req) || 'all') : null;
+
+async function notifyHr(text) {
+  const { error } = await supabase.from('staff_messages').insert([{ channel: 'hr', user_id: null, sender_name: 'ระบบรับสมัคร', body: text.slice(0, 2000) }]);
+  if (error) console.error('notify hr room:', error.message);
+}
+
+app.get('/api/applications/me', requireAuth, async (req, res) => {
+  try {
+    const [{ data, error }, staff] = await Promise.all([
+      supabase.from('staff_applications').select(APP_COLS).eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(10),
+      staffRowOf(req.user.id)
+    ]);
+    if (error) throw error;
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      applications: (data || []).map(a => publicApp(a, false)),
+      staff: staff ? publicMember(staff) : null,
+      departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en })),
+      name: nameFromUser(req.user), ign: cleanText(req.user.user_metadata?.minecraft_ign, 40) || null
+    });
+  } catch (error) { sendError(res, error, 'Could not load your applications.'); }
+});
+
+app.post('/api/applications', requireAuth, async (req, res) => {
+  try {
+    if (await staffRowOf(req.user.id)) throw new HttpError(400, 'คุณเป็นพนักงานอยู่แล้ว');
+    const b = req.body || {};
+    const department = String(b.department || '');
+    if (!DEPARTMENTS[department]) throw new HttpError(400, 'เลือกแผนกที่ต้องการสมัคร');
+    const fullName = cleanText(b.fullName, 60);
+    if (fullName.length < 2) throw new HttpError(400, 'กรอกชื่อ-นามสกุล หรือชื่อเล่น');
+    const age = b.age === '' || b.age == null ? null : Number(b.age);
+    if (age !== null && !(Number.isInteger(age) && age >= 10 && age <= 99)) throw new HttpError(400, 'อายุไม่ถูกต้อง');
+    const motivation = cleanText(b.motivation, 2000);
+    if (motivation.length < 10) throw new HttpError(400, 'เล่าเหตุผลที่อยากร่วมงานอย่างน้อย 10 ตัวอักษร');
+    const row = {
+      user_id: req.user.id, department, display_name: nameFromUser(req.user), full_name: fullName, age,
+      discord: cleanText(b.discord, 40) || null, ign: cleanText(b.ign, 40) || null,
+      experience: cleanText(b.experience, 2000), motivation, availability: cleanText(b.availability, 300), links: cleanText(b.links, 500)
+    };
+    const { data, error } = await supabase.from('staff_applications').insert([row]).select(APP_COLS).single();
+    if (error) {
+      if (error.code === '23505') throw new HttpError(409, 'คุณมีใบสมัครที่รอพิจารณาอยู่แล้ว');
+      throw error;
+    }
+    await notifyHr(`📝 ใบสมัครใหม่ #${data.id}: ${fullName} (${row.display_name})\nสมัครแผนก ${DEPARTMENTS[department].th}`);
+    res.json({ success: true, application: publicApp(data, false) });
+  } catch (error) { sendError(res, error, 'Could not send the application.'); }
+});
+
+app.post('/api/applications/:id/withdraw', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { data, error } = await supabase.from('staff_applications').update({ status: 'withdrawn' })
+      .eq('id', id).eq('user_id', req.user.id).in('status', ['pending', 'interview']).select(APP_COLS).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new HttpError(404, 'ไม่พบใบสมัครที่ถอนได้');
+    res.json({ success: true, application: publicApp(data, false) });
+  } catch (error) { sendError(res, error, 'Could not withdraw the application.'); }
+});
+
+app.get('/api/staff/applications', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const scope = appScope(req);
+    if (!scope) throw new HttpError(403, 'ไม่มีสิทธิ์ดูใบสมัคร');
+    let q = supabase.from('staff_applications').select(APP_COLS).order('created_at', { ascending: false }).limit(200);
+    if (scope !== 'all') q = q.eq('department', scope);
+    const { data, error } = await q;
+    if (error) throw error;
+    res.set('Cache-Control', 'no-store');
+    res.json({ applications: (data || []).map(a => publicApp(a)), scope });
+  } catch (error) { sendError(res, error, 'Could not load applications.'); }
+});
+
+// Review: interview / accepted (appoints the applicant as staff of the department) / rejected.
+app.post('/api/staff/applications/:id/review', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const scope = appScope(req);
+    if (!scope) throw new HttpError(403, 'ไม่มีสิทธิ์พิจารณาใบสมัคร');
+    const status = String(req.body.status || '');
+    if (!['interview', 'accepted', 'rejected'].includes(status)) throw new HttpError(400, 'สถานะไม่ถูกต้อง');
+    const note = cleanText(req.body.note, 500) || null;
+    const { data: app0, error: e0 } = await supabase.from('staff_applications').select(APP_COLS).eq('id', Number(req.params.id)).maybeSingle();
+    if (e0) throw e0;
+    if (!app0 || (scope !== 'all' && app0.department !== scope)) throw new HttpError(404, 'ไม่พบใบสมัคร');
+    if (!['pending', 'interview'].includes(app0.status)) throw new HttpError(409, 'ใบสมัครนี้พิจารณาไปแล้ว');
+
+    if (status === 'accepted') {
+      const current = await staffRowOf(app0.user_id);
+      if (current) throw new HttpError(409, `ผู้สมัครเป็นพนักงานอยู่แล้ว (${positionTh(current)})`);
+      const { data: auth, error: authErr } = await supabase.auth.admin.getUserById(app0.user_id);
+      if (authErr || !auth?.user) throw new HttpError(404, 'ไม่พบบัญชีผู้สมัคร');
+      const { error } = await supabase.from('staff_members').upsert({
+        user_id: app0.user_id, position: 'staff', department: app0.department, title: null,
+        display_name: nameFromUser(auth.user), avatar_url: avatarFromUser(auth.user),
+        appointed_by: req.user.id, updated_at: new Date().toISOString()
+      }, { onConflict: 'user_id' });
+      if (error) throw error;
+    }
+    const reviewer = req.staff?.display_name || nameFromUser(req.user);
+    const { data, error } = await supabase.from('staff_applications').update({
+      status, review_note: note, reviewed_by: req.user.id, reviewer_name: reviewer, reviewed_at: new Date().toISOString()
+    }).eq('id', app0.id).select(APP_COLS).single();
+    if (error) throw error;
+    if (status === 'accepted') await notifyHr(`✅ รับ ${app0.full_name} (${app0.display_name}) เข้า${DEPARTMENTS[app0.department].th} แล้ว โดย ${reviewer}`);
+    res.json({ success: true, application: publicApp(data) });
+  } catch (error) { sendError(res, error, 'Could not review the application.'); }
 });
 
 // Unknown API routes: answer in JSON so the page shows a real message instead of "Failed".

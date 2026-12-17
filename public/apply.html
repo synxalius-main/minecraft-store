@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สมัครงาน — Worlex Group</title>
+<meta name="description" content="ร่วมงานกับ Worlex Group สมัครเป็นพนักงานแผนกบริหาร แผนกทรัพยากรบุคคล หรือแผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#0a0a0a">
+<script>try { if (localStorage.getItem('sb-czuqcewdobkobohavbwo-auth-token')) document.documentElement.classList.add('signed-in'); } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="/" aria-label="หน้าแรก"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"></a>
+  <nav class="nav-links">
+    <a href="/">หน้าแรก</a>
+    <a href="/team">แผนผังองค์กร</a>
+    <a href="/apply" aria-current="page" style="color:var(--white)">สมัครงาน</a>
+    <a href="/shop">ร้านค้า</a>
+    <a href="/staff" data-staff>พนักงาน</a>
+    <a class="btn btn-white" href="/login?next=/apply" data-guest>เข้าสู่ระบบ</a>
+    <a class="btn btn-white" href="/account" data-member>บัญชีของฉัน</a>
+  </nav>
+</header>
+
+<main class="wrap apply">
+  <div class="apply-head">
+    <p class="eyebrow">Careers</p>
+    <h1>ร่วมงานกับ <span data-brand>WORLEX GROUP</span></h1>
+    <p class="muted">เลือกแผนกที่อยากร่วมงาน กรอกใบสมัคร แล้วติดตามผลได้ที่หน้านี้ ฝ่ายทรัพยากรบุคคลจะได้รับแจ้งทันทีที่ส่ง</p>
+  </div>
+  <div id="app"><div class="center-msg" style="min-height:30vh">กำลังโหลด...</div></div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>© <span data-year></span> <span data-brand>WORLEX GROUP</span></span>
+    <span><a href="/">หน้าแรก</a><a href="/team">แผนผังองค์กร</a><a href="/shop">ร้านค้า</a><a data-discord-invite href="#" target="_blank" rel="noopener" hidden>Discord</a></span>
+  </div>
+</footer>
+
+<script src="/assets/vendor/supabase.js"></script>
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+<script>
+(function () {
+  const { sb, $, esc, storeApi } = App;
+  const DEPT_INFO = {
+    exec: 'ดูแลภาพรวมบริษัท ตรวจงาน วางแผน และประสานงานทุกแผนก',
+    hr: 'รับสมัคร ดูแลพนักงาน เวลาทำงาน และกิจกรรมในบริษัท',
+    game_dev: 'สร้างแอดออน Minecraft Bedrock และพัฒนาระบบของเซิร์ฟเวอร์'
+  };
+  const STEPS = ['pending', 'interview', 'accepted'];
+  const when = d => new Date(d).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+  let data = null;
+
+  async function call(path, body) {
+    const { data: s } = await sb.auth.getSession();
+    const r = await fetch(path, { method: body ? 'POST' : 'GET', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token}` }, body: body && JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.success === false) throw new Error(j.message || `HTTP ${r.status}`);
+    return j;
+  }
+
+  function statusCard(a) {
+    const done = a.status === 'accepted' ? 3 : a.status === 'interview' ? 2 : 1;
+    const closed = a.status === 'rejected' || a.status === 'withdrawn';
+    return `
+      <section class="box app-status ${esc(a.status)}">
+        <div class="app-status-top">
+          <div><small class="muted">ใบสมัคร #${a.id} · ${esc(a.departmentTh)}</small><h2 class="app-title">${esc(a.statusTh)}</h2></div>
+          <span class="pill ${a.status === 'accepted' ? 'on' : ''}">${esc(a.statusTh)}</span>
+        </div>
+        ${closed ? '' : `<ol class="steps">${['ส่งใบสมัคร', 'นัดสัมภาษณ์', 'รับเข้าทำงาน'].map((t, i) => `<li class="${i < done ? 'done' : ''}">${t}</li>`).join('')}</ol>`}
+        ${a.note ? `<p class="app-note"><b>ข้อความจากผู้พิจารณา${a.reviewer ? ` (${esc(a.reviewer)})` : ''}:</b> ${esc(a.note)}</p>` : ''}
+        <p class="note">ส่งเมื่อ ${when(a.createdAt)}${a.reviewedAt ? ` · อัปเดตล่าสุด ${when(a.reviewedAt)}` : ''}</p>
+        <div class="hero-cta" style="margin-top:18px">
+          ${a.status === 'accepted' ? '<a class="btn btn-white" href="/staff" data-icon="arrow">เข้าพื้นที่พนักงาน</a>' : ''}
+          ${a.status === 'pending' || a.status === 'interview' ? `<button class="btn" id="withdraw" data-id="${a.id}">ถอนใบสมัคร</button>` : ''}
+        </div>
+      </section>`;
+  }
+
+  function history(list) {
+    if (!list.length) return '';
+    return `<section class="box" style="margin-top:20px"><h2>ประวัติการสมัคร</h2><div class="rows">${list.map(a => `
+      <div class="row"><span>#${a.id} · ${esc(a.departmentTh)} · ${new Date(a.createdAt).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</span><b>${esc(a.statusTh)}</b></div>`).join('')}</div></section>`;
+  }
+
+  function form() {
+    return `
+      <form class="box app-form" id="appForm" novalidate>
+        <h2>1. เลือกแผนก</h2>
+        <div class="dept-pick">${data.departments.map((d, i) => `
+          <label class="dept-opt"><input type="radio" name="department" value="${d.id}" ${i === 2 ? 'checked' : ''}>
+            <span><b>${esc(d.th)}</b><small>${esc(DEPT_INFO[d.id] || d.en)}</small></span></label>`).join('')}
+        </div>
+        <h2 style="margin-top:32px">2. ข้อมูลผู้สมัคร</h2>
+        <div class="f-grid">
+          <label class="f"><span>ชื่อ-นามสกุล หรือชื่อเล่น <i>*</i></span><input name="fullName" maxlength="60" required value="${esc(data.name || '')}"></label>
+          <label class="f"><span>อายุ</span><input name="age" type="number" min="10" max="99" inputmode="numeric"></label>
+          <label class="f"><span>ชื่อผู้ใช้ Discord</span><input name="discord" maxlength="40" placeholder="เช่น worlex_fan"></label>
+          <label class="f"><span>ชื่อในเกม (IGN)</span><input name="ign" maxlength="40" value="${esc(data.ign || '')}"></label>
+        </div>
+        <h2 style="margin-top:32px">3. เกี่ยวกับคุณ</h2>
+        <label class="f"><span>ทำไมอยากร่วมงานกับเรา <i>*</i></span><textarea name="motivation" rows="4" maxlength="2000" required placeholder="เล่าสั้นๆ ว่าอยากทำอะไร และจะช่วยทีมได้อย่างไร"></textarea></label>
+        <label class="f"><span>ประสบการณ์ / ทักษะ</span><textarea name="experience" rows="4" maxlength="2000" placeholder="เช่น ทำแอดออนมา 2 ปี ใช้ Blockbench เป็น เคยดูแลเซิร์ฟเวอร์"></textarea></label>
+        <div class="f-grid">
+          <label class="f"><span>เวลาที่สะดวกทำงาน</span><input name="availability" maxlength="300" placeholder="เช่น หลัง 6 โมงเย็น และวันหยุด"></label>
+          <label class="f"><span>ผลงาน / ลิงก์</span><input name="links" maxlength="500" placeholder="ลิงก์ผลงาน GitHub YouTube ฯลฯ"></label>
+        </div>
+        <p class="msg err" id="formMsg" style="text-align:left"></p>
+        <div class="hero-cta"><button class="btn btn-white" id="sendBtn" data-icon="arrow">ส่งใบสมัคร</button></div>
+        <p class="note">ข้อมูลในใบสมัครจะเห็นได้เฉพาะผู้บริหารและฝ่ายทรัพยากรบุคคล</p>
+      </form>`;
+  }
+
+  function render() {
+    const open = data.applications.find(a => a.status === 'pending' || a.status === 'interview');
+    const rest = data.applications.filter(a => a !== open);
+    let html;
+    if (data.staff) {
+      const acc = data.applications.find(a => a.status === 'accepted');
+      html = acc ? statusCard(acc) : `
+        <section class="box"><h2>คุณเป็นพนักงานแล้ว</h2><p class="muted" style="margin:0 0 18px">ตำแหน่งปัจจุบัน: ${esc(data.staff.positionTh)}</p>
+        <a class="btn btn-white" href="/staff" data-icon="arrow">เข้าพื้นที่พนักงาน</a></section>`;
+    } else if (open) {
+      html = statusCard(open) + history(rest);
+    } else {
+      html = (rest[0] && rest[0].status === 'rejected' ? statusCard(rest[0]) + '<div style="height:20px"></div>' : '') + form() + history(rest);
+    }
+    $('#app').innerHTML = html;
+    App.fillIcons($('#app'));
+    bind();
+  }
+
+  function bind() {
+    $('#withdraw')?.addEventListener('click', async e => {
+      if (!confirm('ถอนใบสมัครนี้? สมัครใหม่ได้ภายหลัง')) return;
+      e.target.disabled = true;
+      try { await call(`/api/applications/${e.target.dataset.id}/withdraw`, {}); await load(); }
+      catch (err) { alert(err.message); e.target.disabled = false; }
+    });
+    $('#appForm')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target, msg = $('#formMsg'), btn = $('#sendBtn');
+      const body = Object.fromEntries(new FormData(f).entries());
+      if (!body.fullName.trim()) { msg.textContent = 'กรอกชื่อก่อน'; f.fullName.focus(); return; }
+      if (body.motivation.trim().length < 10) { msg.textContent = 'เล่าเหตุผลที่อยากร่วมงานอย่างน้อย 10 ตัวอักษร'; f.motivation.focus(); return; }
+      btn.disabled = true; msg.className = 'msg'; msg.textContent = 'กำลังส่ง...';
+      try { await call('/api/applications', body); await load(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      catch (err) { msg.className = 'msg err'; msg.textContent = err.message; btn.disabled = false; }
+    });
+  }
+
+  async function load() {
+    data = await call('/api/applications/me');
+    render();
+  }
+
+  (async () => {
+    if (!sb) { $('#app').innerHTML = '<div class="center-msg">โหลดระบบบัญชีไม่สำเร็จ</div>'; return; }
+    const { data: s } = await sb.auth.getSession();
+    if (!s.session) {
+      $('#app').innerHTML = `
+        <section class="box apply-login"><h2>เข้าสู่ระบบก่อนสมัคร</h2>
+        <p class="muted" style="margin:0 0 20px">ใช้บัญชีเดียวกับร้านค้า สมัครด้วย Discord หรือ Google ได้ภายในไม่ถึงนาที แล้วกลับมากรอกใบสมัครที่หน้านี้</p>
+        <a class="btn btn-white" href="/login?next=/apply" data-icon="discord">เข้าสู่ระบบเพื่อสมัครงาน</a></section>
+        <div class="dept-pick" style="margin-top:20px">${Object.entries(DEPT_INFO).map(([id, t]) => `<div class="dept-opt static"><span><b>${{ exec: 'แผนกบริหาร', hr: 'แผนกทรัพยากรบุคคล', game_dev: 'แผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ' }[id]}</b><small>${t}</small></span></div>`).join('')}</div>`;
+      App.fillIcons($('#app'));
+      return;
+    }
+    try { await load(); }
+    catch (e) { $('#app').innerHTML = `<div class="center-msg" style="min-height:30vh">${esc(e.message)}</div>`; }
+  })();
+})();
+</script>
+</body>
+</html>
