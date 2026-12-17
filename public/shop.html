@@ -2426,9 +2426,9 @@ async function initAuth() {
     const pendingEmail = currentUser.new_email;
     $('profileCard').innerHTML = `
       <div class="p-head">
-        <div class="p-avatar">${esc((m.username || currentUser.email || 'U').charAt(0).toUpperCase())}</div>
+        <div class="p-avatar">${esc((m.username || m.full_name || m.name || currentUser.email || 'U').charAt(0).toUpperCase())}</div>
         <div>
-          <h3>${esc(m.username || currentUser.email.split('@')[0])}</h3>
+          <h3>${esc(m.username || m.custom_claims?.global_name || m.full_name || m.name || (currentUser.email || '').split('@')[0] || 'User')}</h3>
           <span class="role-badge ${creator ? 'creator' : 'member'}">${creator ? (th ? '👑 เจ้าของร้าน' : '👑 Store Owner') : (th ? '👤 สมาชิก (Member)' : '👤 Member')}</span>
         </div>
       </div>
@@ -2439,7 +2439,7 @@ async function initAuth() {
       </div>
       <div class="p-sec">${th ? 'ข้อมูลบัญชี' : 'Account'}</div>
       <div class="p-rows">
-        <div class="p-row"><span>${th ? 'อีเมล' : 'Email'}</span><b>${esc(currentUser.email)}<button class="p-link" onclick="openEmailModal()">${th ? 'เปลี่ยน' : 'Change'}</button></b></div>
+        <div class="p-row"><span>${th ? 'อีเมล' : 'Email'}</span><b>${esc(currentUser.email || '-')}<button class="p-link" onclick="openEmailModal()">${currentUser.email ? (th ? 'เปลี่ยน' : 'Change') : (th ? 'เพิ่ม' : 'Add')}</button></b></div>
         ${pendingEmail ? `<div class="p-row"><span>${th ? 'รอยืนยัน' : 'Pending'}</span><b>${esc(pendingEmail)} — ${th ? 'กดลิงก์ในอีเมล' : 'open the link in your inbox'}</b></div>` : ''}
         <div class="p-row"><span>${th ? 'รหัสผ่าน' : 'Password'}</span><b>••••••••<button class="p-link" onclick="openPasswordModal(false)">${th ? 'เปลี่ยน' : 'Change'}</button></b></div>
         <div class="p-row"><span>${th ? 'เบอร์โทร' : 'Phone'}</span><b>${esc(m.phone || (th ? 'ยังไม่ระบุ' : 'Not specified'))}</b></div>
