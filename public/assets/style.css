@@ -6,6 +6,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+html.signed-in [data-guest],html:not(.signed-in) [data-member]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased}
 a{color:inherit}
 button,input{font:inherit;color:inherit}

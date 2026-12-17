@@ -26,12 +26,14 @@
   }
 
   // Nav: "เข้าสู่ระบบ" becomes "บัญชีของฉัน" when signed in.
+  // Shows [data-member] or [data-guest] elements. The page guesses before first paint
+  // from local storage; this confirms it (an expired session turns back to guest).
   async function navState() {
-    const btn = $('[data-auth-nav]');
-    if (!btn || !sb) return;
+    if (!sb) return;
     const { data } = await sb.auth.getSession();
-    if (data.session) { btn.textContent = 'บัญชีของฉัน'; btn.href = '/account'; }
+    document.documentElement.classList.toggle('signed-in', !!data.session);
   }
+  sb?.auth.onAuthStateChange((_e, session) => document.documentElement.classList.toggle('signed-in', !!session));
 
   function reveal() {
     const els = document.querySelectorAll('.reveal');

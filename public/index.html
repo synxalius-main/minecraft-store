@@ -6,6 +6,8 @@
   // The store used to live at "/": send its old links (share links, #voice, #privacy...) to /shop.
   (function () {
     var h = location.hash, q = new URLSearchParams(location.search);
+    // Signed in already? Decide before first paint so login buttons never flash.
+    try { if (localStorage.getItem('sb-czuqcewdobkobohavbwo-auth-token')) document.documentElement.classList.add('signed-in'); } catch (e) {}
     if (q.has('product') || /^#(voice|privacy|terms)$/.test(h) || /type=(recovery|signup|email_change)|access_token=/.test(h)) location.replace('/shop' + location.search + h);
   })();
 </script>
@@ -24,7 +26,8 @@
     <a href="#products">ผลิตภัณฑ์</a>
     <a href="#about">เกี่ยวกับเรา</a>
     <a data-store-link="/shop">ร้านค้า</a>
-    <a class="btn btn-white" href="/login" data-auth-nav>เข้าสู่ระบบ</a>
+    <a class="btn btn-white" href="/login" data-guest>เข้าสู่ระบบ</a>
+    <a class="btn btn-white" href="/account" data-member>บัญชีของฉัน</a>
   </nav>
 </header>
 
@@ -36,7 +39,8 @@
       <p class="lead">แอดออน แมพ และเครื่องมือสำหรับ Minecraft Bedrock ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด พร้อมระบบเสียงในเกมที่ใช้บัญชีเดียวกันทั้งหมด</p>
       <div class="hero-cta">
         <a class="btn btn-white" data-store-link="/shop" data-icon="arrow">ไปที่ร้านค้า</a>
-        <a class="btn" href="/login" data-icon="discord">เข้าสู่ระบบด้วย Discord</a>
+        <a class="btn" href="/login" data-icon="discord" data-guest>เข้าสู่ระบบด้วย Discord</a>
+        <a class="btn" href="/account" data-icon="user" data-member>บัญชีของฉัน</a>
       </div>
     </div>
     <div class="hero-art"><canvas data-scene="columns" data-cell="5" data-seed="11" aria-hidden="true"></canvas></div>
@@ -81,7 +85,7 @@
     </div>
   </section>
 
-  <section class="section cta">
+  <section class="section cta" data-guest>
     <div class="wrap reveal">
       <h2>เริ่มใช้บัญชีเดียว<br>กับทุกอย่าง</h2>
       <p>สมัครด้วย Discord ใช้เวลาไม่ถึงนาที ถ้าเคยมีบัญชีร้านค้าอยู่แล้ว ใช้อีเมลเดิมเข้าสู่ระบบได้เลย</p>
@@ -96,7 +100,7 @@
 <footer class="foot">
   <div class="wrap">
     <span>© <span data-year></span> <span data-brand>WORLEX GROUP</span></span>
-    <span><a data-store-link="/shop">ร้านค้า</a><a href="/login">บัญชี</a><a data-store-link="/shop#privacy">ความเป็นส่วนตัว</a></span>
+    <span><a data-store-link="/shop">ร้านค้า</a><a href="/login" data-guest>เข้าสู่ระบบ</a><a href="/account" data-member>บัญชี</a><a data-store-link="/shop#privacy">ความเป็นส่วนตัว</a></span>
   </div>
 </footer>
 
