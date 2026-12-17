@@ -128,6 +128,15 @@
     const all = [...document.querySelectorAll('canvas[data-scene]')];
     all.forEach(render);
     let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => all.forEach(render), 150); });
+    // A canvas inside a hidden view has no size yet: draw it the first time it gets one.
+    if (window.ResizeObserver) {
+      const seen = new WeakMap();
+      const ro = new ResizeObserver(entries => entries.forEach(e => {
+        const c = e.target, w = Math.round(e.contentRect.width), h = Math.round(e.contentRect.height), k = w + 'x' + h;
+        if (w && h && seen.get(c) !== k) { const first = !seen.has(c); seen.set(c, k); if (first || !c.dataset.revealed) render(c); }
+      }));
+      all.forEach(c => ro.observe(c));
+    }
     addEventListener('wx-theme', () => all.forEach(render));
   }
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', init) : init();

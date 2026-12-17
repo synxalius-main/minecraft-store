@@ -404,8 +404,8 @@ img,canvas{display:block}
 .prod{display:flex;flex-direction:column;border:1px solid var(--line);background:var(--panel);text-decoration:none;transition:border-color .15s;min-width:0}
 .prod:hover{border-color:var(--line-3)}
 .prod .pimg{aspect-ratio:16/10;background:var(--s1);overflow:hidden}
-.prod .pimg img{width:100%;height:100%;object-fit:cover;transition:transform .3s}
-.prod:hover .pimg img{transform:scale(1.04)}
+.prod .pimg img{width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.05);transition:transform .4s,filter .45s}
+.prod:hover .pimg img,.prod:focus-visible .pimg img{transform:scale(1.04);filter:none}
 .prod .pbody{padding:12px 14px;display:flex;flex-direction:column;gap:4px}
 .prod .pbody b{font-weight:600;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prod .pbody span{display:flex;justify-content:space-between;color:var(--muted);font-size:.78rem}
@@ -596,3 +596,33 @@ header.nav{view-transition-name:site-nav}
 .pf-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 @media (max-width:600px){.pf-grid{grid-template-columns:1fr}.pf-actions .btn{flex:1}}
 .earn-confirm{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0 4px;padding:12px 14px;border:1px solid var(--line-2);background:var(--panel-2);font-size:.84rem;color:var(--muted)}
+
+/* ---------- motion layer (company pages + staff portal) ---------- */
+@keyframes wxUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes wxSpin{from{transform:rotate(-90deg) scale(.6);opacity:0}to{transform:none;opacity:1}}
+.btn{transition:background .18s,border-color .18s,color .18s,transform .12s ease,box-shadow .18s}
+.btn:not(:disabled):active{transform:scale(.97)}
+.btn-white:not(:disabled):hover{box-shadow:0 8px 22px -10px color-mix(in srgb,var(--white) 55%,transparent)}
+.theme-toggle svg{animation:wxSpin .35s cubic-bezier(.2,.8,.2,1)}
+.theme-toggle:active{transform:scale(.92)}
+.nav-links a{position:relative}
+.nav-links a:not(.btn)::after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:1px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .25s ease}
+.nav-links a:not(.btn):hover::after,.nav-links a[aria-current="page"]:not(.btn)::after{transform:scaleX(1)}
+.act{transition:transform .2s cubic-bezier(.2,.8,.2,1),border-color .2s,box-shadow .2s,background .2s}
+.act:hover{transform:translateY(-3px);box-shadow:0 14px 30px -18px color-mix(in srgb,var(--black) 90%,transparent)}
+.act .ico{transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.act:hover .ico{transform:scale(1.08) rotate(-4deg)}
+.actions-grid > .act,.stats > .stat{animation:wxUp .5s cubic-bezier(.2,.7,.2,1) both}
+.actions-grid > .act:nth-child(2),.stats > .stat:nth-child(2){animation-delay:.05s}
+.actions-grid > .act:nth-child(3),.stats > .stat:nth-child(3){animation-delay:.1s}
+.actions-grid > .act:nth-child(4),.stats > .stat:nth-child(4){animation-delay:.15s}
+.actions-grid > .act:nth-child(n+5){animation-delay:.2s}
+.stat{transition:background .2s}
+.stat:hover{background:var(--panel)}
+.prod{transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .2s}
+.prod:hover{transform:translateY(-3px)}
+input,select,textarea{transition:border-color .18s,box-shadow .18s,background .18s}
+@media (prefers-reduced-motion:reduce){
+  .btn,.act,.prod,.stat,.theme-toggle svg,.actions-grid > .act,.stats > .stat{animation:none!important;transition:none!important;transform:none!important}
+  .nav-links a::after{transition:none}
+}

@@ -127,7 +127,7 @@
     padding:var(--safe-top) max(24px,calc((100vw - 1288px)/2)) 0;background:rgba(var(--c14),.86);border-bottom:1px solid var(--line);
     backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px)}
   .menu-wrap{position:relative;flex-shrink:0}
-  .logo{display:flex;align-items:center;gap:10px;background:none;border:none;color:var(--text);padding:6px 8px 6px 4px;border-radius:4px;
+  .logo{display:flex;align-items:center;gap:10px;text-decoration:none;background:none;border:none;color:var(--text);padding:6px 8px 6px 4px;border-radius:4px;
     font-family:'JetBrains Mono',ui-monospace,monospace;font-size:.72rem;letter-spacing:.5px;white-space:nowrap}
   .logo:hover{background:var(--surface)}
   .logo-tile{width:36px;height:36px;border-radius:3px;display:grid;place-items:center;font-size:1.05rem;
@@ -204,22 +204,26 @@
   /* ---------- store ---------- */
   .landing{display:none}
   .store-content{position:relative;padding-top:24px}
-  .store-hero{position:relative;overflow:hidden;border-radius:var(--r-xl);padding:34px 36px;margin-bottom:18px;border:1px solid var(--line);
-    background:var(--pixel),radial-gradient(500px 260px at 88% 10%,rgba(var(--c180),.22),transparent 70%),radial-gradient(420px 240px at 65% 120%,rgba(var(--c153),.18),transparent 70%),linear-gradient(135deg,var(--h19),var(--h11))}
-  .store-hero h1{margin:0 0 8px;font-size:clamp(1.5rem,3.2vw,2.25rem);font-weight:800;letter-spacing:-.02em;line-height:1.2}
-  .store-hero h1 em{font-style:normal;color:var(--primary)}
-  .store-hero p{margin:0;color:var(--muted);max-width:560px}
-  .hero-points{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px;font-size:.82rem;color:var(--muted)}
-  .hero-points span{display:inline-flex;align-items:center;gap:6px}
-  .hero-points b{color:var(--text);font-weight:700}
-  .hero-block{position:absolute;right:40px;top:50%;transform:translateY(-50%);font-size:5.2rem;filter:drop-shadow(0 18px 30px rgba(0,0,0,.45));animation:float 6s ease-in-out infinite;pointer-events:none}
+  .store-hero{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:stretch;min-height:230px;margin-bottom:18px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface)}
+  .store-hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:32px 32px;opacity:.35;-webkit-mask-image:linear-gradient(90deg,transparent 30%,#000);mask-image:linear-gradient(90deg,transparent 30%,#000);pointer-events:none}
+  .sh-copy{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:center;padding:34px 36px}
+  .sh-kicker{font-family:'JetBrains Mono',monospace;font-size:.66rem;letter-spacing:.2em;color:var(--muted);margin-bottom:14px}
+  .store-hero h1{margin:0 0 10px;font-size:clamp(1.5rem,3vw,2.3rem);font-weight:800;letter-spacing:-.02em;line-height:1.15}
+  .store-hero h1 em{font-style:normal;color:var(--muted)}
+  .store-hero p{margin:0;color:var(--muted);max-width:520px}
+  .hero-points{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px;font-size:.8rem}
+  .hero-points span{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid var(--line-2);background:var(--bg);color:var(--text)}
+  .hero-points svg{width:14px;height:14px;flex:none}
+  .hero-points b{font-weight:600}
+  .sh-art{position:relative;border-left:1px solid var(--line)}
+  .sh-art canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   .toolbar{position:sticky;top:calc(var(--header-h) + var(--subnav-h) + var(--safe-top));z-index:40;display:flex;gap:10px;align-items:center;padding:12px 0;margin-bottom:4px;
     background:var(--bg);box-shadow:0 10px 16px -12px rgba(0,0,0,.6)}
   .search{flex:1;position:relative;min-width:0}
   .search input{width:100%;height:46px;padding:0 44px 0 44px;background:var(--surface);border:1px solid var(--line-2);border-radius:4px;color:var(--text);font-family:inherit;font-size:.92rem;outline:none;transition:border-color .15s,box-shadow .15s}
   .search input:focus{border-color:var(--primary);box-shadow:var(--ring)}
-  .search::before{content:'';position:absolute;left:16px;top:50%;width:15px;height:15px;transform:translateY(-50%);opacity:.55;pointer-events:none;
-    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
+  .search::before{content:'';position:absolute;left:16px;top:50%;width:15px;height:15px;transform:translateY(-50%);opacity:.55;pointer-events:none;background-color:var(--text);
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
   .search-clear{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:50%;background:var(--surface-3);border:none;color:var(--muted);font-size:.7rem;display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity .15s}
   .search-clear:hover{color:var(--text)}
   .search.has-text .search-clear{opacity:1;pointer-events:auto}
@@ -272,6 +276,29 @@
   .thumb img,.c-thumb img,.m-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s ease,transform .45s var(--ease)}
   .thumb img.loaded,.c-thumb img.loaded,.m-avatar img.loaded{opacity:1}
   .card:hover .thumb img.loaded{transform:scale(1.04)}
+  /* ---- motion ---- */
+  .store-hero .sh-copy > *{animation:fadeUp .6s var(--ease) both}
+  .store-hero .sh-copy > :nth-child(2){animation-delay:.06s}
+  .store-hero .sh-copy > :nth-child(3){animation-delay:.12s}
+  .store-hero .sh-copy > :nth-child(4){animation-delay:.18s}
+  .sh-art{animation:fadeIn .9s .15s ease both}
+  #productsGrid > .card,#libraryGrid > .card{animation:fadeUp .5s var(--ease) both}
+  #productsGrid > .card:nth-child(2),#libraryGrid > .card:nth-child(2){animation-delay:.04s}
+  #productsGrid > .card:nth-child(3),#libraryGrid > .card:nth-child(3){animation-delay:.08s}
+  #productsGrid > .card:nth-child(4),#libraryGrid > .card:nth-child(4){animation-delay:.12s}
+  #productsGrid > .card:nth-child(5),#libraryGrid > .card:nth-child(5){animation-delay:.16s}
+  #productsGrid > .card:nth-child(6),#libraryGrid > .card:nth-child(6){animation-delay:.2s}
+  #productsGrid > .card:nth-child(n+7),#libraryGrid > .card:nth-child(n+7){animation-delay:.24s}
+  .auth-btn,.cart-btn,.wallet-pill,.theme-toggle,.store-tabs button,.chip,.btn{transition:transform .12s ease,background .18s,border-color .18s,color .18s}
+  .auth-btn:active,.cart-btn:active,.wallet-pill:active,.theme-toggle:active,.chip:active,.btn:not(:disabled):active{transform:scale(.96)}
+  .theme-toggle svg{animation:tIn .35s var(--ease)}
+  .logo .wordmark{transition:transform .25s var(--ease)}
+  .logo:hover .wordmark{transform:translateY(-1px)}
+  @media (prefers-reduced-motion:reduce){.store-hero .sh-copy > *,.sh-art,#productsGrid > .card,#libraryGrid > .card,.theme-toggle svg{animation:none!important}}
+  /* covers are black & white; colour comes back on hover / focus */
+  .thumb img{filter:grayscale(1) contrast(1.05);transition:opacity .25s ease,transform .45s var(--ease),filter .45s var(--ease)!important}
+  .card:hover .thumb img,.card:focus-within .thumb img{filter:none}
+  @media (hover:none){.thumb img{filter:grayscale(1) contrast(1.05)}}
   .fallback{font-size:2.4rem;opacity:.55;position:relative;z-index:1}
   .thumb-badges{position:absolute;left:10px;bottom:10px;right:10px;display:flex;gap:6px;z-index:2;flex-wrap:wrap}
   .cat-tag,.thumb-badges span{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:3px;font-size:.68rem;font-weight:700;
@@ -753,7 +780,6 @@
     .site-links,.subnav{display:none!important}
     header{gap:8px;padding:var(--safe-top) 14px 0}
     nav:not(.tabbar),.auth-btn#authBtn{display:none}
-    .caret{display:inline-block}
     .logo{font-size:.62rem;gap:9px}
     .logo-tile{width:34px;height:34px}
     #langToggle{display:none}
@@ -782,8 +808,11 @@
     .detail-modal.closing .modal-box{animation:none;transform:translateY(100%)}
     .drawer{width:100%}
     .store-content{padding-top:14px}
-    .store-hero{padding:22px 20px;border-radius:var(--r-lg);margin-bottom:6px}
-    .hero-block{display:none}
+    .store-hero{grid-template-columns:minmax(0,1fr);min-height:0;margin-bottom:6px}
+    .sh-art{display:none}
+    .store-hero::before{-webkit-mask-image:linear-gradient(90deg,transparent 40%,#000);mask-image:linear-gradient(90deg,transparent 40%,#000)}
+    .sh-copy{padding:20px 18px}
+    .sh-kicker{font-size:.58rem;margin-bottom:8px}
     .hero-points,.marketplace-head p{display:none}
     .store-hero h1{font-size:1.3rem;margin-bottom:4px}
     .store-hero p{font-size:.86rem}
@@ -877,19 +906,7 @@
 
 <header>
   <div class="menu-wrap">
-    <button class="logo" id="logoBtn" onclick="toggleMenu(event)" aria-label="Open menu"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"><span class="logo-sub">SHOP</span><span class="caret">▼</span></button>
-    <div class="dropdown" id="logoMenu">
-      <a class="dd-link" href="/"><span>🏠</span> หน้าแรก Worlex Group</a>
-      <button onclick="switchView('store');closeMenu()" data-i18n="menu_explore"><span>🧭</span> สำรวจ</button>
-      <button id="mDashboard" style="display:none" onclick="switchView('dashboard');closeMenu()" data-i18n="menu_studio"><span>🛠️</span> แผงเจ้าของร้าน</button>
-      <button id="mProfile" style="display:none" onclick="switchView('profile');closeMenu()" data-i18n="menu_library"><span>📚</span> คลังของฉัน</button>
-      <button onclick="tabGo('voice');closeMenu()" data-i18n="menu_voice"><span>🎙️</span> ไมค์ ProxVoice</button>
-      <button id="mAccount" style="display:none" onclick="switchView('account');closeMenu()" data-i18n="menu_profile"><span>👤</span> โปรไฟล์</button>
-      <button onclick="toggleLanguage();closeMenu()"><span>🌐</span> <span id="mLang">English</span></button>
-      <button id="mInstall" onclick="openInstall();closeMenu()"><span>📲</span> <span data-i18n="menu_install">ติดตั้งแอป</span></button>
-      <div class="dd-divider" id="mDivider" style="display:none"></div>
-      <button id="mAuth" onclick="openAuthModal();closeMenu()" data-i18n="menu_login"><span>🔑</span> เข้าสู่ระบบ / สมัครสมาชิก</button>
-    </div>
+    <a class="logo" id="logoBtn" href="/shop" onclick="if(window.switchView){event.preventDefault();switchView('store');scrollTo({top:0,behavior:'smooth'})}" aria-label="Worlex Shop"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"><span class="logo-sub">SHOP</span></a>
   </div>
   <nav class="site-links" aria-label="Worlex Group">
     <a href="/">หน้าแรก</a>
@@ -1050,10 +1067,17 @@
     </section>
     <div class="store-content">
       <div class="store-hero">
-        <h1 data-i18n="store_hero_title">แอดออน Minecraft Bedrock <em>คุณภาพ</em></h1>
-        <p data-i18n="store_hero_sub">ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ</p>
-        <div class="hero-points"><span>⚡ <b data-i18n="store_pt_1">ได้ไฟล์ทันที</b></span><span>🔒 <b data-i18n="store_pt_2">จ่ายปลอดภัย</b></span><span>📚 <b data-i18n="store_pt_3">อยู่ในคลังตลอดไป</b></span></div>
-        <div class="hero-block" aria-hidden="true">⛏️</div>
+        <div class="sh-copy">
+          <span class="sh-kicker">WORLEX SHOP · MINECRAFT BEDROCK</span>
+          <h1 data-i18n="store_hero_title">แอดออน Minecraft Bedrock <em>คุณภาพ</em></h1>
+          <p data-i18n="store_hero_sub">ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ</p>
+          <div class="hero-points">
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><b data-i18n="store_pt_1">ได้ไฟล์ทันที</b></span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><b data-i18n="store_pt_2">จ่ายปลอดภัย</b></span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg><b data-i18n="store_pt_3">อยู่ในคลังตลอดไป</b></span>
+          </div>
+        </div>
+        <div class="sh-art" aria-hidden="true"><canvas data-scene="cube" data-cell="4" data-seed="9"></canvas></div>
       </div>
       <div id="exploreTop" class="toolbar">
         <div class="search">
@@ -2342,9 +2366,7 @@ async function initAuth() {
     l.style.visibility = p >= 1 ? 'hidden' : 'visible';
   }, { passive: true });
 
-  function toggleMenu(e) { e.stopPropagation(); const o = $('logoMenu').classList.contains('active'); closeMenu(); if (!o) { $('logoMenu').classList.add('active'); $('logoBtn').classList.add('open'); } }
-  function closeMenu() { $('logoMenu').classList.remove('active'); $('logoBtn').classList.remove('open'); }
-  document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) closeMenu(); });
+  function closeMenu() {} // the logo menu was removed; kept so older callers stay harmless
 
   function switchView(name, btn) {
     if (name === 'dashboard' && !isOwner) {
@@ -4355,21 +4377,8 @@ async function initAuth() {
       btn.onclick = openAuthModal;
     }
 
-    $('mDashboard').style.display = logged && isOwner ? 'flex' : 'none';
     if ($('tabDashboard')) $('tabDashboard').hidden = !(logged && isOwner);
     if ($('tabAccountLabel')) $('tabAccountLabel').textContent = logged ? t('nav_profile') : t('btn_login');
-    $('mProfile').style.display = logged ? 'flex' : 'none';
-    $('mAccount').style.display = logged ? 'flex' : 'none';
-    $('mDivider').style.display = logged ? 'block' : 'none';
-
-    const mA = $('mAuth');
-    if (logged) {
-      mA.innerHTML = `<span>🚪</span> ${currentLang === 'th' ? 'ออกจากระบบ' : 'Logout'} (${esc(name)})`;
-      mA.onclick = () => { supabaseClient.auth.signOut(); closeMenu(); };
-    } else {
-      mA.innerHTML = `<span>🔑</span> ${t('menu_login')}`;
-      mA.onclick = () => { openAuthModal(); closeMenu(); };
-    }
   }
 
   document.addEventListener('keydown', e => {
@@ -4407,5 +4416,6 @@ async function initAuth() {
   
   if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
 </script>
+<script src="/assets/art.js"></script>
 </body>
 </html>
