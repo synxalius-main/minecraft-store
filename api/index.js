@@ -2432,9 +2432,11 @@ app.post('/api/staff/meetings/:id/:action', requireAuth, requireStaff, async (re
 });
 
 // ---------- Revenue share ----------
-// Every paid sale is split by a DB trigger: owner_share_pct (default 70%) to the add-on's owner, the rest to the company.
+// Every paid sale is split by a DB trigger: owner_share_pct (default 70%) to the add-on's owner (the website owner who
+// listed it, products.creator_id), the rest to the company.
 // Each share sits in its own wallet ("holder": a user id, or 'company') with its own payout bank account.
-// The owner and the president run it (assign add-on owners, set shares, record payouts); add-on owners see their own wallet.
+// The owner and the president run it (set shares, bank accounts, record payouts).
+const ownerOfProduct = (p) => p.revenue_owner_id || p.creator_id || null;
 const COMPANY_HOLDER = 'company';
 const BANK_NO_RE = /^[0-9-]{6,20}$/;
 const money = (n) => Math.round(Number(n || 0) * 100) / 100;
@@ -2476,14 +2478,14 @@ app.get('/api/revenue/me', requireAuth, async (req, res) => {
       supabase.from('payout_accounts').select('*').eq('holder', me).maybeSingle(),
       supabase.from('revenue_ledger').select('*').eq('holder', me).order('created_at', { ascending: false }).limit(50),
       supabase.from('revenue_payouts').select('*').eq('holder', me).order('created_at', { ascending: false }).limit(30),
-      supabase.from('products').select('id, name, price, owner_share_pct').eq('revenue_owner_id', me),
+      supabase.from('products').select('id, name, price, owner_share_pct, revenue_owner_id, creator_id'),
       isRevenueAdmin(me)
     ]);
     for (const r of [acc, led, pay, prods]) if (r.error) throw r.error;
     res.set('Cache-Control', 'no-store');
     res.json({
       ...bal, admin, account: accountOut(acc.data, true),
-      products: (prods.data || []).map(p => ({ id: p.id, name: p.name, price: money(p.price), pct: Number(p.owner_share_pct) })),
+      products: (prods.data || []).filter(p => ownerOfProduct(p) === me).map(p => ({ id: p.id, name: p.name, price: money(p.price), pct: Number(p.owner_share_pct) })),
       ledger: (led.data || []).map(ledgerOut), payouts: (pay.data || []).map(payoutOut)
     });
   } catch (error) { sendError(res, error, 'Could not load your earnings.'); }
@@ -2515,13 +2517,13 @@ app.get('/api/revenue/admin', requireAuth, requireRevenueAdmin, async (req, res)
     const [bals, accs, prods, led, pay] = await Promise.all([
       supabase.rpc('revenue_balances'),
       supabase.from('payout_accounts').select('*'),
-      supabase.from('products').select('id, name, price, revenue_owner_id, owner_share_pct').order('name'),
+      supabase.from('products').select('id, name, price, revenue_owner_id, creator_id, owner_share_pct').order('name'),
       supabase.from('revenue_ledger').select('*').order('created_at', { ascending: false }).limit(100),
       supabase.from('revenue_payouts').select('*').order('created_at', { ascending: false }).limit(50)
     ]);
     for (const r of [bals, accs, prods, led, pay]) if (r.error) throw r.error;
     const accMap = new Map((accs.data || []).map(a => [a.holder, a]));
-    const holders = new Set([COMPANY_HOLDER, ...(bals.data || []).map(b => b.holder), ...(prods.data || []).map(p => p.revenue_owner_id).filter(Boolean)]);
+    const holders = new Set([COMPANY_HOLDER, ...(bals.data || []).map(b => b.holder), ...(prods.data || []).map(ownerOfProduct).filter(Boolean)]);
     const names = await userNames([...holders]);
     const balMap = new Map((bals.data || []).map(b => [b.holder, b]));
     const wallets = [...holders].map(h => {
@@ -2532,37 +2534,24 @@ app.get('/api/revenue/admin', requireAuth, requireRevenueAdmin, async (req, res)
     res.set('Cache-Control', 'no-store');
     res.json({
       wallets, totals,
-      products: (prods.data || []).map(p => ({ id: p.id, name: p.name, price: money(p.price), ownerId: p.revenue_owner_id, ownerName: p.revenue_owner_id ? names.get(p.revenue_owner_id) : null, pct: Number(p.owner_share_pct) })),
+      products: (prods.data || []).map(p => { const o = ownerOfProduct(p); return { id: p.id, name: p.name, price: money(p.price), ownerId: o, ownerName: o ? names.get(o) : null, pct: Number(p.owner_share_pct) }; }),
       ledger: (led.data || []).map(l => ({ ...ledgerOut(l), holderName: holderName(l.holder, names) })),
       payouts: (pay.data || []).map(p => ({ ...payoutOut(p), holderName: holderName(p.holder, names) }))
     });
   } catch (error) { sendError(res, error, 'Could not load revenue.'); }
 });
 
-// Assign an add-on's owner (email, customer code, Discord ID or UUID; empty = company keeps 100%) and their share.
+// Set an add-on's share for its owner (the website owner); the company gets the rest. New sales only.
 app.patch('/api/revenue/products/:id', requireAuth, requireRevenueAdmin, async (req, res) => {
   try {
-    const patch = {};
-    if ('owner' in (req.body || {})) {
-      const ref = String(req.body.owner || '').trim();
-      if (!ref) patch.revenue_owner_id = null;
-      else {
-        const id = await resolveUserRef(ref);
-        if (!id) throw new HttpError(404, 'ไม่พบผู้ใช้นี้ (ต้องสมัครสมาชิกก่อน ถ้าใช้ Discord ID ผู้ใช้ต้องเคยล็อกอินด้วย Discord)');
-        patch.revenue_owner_id = id;
-      }
-    }
-    if ('pct' in (req.body || {})) {
-      const pct = Number(req.body.pct);
-      if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw new HttpError(400, 'ส่วนแบ่งต้องอยู่ระหว่าง 0–100%');
-      patch.owner_share_pct = Math.round(pct * 100) / 100;
-    }
-    if (!Object.keys(patch).length) throw new HttpError(400, 'ไม่มีอะไรให้บันทึก');
-    const { data, error } = await supabase.from('products').update(patch).eq('id', req.params.id).select('id, name, revenue_owner_id, owner_share_pct').maybeSingle();
+    const pct = Number(req.body?.pct);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw new HttpError(400, 'ส่วนแบ่งต้องอยู่ระหว่าง 0–100%');
+    const { data, error } = await supabase.from('products').update({ owner_share_pct: Math.round(pct * 100) / 100 }).eq('id', req.params.id)
+      .select('id, name, revenue_owner_id, creator_id, owner_share_pct').maybeSingle();
     if (error) throw error;
     if (!data) throw new HttpError(404, 'ไม่พบสินค้านี้');
-    const names = await userNames([data.revenue_owner_id]);
-    res.json({ success: true, product: { id: data.id, name: data.name, ownerId: data.revenue_owner_id, ownerName: data.revenue_owner_id ? names.get(data.revenue_owner_id) : null, pct: Number(data.owner_share_pct) } });
+    const o = ownerOfProduct(data), names = await userNames([o]);
+    res.json({ success: true, product: { id: data.id, name: data.name, ownerId: o, ownerName: o ? names.get(o) : null, pct: Number(data.owner_share_pct) } });
   } catch (error) { sendError(res, error, 'Could not update the product share.'); }
 });
 

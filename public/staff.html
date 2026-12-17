@@ -850,7 +850,7 @@
   let rev = null;
   async function showRevenue() {
     view = 'revenue'; markNav('revenue');
-    setHead('ส่วนแบ่งรายได้', 'ยอดขายแบ่งอัตโนมัติทุกครั้ง · เจ้าของแอดออน 70% · บริษัท 30%');
+    setHead('ส่วนแบ่งรายได้', 'ยอดขายแบ่งอัตโนมัติทุกครั้ง · เจ้าของเว็บ 70% · บริษัท 30%');
     $('#vBody').innerHTML = `<div class="rev-stats">${'<div class="skel" style="height:96px"></div>'.repeat(3)}</div><div class="skel" style="height:220px"></div>`;
     try { rev = await api('/api/revenue/admin'); }
     catch (e) { $('#vBody').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
@@ -859,7 +859,7 @@
   function walletCard(w) {
     const a = w.account;
     return `<article class="card wallet-card${w.company ? ' company' : ''}">
-      <div class="wallet-top">${w.company ? `<span class="av sys-av">${ic('store', 'xs')}</span>` : avatar(w.name)}<div class="grow"><b>${esc(w.name)}</b><small class="muted">${w.company ? 'กระเป๋าบริษัท' : 'กระเป๋าเจ้าของแอดออน'} · ${w.sales} รายการ</small></div></div>
+      <div class="wallet-top">${w.company ? `<span class="av sys-av">${ic('store', 'xs')}</span>` : avatar(w.name)}<div class="grow"><b>${esc(w.name)}</b><small class="muted">${w.company ? 'กระเป๋าบริษัท' : 'กระเป๋าเจ้าของเว็บ'} · ${w.sales} รายการ</small></div></div>
       <div class="wallet-bal"><small>คงเหลือ</small><b class="mono">${baht(w.balance)}</b></div>
       <div class="wallet-sub"><span>รับทั้งหมด <b class="mono">${baht(w.earned)}</b></span><span>โอนแล้ว <b class="mono">${baht(w.paid)}</b></span></div>
       <div class="wallet-acc">${a ? `${ic('wallet', 'xs')}<span><b>${esc(a.bank)}</b> · <span class="mono">${esc(a.accountNo)}</span><br><small class="muted">${esc(a.accountName)}</small></span>` : `${ic('wallet', 'xs')}<span class="muted">ยังไม่มีเลขบัญชีรับเงิน</span>`}</div>
@@ -879,10 +879,10 @@
       <div class="sec-h"><h2>กระเป๋าเงิน</h2><small class="muted">แยกตามเลขบัญชีรับเงินของแต่ละคน</small></div>
       <div class="wallet-grid">${rev.wallets.map(walletCard).join('')}</div>
       <section class="card">
-        <div class="card-h"><h2>สินค้าและส่วนแบ่ง</h2><small class="muted">สินค้าที่ไม่มีเจ้าของ บริษัทได้ 100%</small></div>
+        <div class="card-h"><h2>สินค้าและส่วนแบ่ง</h2><small class="muted">เจ้าของแอดออนคือเจ้าของเว็บ</small></div>
         <div class="tbl-wrap"><table class="tbl"><thead><tr><th>สินค้า</th><th>ราคา</th><th>เจ้าของแอดออน</th><th>เจ้าของ : บริษัท</th><th></th></tr></thead><tbody>
-        ${rev.products.map(p => `<tr><td>${esc(p.name)}</td><td class="mono">${baht(p.price)}</td><td>${p.ownerId ? esc(p.ownerName || 'ผู้ใช้') : '<span class="muted">บริษัท</span>'}</td>
-          <td class="mono">${p.ownerId ? `${p.pct} : ${Math.round((100 - p.pct) * 100) / 100}` : '0 : 100'}</td><td><button class="btn btn-sm" data-pedit="${esc(String(p.id))}">${ic('pencil', 'xs')}ตั้งค่า</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">ยังไม่มีสินค้า</td></tr>'}
+        ${rev.products.map(p => `<tr><td>${esc(p.name)}</td><td class="mono">${baht(p.price)}</td><td>${p.ownerId ? esc(p.ownerName || 'เจ้าของเว็บ') : '<span class="muted">บริษัท</span>'}</td>
+          <td class="mono">${p.ownerId ? `${p.pct} : ${Math.round((100 - p.pct) * 100) / 100}` : '0 : 100'}</td><td><button class="btn btn-sm" data-pedit="${esc(String(p.id))}">${ic('pencil', 'xs')}ปรับส่วนแบ่ง</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">ยังไม่มีสินค้า</td></tr>'}
         </tbody></table></div>
       </section>
       <div class="rev-two">
@@ -925,11 +925,10 @@
   }
   function editShare(p) {
     openModal({ title: `ส่วนแบ่ง · ${p.name}`, submit: 'บันทึก',
-      body: `<label class="field"><span>เจ้าของแอดออน</span><input name="owner" value="${p.ownerId ? esc(p.ownerId) : ''}" placeholder="อีเมล, รหัสลูกค้า C-XXXXXXXX, Discord ID หรือ UUID" spellcheck="false"><small>${p.ownerId ? `ตอนนี้: ${esc(p.ownerName || 'ผู้ใช้')} · ` : ''}เว้นว่าง = บริษัทได้ 100%</small></label>
-        <label class="field"><span>ส่วนแบ่งของเจ้าของแอดออน (%)</span><input name="pct" type="number" min="0" max="100" step="0.5" value="${p.pct}" class="mono"><small>บริษัทได้ส่วนที่เหลือ · ค่ามาตรฐาน 70 : 30 · มีผลกับยอดขายใหม่เท่านั้น</small></label>`,
+      body: `<label class="field"><span>ส่วนแบ่งของเจ้าของแอดออน (%)</span><input name="pct" type="number" min="0" max="100" step="0.5" value="${p.pct}" class="mono" required><small>เจ้าของแอดออน: ${esc(p.ownerName || 'เจ้าของเว็บ')} · บริษัทได้ส่วนที่เหลือ · ค่ามาตรฐาน 70 : 30 · มีผลกับยอดขายใหม่เท่านั้น</small></label>`,
       onSubmit: async f => {
-        const r = await api(`/api/revenue/products/${encodeURIComponent(p.id)}`, { method: 'PATCH', body: JSON.stringify({ owner: f.owner.value.trim() === p.ownerId ? p.ownerId : f.owner.value, pct: Number(f.pct.value) }) });
-        toast(r.product.ownerId ? `${r.product.name}: ${r.product.ownerName} ${r.product.pct}% · บริษัท ${100 - r.product.pct}%` : `${r.product.name}: บริษัทได้ 100%`); await showRevenue();
+        const r = await api(`/api/revenue/products/${encodeURIComponent(p.id)}`, { method: 'PATCH', body: JSON.stringify({ pct: Number(f.pct.value) }) });
+        toast(`${r.product.name}: เจ้าของ ${r.product.pct}% · บริษัท ${Math.round((100 - r.product.pct) * 100) / 100}%`); await showRevenue();
       } });
   }
 
