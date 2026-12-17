@@ -43,17 +43,21 @@
   const time = d => new Date(d).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
   const dayKey = d => new Date(d).toLocaleDateString('th-TH', { dateStyle: 'medium' });
   const byId = id => members.find(m => m.userId === id);
+  // Position label; staff also show their department.
+  const posLabel = m => esc(m.positionTh) + (m.position === 'staff' && m.departmentTh ? ' · ' + esc(m.departmentTh.replace(/^แผนก/, '')) : '');
+  const chBtn = c => `<button class="ch-btn" data-ch="${c.id}"><span class="hash">#</span>${esc(c.th)}</button>`;
 
   function layout() {
     $('#app').innerHTML = `
       <div class="staff-wrap">
         <aside class="staff-side">
           <h2>ห้องแชท</h2>
-          <div id="channels">${me.channels.map(c => `<button class="ch-btn" data-ch="${c.id}"><span class="hash">#</span>${esc(c.th)}</button>`).join('')}</div>
+          <div id="channels">${me.channels.filter(c => !c.department).map(chBtn).join('')}</div>
+          ${me.channels.some(c => c.department) ? `<h2>ห้องแผนก</h2><div>${me.channels.filter(c => c.department).map(chBtn).join('')}</div>` : ''}
           <h2>พนักงาน <span id="count" class="mono"></span></h2>
           <div class="people" id="people"></div>
           <div class="me-card">
-            <div class="person" style="padding:0">${avatar(me.staff.name, me.staff.avatarUrl)}<div><b>${esc(me.staff.name)}</b><small>${esc(me.staff.positionTh)}</small></div></div>
+            <div class="person" style="padding:0">${avatar(me.staff.name, me.staff.avatarUrl)}<div><b>${esc(me.staff.name)}</b><small>${posLabel(me.staff)}</small></div></div>
           </div>
         </aside>
         <section class="chat">
@@ -81,7 +85,7 @@
 
   function renderPeople() {
     $('#count').textContent = `(${members.length})`;
-    $('#people').innerHTML = members.map(m => `<div class="person">${avatar(m.name, m.avatarUrl)}<div><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div></div>`).join('')
+    $('#people').innerHTML = members.map(m => `<div class="person">${avatar(m.name, m.avatarUrl)}<div><b>${esc(m.name)}</b><small>${posLabel(m)}${m.title ? ' · ' + esc(m.title) : ''}</small></div></div>`).join('')
       || '<p class="note" style="padding:0 18px">ยังไม่มีพนักงาน</p>';
   }
 
@@ -120,7 +124,9 @@
     document.querySelectorAll('[data-ch]').forEach(b => b.classList.toggle('active', b.dataset.ch === ch));
     if (tab !== 'chat') { tab = 'chat'; setTab('chat'); return; }
     $('#chTitle').textContent = '# ' + c.th;
-    $('#chSub').textContent = ch === 'executives' ? 'เฉพาะผู้บริหาร (ประธาน รองประธาน และหัวหน้าแผนก)' : 'พนักงานทุกคนเห็นข้อความในห้องนี้';
+    $('#chSub').textContent = ch === 'executives' ? 'เฉพาะผู้บริหาร (ประธาน รองประธาน และหัวหน้าแผนก)'
+      : c.department ? `เฉพาะ${(me.departments.find(d => d.id === c.department) || {}).th || 'แผนกนี้'} ประธาน และรองประธาน`
+      : 'พนักงานทุกคนเห็นข้อความในห้องนี้';
     $('#msgs').innerHTML = '<p class="note">กำลังโหลด...</p>';
     try {
       const { messages } = await api(`/api/staff/chat/${ch}`);
@@ -151,26 +157,32 @@
   }
 
   function renderManage() {
-    const opts = me.positions.map(p => `<option value="${p.id}">${esc(p.th)}</option>`).join('');
+    const own = me.manageDepartment;
+    const opts = me.positions.filter(p => !own || p.id === 'staff').map(p => `<option value="${p.id}">${esc(p.th)}</option>`).join('');
+    const deptOpts = me.departments.filter(d => !own || d.id === own).map(d => `<option value="${d.id}">${esc(d.th)}</option>`).join('');
     $('#managePane').innerHTML = `
       <div class="box" style="margin-bottom:20px">
         <h2>แต่งตั้ง / ย้ายตำแหน่ง</h2>
         <form class="manage-form" id="appointForm">
           <input id="aUser" required placeholder="อีเมล หรือรหัสลูกค้า C-XXXXXXXX" autocomplete="off">
           <select id="aPos">${opts}</select>
+          <select id="aDept" aria-label="แผนก">${deptOpts}</select>
           <input id="aTitle" maxlength="60" placeholder="ตำแหน่งย่อย (ไม่บังคับ)">
           <button class="btn btn-white">บันทึก</button>
         </form>
-        <p class="note" style="margin:0">ผู้ใช้ต้องสมัครสมาชิกก่อน ตำแหน่งผู้บริหารมีได้ตำแหน่งละ 1 คน · ประธานแต่งตั้งได้ทุกตำแหน่ง รองประธานและหัวหน้า HR แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง</p>
+        <p class="note" style="margin:0">ผู้ใช้ต้องสมัครสมาชิกก่อน ตำแหน่งผู้บริหารมีได้ตำแหน่งละ 1 คน · ประธานแต่งตั้งได้ทุกตำแหน่ง รองประธานและหัวหน้า HR แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนกพัฒนาระบบเกมฯ จัดการได้เฉพาะพนักงานในแผนกตัวเอง · พนักงานต้องเลือกแผนก</p>
         <p class="msg" id="aMsg" style="text-align:left"></p>
       </div>
       <div class="box"><h2>พนักงานทั้งหมด</h2><div id="mList"></div></div>`;
     renderMemberList();
+    const syncDept = () => { $('#aDept').hidden = $('#aPos').value !== 'staff'; };
+    $('#aPos').value = 'staff'; syncDept();
+    $('#aPos').addEventListener('change', syncDept);
     $('#appointForm').addEventListener('submit', async e => {
       e.preventDefault();
       const m = $('#aMsg'); m.className = 'msg'; m.textContent = 'กำลังบันทึก...';
       try {
-        const r = await api('/api/staff/members', { method: 'POST', body: JSON.stringify({ user: $('#aUser').value, position: $('#aPos').value, title: $('#aTitle').value }) });
+        const r = await api('/api/staff/members', { method: 'POST', body: JSON.stringify({ user: $('#aUser').value, position: $('#aPos').value, department: $('#aDept').value, title: $('#aTitle').value }) });
         m.className = 'msg ok'; m.textContent = `แต่งตั้ง ${r.member.name} เป็น${r.member.positionTh}แล้ว`;
         $('#aUser').value = ''; $('#aTitle').value = '';
         await reloadMembers(); renderMemberList();
@@ -180,7 +192,7 @@
 
   function renderMemberList() {
     $('#mList').innerHTML = members.map(m => `<div class="mrow">${avatar(m.name, m.avatarUrl)}
-      <div class="who"><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div>
+      <div class="who"><b>${esc(m.name)}</b><small>${posLabel(m)}${m.title ? ' · ' + esc(m.title) : ''}</small></div>
       ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : `<button class="btn" data-remove="${m.userId}" data-name="${esc(m.name)}">ปลดออก</button>`}
     </div>`).join('') || '<p class="note">ยังไม่มีพนักงาน เริ่มจากแต่งตั้งประธานบริษัท</p>';
     document.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {

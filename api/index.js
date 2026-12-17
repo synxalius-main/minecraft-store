@@ -1626,13 +1626,22 @@ const POSITIONS = {
   staff:          { rank: 9, th: 'พนักงาน',                              en: 'Staff' }
 };
 const EXEC_ORDER = ['president', 'vice_president', 'head_hr', 'head_game_dev'];
-// Who may read/write each chat channel.
+// Departments. A head belongs to the department of their seat; staff are placed in one.
+const DEPARTMENTS = {
+  hr:       { th: 'แผนกทรัพยากรบุคคล',             en: 'Human Resources',      head: 'head_hr' },
+  game_dev: { th: 'แผนกพัฒนาระบบเกมและส่วนเสริม', en: 'Game Systems & Add-ons', head: 'head_game_dev' }
+};
+const HEAD_DEPT = Object.fromEntries(Object.entries(DEPARTMENTS).map(([id, d]) => [d.head, id]));
+// Who may read/write each chat channel: by rank (maxRank) or by department (dept; president, VP and owner see all).
 const CHANNELS = {
   general:    { th: 'ทั่วไป',    en: 'General',    maxRank: 9 },
-  executives: { th: 'ผู้บริหาร', en: 'Executives', maxRank: 3 }
+  executives: { th: 'ผู้บริหาร', en: 'Executives', maxRank: 3 },
+  hr:         { th: 'ทรัพยากรบุคคล', en: 'Human Resources', dept: 'hr' },
+  game_dev:   { th: 'พัฒนาระบบเกมและส่วนเสริม', en: 'Game Systems & Add-ons', dept: 'game_dev' }
 };
-const MANAGER_POSITIONS = ['president', 'vice_president', 'head_hr'];
-const STAFF_COLS = 'user_id, position, display_name, avatar_url, title, created_at';
+const MANAGER_POSITIONS = ['president', 'vice_president', 'head_hr', 'head_game_dev'];
+const STAFF_COLS = 'user_id, position, department, display_name, avatar_url, title, created_at';
+const deptOf = (row) => HEAD_DEPT[row?.position] || (row?.position === 'staff' ? row.department || null : null);
 
 const rankOf = (pos) => POSITIONS[pos]?.rank ?? 99;
 const isOwnerId = (id) => !!OWNER_USER_ID && String(id) === OWNER_USER_ID;
@@ -1646,6 +1655,7 @@ const avatarFromUser = (u) => {
 };
 const publicMember = (m) => ({
   userId: m.user_id, position: m.position, positionTh: POSITIONS[m.position]?.th, positionEn: POSITIONS[m.position]?.en,
+  department: deptOf(m), departmentTh: DEPARTMENTS[deptOf(m)]?.th || null,
   name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null, since: m.created_at
 });
 
@@ -1665,8 +1675,12 @@ async function requireStaff(req, res, next) {
     next();
   } catch (error) { sendError(res, error, 'Could not check staff access.'); }
 }
+// Head of game dev manages only their department's staff; head of HR manages all staff.
+const ownDeptOnly = (req) => req.staff?.position === 'head_game_dev' ? 'game_dev' : null;
 const canManage = (req) => isOwnerId(req.user.id) || MANAGER_POSITIONS.includes(req.staff?.position);
-const channelsFor = (rank) => Object.entries(CHANNELS).filter(([, c]) => rank <= c.maxRank).map(([id, c]) => ({ id, th: c.th, en: c.en }));
+const mayUseChannel = (rank, row, c) => c.dept ? (rank <= 2 || deptOf(row) === c.dept) : rank <= c.maxRank;
+const channelsFor = (rank, row) => Object.entries(CHANNELS).filter(([, c]) => mayUseChannel(rank, row, c))
+  .map(([id, c]) => ({ id, th: c.th, en: c.en, department: c.dept || null }));
 
 // Public: executives in order, empty seats included.
 app.get('/api/team', async (req, res) => {
@@ -1697,8 +1711,11 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
     res.json({
       staff: row ? publicMember(row) : { userId: req.user.id, position: null, positionTh: 'เจ้าของระบบ', positionEn: 'System owner', name: nameFromUser(req.user) },
       owner, canManage: owner || MANAGER_POSITIONS.includes(row?.position),
-      channels: channelsFor(rank),
-      positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, rank: p.rank }))
+      channels: channelsFor(rank, row),
+      positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, rank: p.rank })),
+      departments: Object.entries(DEPARTMENTS).map(([id, d]) => ({ id, th: d.th, en: d.en })),
+      // A department head manages only staff of their own department (head of HR: every department).
+      manageDepartment: row?.position === 'head_game_dev' ? 'game_dev' : null
     });
   } catch (error) { sendError(res, error, 'Could not load staff status.'); }
 });
@@ -1730,6 +1747,11 @@ app.post('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
     const position = String(req.body.position || '');
     if (!POSITIONS[position]) throw new HttpError(400, 'ตำแหน่งไม่ถูกต้อง');
     const title = String(req.body.title || '').trim().slice(0, 60) || null;
+    let department = null;
+    if (position === 'staff') {
+      department = String(req.body.department || '');
+      if (!DEPARTMENTS[department]) throw new HttpError(400, 'เลือกแผนกของพนักงาน');
+    }
     const userId = await resolveUserRef(req.body.user);
     if (!userId) throw new HttpError(404, 'ไม่พบผู้ใช้นี้ (ต้องสมัครสมาชิกก่อน)');
 
@@ -1738,6 +1760,9 @@ app.post('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
     if (!top) {
       if (rankOf(position) <= req.staffRank) throw new HttpError(403, 'แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตำแหน่งของคุณ');
       if (current && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'เปลี่ยนตำแหน่งของคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+      const own = ownDeptOnly(req);
+      if (own && (department !== own || (current && deptOf(current) !== own)))
+        throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
     }
     if (position !== 'staff') {
       const { data: holder, error } = await supabase.from('staff_members').select('user_id, display_name').eq('position', position).maybeSingle();
@@ -1747,7 +1772,7 @@ app.post('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
     const { data: auth, error: authErr } = await supabase.auth.admin.getUserById(userId);
     if (authErr || !auth?.user) throw new HttpError(404, 'ไม่พบผู้ใช้นี้');
     const row = {
-      user_id: userId, position, title, display_name: nameFromUser(auth.user), avatar_url: avatarFromUser(auth.user),
+      user_id: userId, position, department, title, display_name: nameFromUser(auth.user), avatar_url: avatarFromUser(auth.user),
       appointed_by: req.user.id, updated_at: new Date().toISOString()
     };
     const { data, error } = await supabase.from('staff_members').upsert(row, { onConflict: 'user_id' }).select(STAFF_COLS).single();
@@ -1767,6 +1792,8 @@ app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, 
     const current = await staffRowOf(userId);
     if (!current) throw new HttpError(404, 'ผู้ใช้นี้ไม่ได้เป็นพนักงาน');
     if (req.staffRank > 1 && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'ปลดคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+    const own = ownDeptOnly(req);
+    if (own && deptOf(current) !== own) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
     const { error } = await supabase.from('staff_members').delete().eq('user_id', userId);
     if (error) throw error;
     res.json({ success: true });
@@ -1777,7 +1804,8 @@ function channelAccess(req) {
   const ch = String(req.params.channel || '');
   const c = CHANNELS[ch];
   if (!c) throw new HttpError(404, 'ไม่พบห้องแชทนี้');
-  if (req.staffRank > c.maxRank) throw new HttpError(403, 'ห้องนี้สำหรับผู้บริหารเท่านั้น');
+  if (!mayUseChannel(req.staffRank, req.staff, c))
+    throw new HttpError(403, c.dept ? `ห้องนี้สำหรับ${DEPARTMENTS[c.dept].th}เท่านั้น` : 'ห้องนี้สำหรับผู้บริหารเท่านั้น');
   return ch;
 }
 

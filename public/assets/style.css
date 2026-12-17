@@ -216,7 +216,10 @@ img,canvas{display:block}
 .composer textarea{flex:1;resize:none;min-height:46px;max-height:160px;padding:12px 14px;background:#1a1a1a;border:1px solid var(--line);color:var(--text);font:inherit;font-size:.92rem;outline:none}
 .composer textarea:focus{border-color:#8a8a8a}
 .manage{padding:24px;overflow:auto}
-.manage-form{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px;margin-bottom:18px}
+.manage-form{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}
+.manage-form > *{flex:1 1 150px;min-width:0}
+.manage-form > #aUser{flex-basis:220px}
+.manage-form > .btn{flex:0 0 auto}
 .manage-form input,.manage-form select{padding:11px 12px;background:#1a1a1a;border:1px solid var(--line);color:var(--text);font:inherit;font-size:.88rem;outline:none;width:100%}
 .mrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
 .mrow .avatar{width:36px;height:36px;font-size:.85rem}
