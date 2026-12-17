@@ -1936,7 +1936,11 @@ app.get('/api/staff/attendance', requireAuth, requireStaff, async (req, res) => 
 const SUB_STATUS = { submitted: 'ส่งแล้ว', reviewed: 'รับทราบแล้ว', approved: 'อนุมัติ', revise: 'ให้แก้ไข' };
 // Files attached to submissions live in a private bucket; viewers get short-lived signed links.
 const STAFF_BUCKET = 'staff-files';
-const MAX_STAFF_FILE_BYTES = (Number(process.env.MAX_STAFF_FILE_MB) || 50) * 1024 * 1024;
+const MAX_STAFF_FILE_BYTES = (Number(process.env.MAX_STAFF_FILE_MB) || 200) * 1024 * 1024;
+// Supabase's free plan takes at most 50 MB per object, so bigger files are stored as parts
+// (<path>.part1, .part2, ...) and joined again in the viewer's browser.
+const STAFF_PART_BYTES = (Number(process.env.STAFF_PART_MB) || 40) * 1024 * 1024;
+const partPaths = (base, n) => Array.from({ length: n }, (_, i) => `${base}.part${i + 1}`);
 const MAX_STAFF_FILES = 10;
 const BLOCKED_EXTS = ['.exe', '.msi', '.bat', '.cmd', '.com', '.scr', '.ps1', '.vbs', '.lnk', '.reg', '.hta', '.cpl'];
 const fileKind = (type) => /^image\//.test(type) ? 'image' : /^video\//.test(type) ? 'video' : /^audio\//.test(type) ? 'audio' : 'file';
@@ -1955,6 +1959,11 @@ async function signAttachments(list) {
   const all = list.flatMap(s => s.attachments || []);
   if (!all.length) return;
   await Promise.all(all.map(async a => {
+    if (a.parts > 1) {
+      const urls = await Promise.all(partPaths(a.path, a.parts).map(async p => (await supabase.storage.from(STAFF_BUCKET).createSignedUrl(p, 3600)).data?.signedUrl || null));
+      a.url = null; a.partUrls = urls.every(Boolean) ? urls : null;
+      return;
+    }
     const opts = a.kind === 'file' ? { download: a.name } : undefined;
     const { data } = await supabase.storage.from(STAFF_BUCKET).createSignedUrl(a.path, 3600, opts);
     a.url = data?.signedUrl || null;
@@ -1963,7 +1972,7 @@ async function signAttachments(list) {
 const subOut = (s, me) => ({ id: s.id, userId: s.user_id, name: s.sender_name, department: s.department, departmentTh: DEPARTMENTS[s.department]?.th || null,
   title: s.title, body: s.body, link: s.link, status: s.status, statusTh: SUB_STATUS[s.status], reviewNote: s.review_note,
   reviewedAt: s.reviewed_at, at: s.created_at, mine: s.user_id === me,
-  attachments: (Array.isArray(s.attachments) ? s.attachments : []).map(a => ({ path: a.path, name: a.name, size: a.size, type: a.type, kind: fileKind(a.type) })) });
+  attachments: (Array.isArray(s.attachments) ? s.attachments : []).map(a => ({ path: a.path, name: a.name, size: a.size, type: a.type, kind: fileKind(a.type), parts: a.parts > 1 ? a.parts : 1 })) });
 const SUB_COLS = 'id, user_id, sender_name, department, title, body, link, status, review_note, reviewed_at, created_at, attachments';
 const SUB_COLS_OLD = SUB_COLS.replace(', attachments', '');
 // Until the attachments column exists, keep submissions working without files.
@@ -1999,9 +2008,16 @@ app.post('/api/staff/uploads', requireAuth, requireStaff, async (req, res) => {
     if (size > MAX_STAFF_FILE_BYTES) throw new HttpError(400, `ไฟล์ใหญ่เกิน ${MAX_STAFF_FILE_BYTES / 1048576} MB — อัปโหลดไว้ที่อื่นแล้วใส่เป็นลิงก์แทน`);
     await ensureStaffBucket();
     const objectPath = `staff/${req.user.id}/${Date.now()}-${randomId()}-${sanitizeFilename(filename)}`;
-    const { data, error } = await supabase.storage.from(STAFF_BUCKET).createSignedUploadUrl(objectPath);
-    if (error) throw error;
-    res.json({ success: true, bucket: STAFF_BUCKET, path: data.path || objectPath, token: data.token });
+    const n = Math.ceil(size / STAFF_PART_BYTES);
+    const targets = n > 1 ? partPaths(objectPath, n) : [objectPath];
+    const parts = await Promise.all(targets.map(async p => {
+      const { data, error } = await supabase.storage.from(STAFF_BUCKET).createSignedUploadUrl(p);
+      if (error) throw error;
+      return { path: data.path || p, token: data.token };
+    }));
+    res.json({ success: true, bucket: STAFF_BUCKET, path: objectPath, partSize: STAFF_PART_BYTES, parts,
+      // single-part uploads: same fields as before
+      token: n === 1 ? parts[0].token : undefined });
   } catch (error) { sendError(res, error, 'Could not start the upload.'); }
 });
 
@@ -2040,10 +2056,22 @@ app.post('/api/staff/submissions', requireAuth, requireStaff, async (req, res) =
     for (const f of files) {
       const p = String(f?.path || '');
       if (!p.startsWith(`staff/${req.user.id}/`) || p.includes('..')) throw new HttpError(400, 'ไฟล์แนบไม่ถูกต้อง');
-      const info = await objectInfo(STAFF_BUCKET, p);
-      if (!info) throw new HttpError(400, 'ไม่พบไฟล์ที่อัปโหลด ลองอัปโหลดใหม่');
-      if (info.size > MAX_STAFF_FILE_BYTES) { await removeObjects(STAFF_BUCKET, [p]); throw new HttpError(400, 'ไฟล์ใหญ่เกินกำหนด'); }
-      attachments.push({ path: p, name: String(f.name || p.split('/').pop()).slice(0, 150), size: info.size, type: info.mimetype || 'application/octet-stream' });
+      const name = String(f.name || p.split('/').pop()).slice(0, 150);
+      const n = Number(f.parts || 1);
+      if (!Number.isInteger(n) || n < 1 || n > Math.ceil(MAX_STAFF_FILE_BYTES / STAFF_PART_BYTES)) throw new HttpError(400, 'ไฟล์แนบไม่ถูกต้อง');
+      if (n === 1) {
+        const info = await objectInfo(STAFF_BUCKET, p);
+        if (!info) throw new HttpError(400, 'ไม่พบไฟล์ที่อัปโหลด ลองอัปโหลดใหม่');
+        if (info.size > MAX_STAFF_FILE_BYTES) { await removeObjects(STAFF_BUCKET, [p]); throw new HttpError(400, 'ไฟล์ใหญ่เกินกำหนด'); }
+        attachments.push({ path: p, name, size: info.size, type: info.mimetype || 'application/octet-stream' });
+      } else {
+        const infos = await Promise.all(partPaths(p, n).map(x => objectInfo(STAFF_BUCKET, x)));
+        if (infos.some(i => !i)) throw new HttpError(400, `อัปโหลด ${name} ไม่ครบ ลองอัปโหลดใหม่`);
+        const size = infos.reduce((t, i) => t + i.size, 0);
+        if (size > MAX_STAFF_FILE_BYTES) { await removeObjects(STAFF_BUCKET, partPaths(p, n)); throw new HttpError(400, 'ไฟล์ใหญ่เกินกำหนด'); }
+        const type = /^[\w.+-]+\/[\w.+-]+$/.test(String(f.type || '')) ? String(f.type) : 'application/octet-stream';
+        attachments.push({ path: p, name, size, type, parts: n });
+      }
     }
     if (!body && !link && !attachments.length) throw new HttpError(400, 'ใส่รายละเอียด ลิงก์ หรือแนบไฟล์อย่างน้อยหนึ่งอย่าง');
     const row = { user_id: req.user.id, sender_name: req.staff.display_name || nameFromUser(req.user), department: deptOf(req.staff), title, body, link: link || null };

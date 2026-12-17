@@ -306,6 +306,8 @@ img,canvas{display:block}
 .att-media{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
 .att-media img,.att-media video{width:100%;aspect-ratio:16/10;object-fit:cover;background:#000;border:1px solid var(--line);display:block}
 .att-media video{object-fit:contain}
+.att-joined{width:100%;max-height:420px;background:#000;border:1px solid var(--line);display:block}
+audio.att-joined{height:40px;max-width:420px;border:0;background:none}
 .att-file audio{width:100%;max-width:360px;height:34px}
 .review-note{margin-top:10px;padding:8px 10px;border-left:2px solid var(--line-2);color:var(--muted);font-size:.85rem;white-space:pre-wrap}
 .pill-dim{color:var(--muted)}
