@@ -2004,7 +2004,29 @@ app.post('/api/staff/submissions/:id/review', requireAuth, requireStaff, async (
 });
 
 // ---------- voice rooms (WebRTC peer-to-peer; this API only passes offers/answers between members) ----------
-const VOICE_STALE_MS = 15000;
+const VOICE_STALE_MS = 8000;
+// Voice polls every second or so: remember the token's user and staff row for a short while
+// on a warm instance instead of asking Supabase Auth and the DB on every poll.
+const voiceAuthCache = new Map(); // token -> { at, user, staff, rank }
+async function voiceAuth(req, res, next) {
+  try {
+    const h = req.headers.authorization || '';
+    if (!h.startsWith('Bearer ')) return res.status(401).json({ success: false, message: 'Authentication required.' });
+    const token = h.slice(7);
+    let hit = voiceAuthCache.get(token);
+    if (!hit || Date.now() - hit.at > 20000) {
+      const { data: { user }, error } = await supabase.auth.getUser(token);
+      if (error || !user) return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+      const row = await staffRowOf(user.id);
+      if (!row && !isOwnerId(user.id)) return res.status(403).json({ success: false, message: 'เฉพาะพนักงานของบริษัทเท่านั้น' });
+      hit = { at: Date.now(), user, staff: row || { user_id: user.id, position: null, display_name: nameFromUser(user) }, rank: isOwnerId(user.id) ? 0 : rankOf(row.position) };
+      if (voiceAuthCache.size > 500) voiceAuthCache.clear();
+      voiceAuthCache.set(token, hit);
+    }
+    req.user = hit.user; req.staff = hit.staff; req.staffRank = hit.rank;
+    next();
+  } catch (error) { sendError(res, error, 'Could not check staff access.'); }
+}
 function voiceRoomAccess(req) {
   const room = String(req.params.room || '');
   if (!VOICE_ROOMS.includes(room)) throw new HttpError(404, 'ไม่พบห้องเสียงนี้');
@@ -2019,7 +2041,7 @@ async function voicePeers(room) {
 }
 
 // Who is in each voice room the caller may join (for the sidebar).
-app.get('/api/staff/voice', requireAuth, requireStaff, async (req, res) => {
+app.get('/api/staff/voice', voiceAuth, async (req, res) => {
   try {
     const rooms = VOICE_ROOMS.filter(id => mayUseChannel(req.staffRank, req.staff, CHANNELS[id]));
     const { data, error } = await supabase.from('staff_voice_peers').select('room, user_id, name')
@@ -2030,13 +2052,15 @@ app.get('/api/staff/voice', requireAuth, requireStaff, async (req, res) => {
   } catch (error) { sendError(res, error, 'Could not load voice rooms.'); }
 });
 
-app.post('/api/staff/voice/:room/join', requireAuth, requireStaff, async (req, res) => {
+app.post('/api/staff/voice/:room/join', voiceAuth, async (req, res) => {
   try {
     const room = voiceRoomAccess(req);
     const now = new Date().toISOString();
     // One voice room at a time: leave any other room first.
-    await supabase.from('staff_voice_peers').delete().eq('user_id', req.user.id).neq('room', room);
-    await supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id);
+    await Promise.all([
+      supabase.from('staff_voice_peers').delete().eq('user_id', req.user.id).neq('room', room),
+      supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id)
+    ]);
     const { error } = await supabase.from('staff_voice_peers')
       .upsert({ room, user_id: req.user.id, name: req.staff.display_name || nameFromUser(req.user), joined_at: now, last_seen: now }, { onConflict: 'room,user_id' });
     if (error) throw error;
@@ -2045,24 +2069,28 @@ app.post('/api/staff/voice/:room/join', requireAuth, requireStaff, async (req, r
 });
 
 // Heartbeat + peers + signals addressed to the caller after <after>.
-app.get('/api/staff/voice/:room/poll', requireAuth, requireStaff, async (req, res) => {
+app.get('/api/staff/voice/:room/poll', voiceAuth, async (req, res) => {
   try {
     const room = voiceRoomAccess(req);
     const after = Number(req.query.after || 0);
-    const { data: hb, error: hbErr } = await supabase.from('staff_voice_peers').update({ last_seen: new Date().toISOString() })
-      .eq('room', room).eq('user_id', req.user.id).select('user_id');
-    if (hbErr) throw hbErr;
-    if (!hb?.length) throw new HttpError(410, 'หลุดจากห้องเสียงแล้ว');
-    if (after > 0) await supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id).lte('id', after);
-    const { data, error } = await supabase.from('staff_voice_signals').select('id, from_user, kind, payload')
-      .eq('room', room).eq('to_user', req.user.id).gt('id', after).order('id', { ascending: true }).limit(50);
-    if (error) throw error;
+    // Heartbeat, cleanup, new signals and the member list in one round trip.
+    const [hb, , sig, peers] = await Promise.all([
+      supabase.from('staff_voice_peers').update({ last_seen: new Date().toISOString() }).eq('room', room).eq('user_id', req.user.id).select('user_id'),
+      after > 0 ? supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id).lte('id', after) : null,
+      supabase.from('staff_voice_signals').select('id, from_user, kind, payload')
+        .eq('room', room).eq('to_user', req.user.id).gt('id', after).order('id', { ascending: true }).limit(50),
+      voicePeers(room)
+    ]);
+    if (hb.error) throw hb.error;
+    if (!hb.data?.length) throw new HttpError(410, 'หลุดจากห้องเสียงแล้ว');
+    if (sig.error) throw sig.error;
+    const data = sig.data;
     res.set('Cache-Control', 'no-store');
-    res.json({ peers: await voicePeers(room), signals: (data || []).map(s => ({ id: s.id, from: s.from_user, kind: s.kind, sdp: s.payload })) });
+    res.json({ peers: peers.some(p => p.userId === req.user.id) ? peers : [...peers, { userId: req.user.id, name: req.staff.display_name }], signals: (data || []).map(s => ({ id: s.id, from: s.from_user, kind: s.kind, sdp: s.payload })) });
   } catch (error) { sendError(res, error, 'Could not reach the voice room.'); }
 });
 
-app.post('/api/staff/voice/:room/signal', requireAuth, requireStaff, async (req, res) => {
+app.post('/api/staff/voice/:room/signal', voiceAuth, async (req, res) => {
   try {
     const room = voiceRoomAccess(req);
     const to = String(req.body.to || '');
@@ -2078,11 +2106,13 @@ app.post('/api/staff/voice/:room/signal', requireAuth, requireStaff, async (req,
   } catch (error) { sendError(res, error, 'Could not send the signal.'); }
 });
 
-app.post('/api/staff/voice/:room/leave', requireAuth, requireStaff, async (req, res) => {
+app.post('/api/staff/voice/:room/leave', voiceAuth, async (req, res) => {
   try {
     const room = voiceRoomAccess(req);
-    await supabase.from('staff_voice_peers').delete().eq('room', room).eq('user_id', req.user.id);
-    await supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id);
+    await Promise.all([
+      supabase.from('staff_voice_peers').delete().eq('room', room).eq('user_id', req.user.id),
+      supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id)
+    ]);
     res.json({ success: true });
   } catch (error) { sendError(res, error, 'Could not leave the voice room.'); }
 });

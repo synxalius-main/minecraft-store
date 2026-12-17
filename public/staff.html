@@ -383,7 +383,22 @@
 
   // ---------- voice rooms (WebRTC, peer to peer; the API only relays offers/answers) ----------
   const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
-  const voice = { room: null, self: null, stream: null, pcs: new Map(), after: 0, timer: null, muted: false, peers: [], ctx: null, levels: new Map(), polling: false };
+  const voice = { room: null, self: null, stream: null, pcs: new Map(), after: 0, timer: null, muted: false, peers: [], ctx: null, levels: new Map(), polling: false, again: false };
+  // Instant nudges: whoever changes something in a room (join, leave, offer, answer) pokes the room over
+  // Supabase Realtime, and everyone polls the API right away. The poke carries no data; offers and
+  // answers still only go through the API, which checks who may be in each room.
+  let rt = null;
+  function setupRealtime() {
+    try {
+      rt = sb.channel('worlex-staff-voice', { config: { broadcast: { self: false } } })
+        .on('broadcast', { event: 'poke' }, ({ payload }) => {
+          if (payload?.room && payload.room === voice.room) voicePoll();
+          if (payload?.room && me.voiceRooms.some(v => v.id === payload.room)) loadVoiceRooms(true);
+        })
+        .subscribe();
+    } catch (e) { rt = null; }
+  }
+  const poke = room => { try { rt?.send({ type: 'broadcast', event: 'poke', payload: { room } }); } catch (e) {} };
 
   async function joinVoice(room) {
     if (voice.room === room) return;
@@ -398,8 +413,9 @@
       voice.ctx.resume?.();
       watchLevel(voice.self, voice.stream);
       syncPeers(r.peers);
-      voice.timer = setInterval(voicePoll, 1200);
-      renderVoiceBar(); loadVoiceRooms();
+      voice.timer = setInterval(voicePoll, 1000);
+      poke(room);
+      renderVoiceBar(); loadVoiceRooms(true);
     } catch (e) { stopLocal(); alert(e.message); }
   }
 
@@ -414,7 +430,8 @@
     const room = voice.room; if (!room) return;
     stopLocal();
     try { await fetch(`/api/staff/voice/${room}/leave`, { method: 'POST', keepalive: true, headers: { Authorization: `Bearer ${token}` } }); } catch (e) {}
-    if (!silent) loadVoiceRooms();
+    poke(room);
+    if (!silent) loadVoiceRooms(true);
   }
 
   function dropPc(id) {
@@ -436,10 +453,10 @@
   }
   // Send the full description once ICE gathering is done (no trickle: one offer, one answer).
   const gathered = pc => pc.iceGatheringState === 'complete' ? Promise.resolve() : new Promise(res => {
-    const t = setTimeout(res, 2500);
+    const t = setTimeout(res, 900);
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
   });
-  const signal = (to, kind, sdp) => api(`/api/staff/voice/${voice.room}/signal`, { method: 'POST', body: JSON.stringify({ to, kind, sdp }) });
+  const signal = async (to, kind, sdp) => { const room = voice.room; await api(`/api/staff/voice/${room}/signal`, { method: 'POST', body: JSON.stringify({ to, kind, sdp }) }); poke(room); };
 
   async function offerTo(p) {
     const e = makePc(p.userId, p.joinedAt);
@@ -473,8 +490,9 @@
     renderVoiceBar();
   }
   async function voicePoll() {
-    if (!voice.room || voice.polling) return;
-    voice.polling = true;
+    if (!voice.room) return;
+    if (voice.polling) { voice.again = true; return; } // a poke arrived mid-poll: poll again right after
+    voice.polling = true; voice.again = false;
     try {
       const r = await api(`/api/staff/voice/${voice.room}/poll?after=${voice.after}`);
       voice.peers = r.peers;
@@ -488,7 +506,7 @@
       if (voice.room) syncPeers(r.peers);
     } catch (e) {
       if (e.status === 410 || e.status === 403) { stopLocal(); toast('หลุดจากห้องเสียง'); loadVoiceRooms(); }
-    } finally { voice.polling = false; }
+    } finally { voice.polling = false; if (voice.again && voice.room) setTimeout(voicePoll, 0); }
   }
   function watchLevel(id, stream) {
     try {
@@ -522,12 +540,17 @@
     $('#vMute').addEventListener('click', () => { voice.muted = !voice.muted; voice.stream?.getAudioTracks().forEach(t => { t.enabled = !voice.muted; }); renderVoiceBar(); });
     $('#vLeave').addEventListener('click', () => leaveVoice());
   }
-  async function loadVoiceRooms() {
-    if (!me.voiceRooms.length || document.hidden) return;
+  // Who is in each room (sidebar). One request at a time; a call made meanwhile runs once more after it.
+  let roomsBusy = false, roomsAgain = false;
+  async function loadVoiceRooms(force) {
+    if (!me.voiceRooms.length || (document.hidden && !force)) return;
+    if (roomsBusy) { roomsAgain = true; return; }
+    roomsBusy = true; roomsAgain = false;
     try {
       const { rooms } = await api('/api/staff/voice');
       for (const r of rooms) { const el = document.querySelector(`[data-occ="${r.id}"]`); if (el) el.innerHTML = r.peers.map(p => `<div class="v-occ-p">${esc(p.name)}</div>`).join(''); }
     } catch (e) {}
+    finally { roomsBusy = false; if (roomsAgain) loadVoiceRooms(true); }
   }
   window.addEventListener('pagehide', () => { if (voice.room) leaveVoice(true); });
 
@@ -548,7 +571,8 @@
     loadVoiceRooms();
     setInterval(poll, 3000);
     setInterval(pollSubs, 10000);
-    setInterval(loadVoiceRooms, 10000);
+    setInterval(loadVoiceRooms, 4000);
+    setupRealtime();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); pollSubs(); loadVoiceRooms(); } });
   })();
 })();
