@@ -557,3 +557,24 @@ header.nav{view-transition-name:site-nav}
 @media (max-width:900px){.wings{grid-template-columns:1fr;max-width:460px;padding-top:0}.wing::before,.wing::after{display:none}.wing + .wing{margin-top:20px}}
 @media (prefers-reduced-motion:reduce){.wings > .wing,.wing-depts > .dept-card{animation:none}}
 .wing-label{font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;color:var(--muted);margin:18px 0 8px;text-transform:uppercase}
+/* account: edit profile */
+.box-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+.box-h h2{margin:0}
+.btn-sm{padding:7px 12px;font-size:.8rem;gap:7px}
+.btn-sm svg{width:15px;height:15px}
+.row small.pending{display:block;color:var(--muted);font-weight:400;font-size:.78rem;margin-top:3px;text-align:right}
+.row b{text-align:right;overflow-wrap:anywhere}
+.profile-form.rise{animation:rise .4s cubic-bezier(.2,.7,.2,1)}
+.pf-avatar{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+.pf-avatar .avatar{width:60px;height:60px;font-size:1.3rem}
+.pf-avatar b{display:block;font-weight:500;font-size:.92rem}
+.pf-avatar small{color:var(--muted);font-size:.8rem}
+.pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.pf-grid .wide{grid-column:1/-1}
+.pf-grid .field{margin-bottom:14px}
+.pf-grid .field > span{font-size:.8rem;color:var(--muted)}
+.pf-grid .field small{font-weight:400}
+.pf-grid input{width:100%;padding:11px 12px;background:#1a1a1a;border:1px solid var(--line);color:var(--text);font:inherit;font-size:.9rem;outline:none;transition:border-color .15s}
+.pf-grid input:focus{border-color:var(--white)}
+.pf-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+@media (max-width:600px){.pf-grid{grid-template-columns:1fr}.pf-actions .btn{flex:1}}

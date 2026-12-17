@@ -1694,7 +1694,7 @@ const nameFromUser = (u) => {
   return String(m.username || m.custom_claims?.global_name || m.full_name || m.name || (u?.email || '').split('@')[0] || 'ผู้ใช้').slice(0, 40);
 };
 const avatarFromUser = (u) => {
-  const a = u?.user_metadata?.avatar_url || u?.user_metadata?.picture || null;
+  const a = u?.user_metadata?.custom_avatar || u?.user_metadata?.avatar_url || u?.user_metadata?.picture || null;
   return a && /^https:\/\//.test(a) ? String(a).slice(0, 500) : null;
 };
 const publicMember = (m) => ({
@@ -1791,6 +1791,15 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
     const row = await staffRowOf(req.user.id);
     const owner = isOwnerId(req.user.id);
     if (!row && !owner) return res.json({ staff: null });
+    // Keep the staff card in step with the profile: a renamed account shows its new name everywhere in the portal.
+    if (row) {
+      const name = nameFromUser(req.user), avatar = avatarFromUser(req.user);
+      if (row.display_name !== name || (avatar && row.avatar_url !== avatar)) {
+        const patch = { display_name: name, ...(avatar ? { avatar_url: avatar } : {}) };
+        const { error } = await supabase.from('staff_members').update(patch).eq('user_id', req.user.id);
+        if (!error) Object.assign(row, patch);
+      }
+    }
     const rank = owner ? 0 : rankOf(row.position);
     const accessible = (c) => mayUseChannel(rank, row, c);
     res.set('Cache-Control', 'no-store');

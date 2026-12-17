@@ -55,7 +55,7 @@
   function render(u) {
     const m = u.user_metadata || {}, name = displayName(u);
     const have = new Set((u.identities || []).map(i => i.provider));
-    const avatar = m.avatar_url || m.picture;
+    const avatar = m.custom_avatar || m.avatar_url || m.picture;
     $('#main').innerHTML = `
       ${recovering ? `
       <div class="box" style="margin-bottom:20px">
@@ -83,19 +83,35 @@
             <div class="stat"><small>ใบเสร็จ</small><b id="sRc"><span class="skel"></span></b></div>
             <div class="stat"><small>ProxVoice</small><b class="sm" id="sVoice"><span class="skel"></span></b></div>
           </div>
-          <div class="box">
-            <h2>ข้อมูลบัญชี</h2>
-            <div class="rows">
-              <div class="row"><span>ชื่อผู้ใช้ในร้าน</span><b>${esc(m.username || '— ยังไม่ได้ตั้ง')}</b></div>
+          <div class="box" id="infoBox">
+            <div class="box-h"><h2>ข้อมูลบัญชี</h2><button class="btn btn-sm" id="editBtn" type="button" data-icon="edit">แก้ไขข้อมูล</button></div>
+            <div class="rows" id="infoRows">
+              <div class="row"><span>ชื่อผู้ใช้</span><b>${esc(m.username || '— ยังไม่ได้ตั้ง')}</b></div>
               <div class="row"><span>ชื่อ Xbox (Gamertag)</span><b>${esc(m.minecraft_ign || '-')}</b></div>
-              <div class="row"><span>อีเมล</span><b>${esc(u.email || '-')}</b></div>
+              <div class="row"><span>เบอร์โทรศัพท์</span><b class="mono">${esc(m.phone || '-')}</b></div>
+              <div class="row"><span>อีเมล</span><b>${esc(u.email || '-')}${u.new_email ? `<small class="pending">รอยืนยัน → ${esc(u.new_email)}</small>` : ''}</b></div>
               <div class="row"><span>รหัสลูกค้า</span><b class="mono">${esc(u.id)}</b></div>
               <div class="row"><span>สมัครเมื่อ</span><b>${day(u.created_at)}</b></div>
               <div class="row"><span>ตำแหน่งในบริษัท</span><b id="sPos">-</b></div>
             </div>
-            <form id="nameForm" style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
-              <div class="input" data-icon="user" style="flex:1;min-width:200px"><input id="nameInput" maxlength="32" placeholder="เปลี่ยนชื่อผู้ใช้" value="${esc(m.username || '')}"></div>
-              <button class="btn">บันทึกชื่อ</button>
+            <form id="profileForm" class="profile-form" hidden novalidate>
+              <label class="pf-avatar">
+                <span class="avatar" id="pfAvatarPrev">${avatar ? `<img src="${esc(avatar)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase())}</span>
+                <span><b>รูปโปรไฟล์</b><small>วางลิงก์รูป (https://) หรือเว้นว่างเพื่อใช้รูปจาก Discord</small></span>
+              </label>
+              <div class="pf-grid">
+                <label class="field wide"><span>ลิงก์รูปโปรไฟล์</span><input name="avatar" type="url" maxlength="500" placeholder="https://..." value="${esc(m.custom_avatar || '')}"></label>
+                <label class="field"><span>ชื่อผู้ใช้ *</span><input name="username" required minlength="2" maxlength="32" autocomplete="nickname" value="${esc(m.username || '')}"></label>
+                <label class="field"><span>ชื่อ Xbox (Gamertag)</span><input name="ign" maxlength="40" autocomplete="off" placeholder="เช่น Steve" value="${esc(m.minecraft_ign || '')}"></label>
+                <label class="field"><span>เบอร์โทรศัพท์</span><input name="phone" type="tel" inputmode="tel" maxlength="12" placeholder="0812345678" value="${esc(m.phone || '')}"></label>
+                <label class="field"><span>อีเมล</span><input name="email" type="email" autocomplete="email" value="${esc(u.email || '')}"></label>
+                <label class="field wide"><span>รหัสผ่านใหม่ <small>(เว้นว่างถ้าไม่เปลี่ยน)</small></span><input name="password" type="password" minlength="6" autocomplete="new-password" placeholder="อย่างน้อย 6 ตัวอักษร"></label>
+              </div>
+              <p class="note">ชื่อ, Gamertag และเบอร์โทรใช้ร่วมกับร้านค้า · เปลี่ยนอีเมลแล้วต้องกดยืนยันในอีเมลใหม่ก่อนจึงจะมีผล</p>
+              <div class="pf-actions">
+                <button class="btn btn-white" id="pfSave">บันทึกข้อมูล</button>
+                <button class="btn" type="button" id="pfCancel">ยกเลิก</button>
+              </div>
             </form>
             <p class="msg" id="nameMsg" style="text-align:left"></p>
             <p class="note" id="storeNote" hidden></p>
@@ -201,13 +217,63 @@
   }
 
   function bind(u) {
-    $('#nameForm').addEventListener('submit', async e => {
+    const form = $('#profileForm'), rows = $('#infoRows'), editBtn = $('#editBtn'), msg = $('#nameMsg');
+    const setEditing = on => {
+      form.hidden = !on; rows.hidden = on; editBtn.hidden = on;
+      msg.textContent = '';
+      if (on) { form.classList.remove('rise'); void form.offsetWidth; form.classList.add('rise'); form.username.focus(); }
+    };
+    editBtn.addEventListener('click', () => setEditing(true));
+    $('#pfCancel').addEventListener('click', () => { form.reset(); setEditing(false); });
+    if (location.hash === '#edit') setEditing(true);
+    const prev = $('#pfAvatarPrev'), prevHtml = prev.innerHTML;
+    form.avatar.addEventListener('input', () => {
+      const v = form.avatar.value.trim();
+      prev.innerHTML = /^https:\/\/\S+$/.test(v) ? `<img src="${esc(v)}" alt="" referrerpolicy="no-referrer">` : prevHtml;
+    });
+    form.addEventListener('submit', async e => {
       e.preventDefault();
-      const v = $('#nameInput').value.trim(), m = $('#nameMsg');
-      if (v.length < 2) { m.className = 'msg err'; m.textContent = 'ชื่ออย่างน้อย 2 ตัวอักษร'; return; }
-      const { data, error } = await sb.auth.updateUser({ data: { username: v } });
-      m.className = 'msg ' + (error ? 'err' : 'ok'); m.textContent = error ? error.message : 'บันทึกแล้ว ชื่อนี้ใช้ในร้านค้าด้วย';
-      if (!error) setTimeout(() => render(data.user), 900);
+      const m = u.user_metadata || {};
+      const username = form.username.value.trim(), ign = form.ign.value.trim();
+      const phone = form.phone.value.replace(/[\s-]/g, ''), email = form.email.value.trim().toLowerCase();
+      const avatar = form.avatar.value.trim(), password = form.password.value;
+      const fail = (t, el) => { msg.className = 'msg err'; msg.textContent = t; el?.focus(); };
+      if (username.length < 2) return fail('ชื่อผู้ใช้อย่างน้อย 2 ตัวอักษร', form.username);
+      if (phone && !/^0\d{8,9}$/.test(phone)) return fail('เบอร์โทรไม่ถูกต้อง (เช่น 0812345678)', form.phone);
+      if (avatar && !/^https:\/\/\S+$/.test(avatar)) return fail('ลิงก์รูปต้องขึ้นต้นด้วย https://', form.avatar);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('อีเมลไม่ถูกต้อง', form.email);
+      if (password && password.length < 6) return fail('รหัสผ่านอย่างน้อย 6 ตัวอักษร', form.password);
+      const data = {};
+      if (username !== (m.username || '')) data.username = username;
+      if (ign !== (m.minecraft_ign || '')) data.minecraft_ign = ign || null;
+      if (phone !== (m.phone || '')) data.phone = phone || null;
+      if (avatar !== (m.custom_avatar || '')) data.custom_avatar = avatar || null;
+      const changeEmail = email && email !== (u.email || '').toLowerCase();
+      if (!Object.keys(data).length && !changeEmail && !password) { setEditing(false); return; }
+      const btn = $('#pfSave'); btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+      msg.className = 'msg'; msg.textContent = '';
+      const notes = [];
+      try {
+        let user = u;
+        if (Object.keys(data).length || password) {
+          const { data: r, error } = await sb.auth.updateUser({ ...(Object.keys(data).length ? { data } : {}), ...(password ? { password } : {}) });
+          if (error) throw error;
+          user = r.user;
+          if (password) notes.push('เปลี่ยนรหัสผ่านแล้ว');
+        }
+        if (changeEmail) {
+          const { data: r, error } = await sb.auth.updateUser({ email }, { emailRedirectTo: location.origin + '/account' });
+          if (error) throw new Error('บันทึกข้อมูลอื่นแล้ว แต่เปลี่ยนอีเมลไม่สำเร็จ: ' + error.message);
+          user = r.user;
+          notes.push('ส่งลิงก์ยืนยันไปที่ ' + email + ' แล้ว');
+        }
+        await sb.auth.refreshSession().catch(() => {}); // new token carries the new name to the shop and staff portal
+        render(user);
+        const m2 = $('#nameMsg'); m2.className = 'msg ok'; m2.textContent = ['บันทึกข้อมูลแล้ว', ...notes].join(' · ');
+      } catch (x) {
+        msg.className = 'msg err'; msg.textContent = x.message || 'บันทึกไม่สำเร็จ';
+        btn.disabled = false; btn.textContent = 'บันทึกข้อมูล';
+      }
     });
     document.querySelectorAll('[data-link]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;

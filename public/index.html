@@ -212,7 +212,7 @@
     const u = data.session?.user; if (!u) return;
     const m = u.user_metadata || {};
     const name = m.username || m.custom_claims?.global_name || m.full_name || m.name || (u.email || '').split('@')[0] || 'ผู้ใช้';
-    const pic = m.avatar_url || m.picture;
+    const pic = m.custom_avatar || m.avatar_url || m.picture;
     const hr = new Date().getHours();
     $('#hHello').textContent = `${hr < 12 ? 'สวัสดีตอนเช้า' : hr < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'}, ${name}`;
     $('#hAvatar').innerHTML = pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase());
