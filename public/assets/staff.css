@@ -577,3 +577,34 @@ html{font-size:clamp(16.5px,15.4px + .2vw,18px)}
 a.card:hover,.meet-card:hover,.vroom:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
 .ws-top .theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
 @media (prefers-reduced-motion:reduce){.ws-brand em,.nav-item.active::before{animation:none!important}}
+
+/* leave requests */
+.leave-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.leave-stat{display:flex;flex-direction:row;align-items:center;gap:12px;padding:14px 16px;min-height:0}
+.leave-today,.leave-card{min-height:0}
+.leave-stat small{display:block;font-size:.78rem}
+.leave-stat b{display:block;font-size:1.25rem;font-weight:600;color:var(--accent)}
+.leave-ic{font-size:1.4rem;line-height:1}
+.leave-ic.big{display:grid;place-items:center;width:38px;height:38px;font-size:1.3rem;background:var(--s1);border:1px solid var(--line);flex:none}
+.leave-today{display:flex;align-items:center;gap:12px;margin-bottom:16px;border-left:3px solid var(--accent-2)}
+.leave-today .ic{color:var(--accent-2)}
+.leave-today small{display:block;margin-top:2px}
+#leaveList{display:grid;gap:12px}
+.leave-when{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.92rem}
+.leave-when .ic{color:var(--accent)}
+.leave-days{font-family:var(--mono);font-size:.78rem;padding:2px 8px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent);border-radius:999px}
+.sub-card.st-cancelled{border-left-color:var(--line);opacity:.75}
+.kind-pick{display:flex;flex-wrap:wrap;gap:8px}
+.kind-pick label{cursor:pointer}
+.kind-pick input{position:absolute;opacity:0;pointer-events:none}
+.kind-pick span{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border:1px solid var(--line);background:var(--s1);font-size:.9rem;border-radius:999px;transition:border-color .15s,background .15s,color .15s}
+.kind-pick label:hover span{border-color:var(--line-2)}
+.kind-pick input:checked + span{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--s1));color:var(--text);box-shadow:0 0 0 1px var(--accent) inset}
+.kind-pick input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+.leave-dates{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.leave-dates .field[hidden]{display:none}
+.leave-sum{margin:2px 0 0;font-size:.88rem;color:var(--muted)}
+.leave-sum b{color:var(--accent)}
+.leave-sum .warn{color:var(--err)}
+@media (max-width:760px){.leave-stats{grid-template-columns:1fr 1fr}.leave-dates{grid-template-columns:1fr 1fr}}
+@media (max-width:440px){.leave-dates{grid-template-columns:1fr}}

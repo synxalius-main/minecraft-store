@@ -2430,6 +2430,134 @@ app.post('/api/staff/submissions/:id/review', requireAuth, requireStaff, async (
   } catch (error) { sendError(res, error, 'Could not review the work.'); }
 });
 
+// ---------- leave requests ----------
+const LEAVE_KINDS = { sick: 'ลาป่วย', personal: 'ลากิจ', vacation: 'ลาพักร้อน', other: 'ลาอื่นๆ' };
+const LEAVE_PART = { full: 'ทั้งวัน', am: 'ครึ่งวันเช้า', pm: 'ครึ่งวันบ่าย' };
+const LEAVE_STATUS = { pending: 'รออนุมัติ', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ', cancelled: 'ยกเลิกแล้ว' };
+const LEAVE_COLS = 'id, user_id, name, department, kind, start_date, end_date, part, days, reason, status, reviewer_id, reviewer_name, review_note, created_at, reviewed_at';
+const bkkToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
+// Who approves a request: owner, president, vice presidents, the head of HR (everyone), or the head of
+// the requester's department. Nobody approves their own.
+const leaveAllApprover = (req) => isOwnerId(req.user.id) || req.staffRank <= 2 || req.staff?.position === 'head_hr';
+const leaveDeptOf = (req) => HEAD_OF[req.staff?.position] || null;
+const mayApproveLeave = (req, l) => l.user_id !== req.user.id && (leaveAllApprover(req) || (!!l.department && leaveDeptOf(req) === l.department));
+const leaveOut = (l, req) => ({
+  id: l.id, userId: l.user_id, name: l.name, department: l.department, departmentTh: DEPARTMENTS[l.department]?.th || null,
+  kind: l.kind, kindTh: LEAVE_KINDS[l.kind] || l.kind, start: l.start_date, end: l.end_date, part: l.part, partTh: LEAVE_PART[l.part] || '',
+  days: Number(l.days), reason: l.reason, status: l.status, statusTh: LEAVE_STATUS[l.status] || l.status,
+  reviewer: l.reviewer_name || null, reviewNote: l.review_note || null, at: l.created_at, reviewedAt: l.reviewed_at || null,
+  mine: l.user_id === req.user.id,
+  canReview: l.status === 'pending' && mayApproveLeave(req, l),
+  canCancel: l.user_id === req.user.id && (l.status === 'pending' || (l.status === 'approved' && l.start_date > bkkToday()))
+});
+async function leaveApprovers(l) {
+  const ids = new Set((await allStaff()).filter(m => m.user_id !== l.user_id &&
+    (rankOf(m.position) <= 2 || m.position === 'head_hr' || (l.department && HEAD_OF[m.position] === l.department))).map(m => m.user_id));
+  if (OWNER_USER_ID && OWNER_USER_ID !== l.user_id) ids.add(OWNER_USER_ID);
+  return [...ids];
+}
+const leaveRange = (l) => l.start_date === l.end_date ? fmtDay(l.start_date) + (l.part !== 'full' ? ` (${LEAVE_PART[l.part]})` : '') : `${fmtDay(l.start_date)} – ${fmtDay(l.end_date)}`;
+const fmtDay = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', day: 'numeric', month: 'short', year: '2-digit' });
+
+// My requests, plus the ones I may approve (all, or my department's), newest first.
+app.get('/api/staff/leaves', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const since = addDays(bkkToday(), -180);
+    const all = leaveAllApprover(req), dept = leaveDeptOf(req);
+    const [mine, others] = await Promise.all([
+      supabase.from('staff_leaves').select(LEAVE_COLS).eq('user_id', req.user.id).gte('end_date', since).order('start_date', { ascending: false }).limit(100),
+      all ? supabase.from('staff_leaves').select(LEAVE_COLS).gte('end_date', since).order('start_date', { ascending: false }).limit(300)
+        : dept ? supabase.from('staff_leaves').select(LEAVE_COLS).eq('department', dept).gte('end_date', since).order('start_date', { ascending: false }).limit(300)
+        : { data: [], error: null }
+    ]);
+    if (mine.error) throw mine.error;
+    if (others.error) throw others.error;
+    const today = bkkToday();
+    const team = (others.data || []).filter(l => l.user_id !== req.user.id);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      today,
+      kinds: Object.entries(LEAVE_KINDS).map(([id, th]) => ({ id, th })),
+      canApprove: all || !!dept,
+      mine: (mine.data || []).map(l => leaveOut(l, req)),
+      team: team.map(l => leaveOut(l, req)),
+      onLeaveToday: team.filter(l => l.status === 'approved' && l.start_date <= today && l.end_date >= today).map(l => leaveOut(l, req))
+    });
+  } catch (error) { sendError(res, error, 'Could not load leave requests.'); }
+});
+
+app.post('/api/staff/leaves', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const kind = String(req.body.kind || ''), start = String(req.body.start || ''), end = String(req.body.end || req.body.start || '');
+    const part = String(req.body.part || 'full'), reason = String(req.body.reason || '').replace(/\r\n/g, '\n').trim();
+    if (!LEAVE_KINDS[kind]) throw new HttpError(400, 'เลือกประเภทการลา');
+    if (!isDate(start) || !isDate(end)) throw new HttpError(400, 'เลือกวันที่ลาให้ถูกต้อง');
+    if (end < start) throw new HttpError(400, 'วันสิ้นสุดต้องไม่ก่อนวันเริ่ม');
+    if (!LEAVE_PART[part]) throw new HttpError(400, 'ช่วงเวลาไม่ถูกต้อง');
+    if (part !== 'full' && start !== end) throw new HttpError(400, 'ลาครึ่งวันได้เฉพาะวันเดียว');
+    const today = bkkToday();
+    if (start < addDays(today, -30)) throw new HttpError(400, 'ยื่นลาย้อนหลังได้ไม่เกิน 30 วัน');
+    if (start > addDays(today, 365)) throw new HttpError(400, 'ยื่นลาล่วงหน้าได้ไม่เกิน 1 ปี');
+    const span = Math.round((Date.parse(end) - Date.parse(start)) / 864e5) + 1;
+    if (span > 60) throw new HttpError(400, 'ลาได้ครั้งละไม่เกิน 60 วัน');
+    if (!reason) throw new HttpError(400, 'ใส่เหตุผลการลา');
+    if (reason.length > 1000) throw new HttpError(400, 'เหตุผลยาวเกิน 1000 ตัวอักษร');
+    const { data: clash, error: ce } = await supabase.from('staff_leaves').select('id, start_date, end_date, part')
+      .eq('user_id', req.user.id).in('status', ['pending', 'approved']).lte('start_date', end).gte('end_date', start);
+    if (ce) throw ce;
+    // Two half days of the same date (morning + afternoon) don't clash.
+    if ((clash || []).some(c => !(part !== 'full' && c.part !== 'full' && c.part !== part)))
+      throw new HttpError(409, 'มีใบลาช่วงวันนี้อยู่แล้ว');
+    const row = { user_id: req.user.id, name: req.staff.display_name || nameFromUser(req.user), department: deptOf(req.staff),
+      kind, start_date: start, end_date: end, part, days: part === 'full' ? span : 0.5, reason, status: 'pending' };
+    const { data, error } = await supabase.from('staff_leaves').insert([row]).select(LEAVE_COLS).single();
+    if (error) {
+      if (error.code === '42P01' || error.code === 'PGRST205') throw new HttpError(503, 'ระบบลางานยังไม่พร้อม (ฐานข้อมูลยังไม่อัปเดต)');
+      throw error;
+    }
+    leaveApprovers(data).then(ids => Promise.allSettled(ids.map(id => sendPush(id, {
+      title: `📝 ใบลาใหม่: ${data.name}`, body: `${LEAVE_KINDS[kind]} ${leaveRange(data)} · ${data.days} วัน`, url: '/staff#leave', tag: `leave-${data.id}` })))).catch(() => {});
+    res.json({ success: true, leave: leaveOut(data, req) });
+  } catch (error) { sendError(res, error, 'Could not send the leave request.'); }
+});
+
+app.post('/api/staff/leaves/:id/:action', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const id = Number(req.params.id), action = String(req.params.action);
+    if (!['approve', 'reject', 'cancel'].includes(action)) throw new HttpError(404, 'ไม่พบคำสั่งนี้');
+    const { data: l, error } = await supabase.from('staff_leaves').select(LEAVE_COLS).eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!l) throw new HttpError(404, 'ไม่พบใบลานี้');
+    const note = String(req.body.note || '').trim();
+    if (note.length > 500) throw new HttpError(400, 'หมายเหตุยาวเกิน 500 ตัวอักษร');
+    const now = new Date().toISOString();
+    let patch, from;
+    if (action === 'cancel') {
+      const out = leaveOut(l, req);
+      if (!out.mine) throw new HttpError(403, 'ยกเลิกได้เฉพาะใบลาของตัวเอง');
+      if (!out.canCancel) throw new HttpError(409, 'ใบลานี้ยกเลิกไม่ได้แล้ว');
+      patch = { status: 'cancelled' }; from = l.status;
+    } else {
+      if (!mayApproveLeave(req, l)) throw new HttpError(403, l.user_id === req.user.id ? 'อนุมัติใบลาของตัวเองไม่ได้' : 'คุณไม่มีสิทธิ์อนุมัติใบลานี้');
+      if (l.status !== 'pending') throw new HttpError(409, 'ใบลานี้ได้รับการพิจารณาแล้ว');
+      if (action === 'reject' && !note) throw new HttpError(400, 'ใส่เหตุผลที่ไม่อนุมัติ');
+      patch = { status: action === 'approve' ? 'approved' : 'rejected', reviewer_id: req.user.id,
+        reviewer_name: req.staff.display_name || nameFromUser(req.user), review_note: note || null, reviewed_at: now };
+      from = 'pending';
+    }
+    const { data, error: ue } = await supabase.from('staff_leaves').update(patch).eq('id', id).eq('status', from).select(LEAVE_COLS).maybeSingle();
+    if (ue) throw ue;
+    if (!data) throw new HttpError(409, 'ข้อมูลเปลี่ยนไปแล้ว ลองใหม่อีกครั้ง');
+    if (action !== 'cancel') {
+      sendPush(l.user_id, { title: action === 'approve' ? '✅ อนุมัติใบลาแล้ว' : '❌ ใบลาไม่ได้รับอนุมัติ',
+        body: `${LEAVE_KINDS[l.kind]} ${leaveRange(l)}${note ? `\n${note}` : ''}`, url: '/staff#leave', tag: `leave-${l.id}` }).catch(() => {});
+    }
+    res.json({ success: true, leave: leaveOut(data, req) });
+  } catch (error) { sendError(res, error, 'Could not update the leave request.'); }
+});
+
 // ---------- meetings (opened by the executive department; everyone is told in #general and by push) ----------
 const MEETING_COLS = 'id, title, agenda, starts_at, status, created_by, creator_name, created_at, started_at, ended_at, remind_notified, start_notified';
 const MEETING_MAX_HOURS = 6; // a live meeting nobody ended closes itself after this long

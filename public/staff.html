@@ -166,6 +166,7 @@
           <a class="nav-item" href="#home" data-nav="home">${ic('home')}<span>ภาพรวม</span></a>
           <a class="nav-item" href="#attend" data-nav="attend">${ic('clock')}<span>เข้างาน / ออกงาน</span><span class="nav-duty" id="navDuty" hidden></span></a>
           <a class="nav-item" href="#submit" data-nav="submit">${ic('upload')}<span>ส่งงาน</span><span class="badge" id="subBadge" hidden></span></a>
+          <a class="nav-item" href="#leave" data-nav="leave">${ic('cal')}<span>ลางาน</span><span class="badge" id="leaveBadge" hidden></span></a>
           <a class="nav-item" href="#meetings" data-nav="meetings">${ic('cal')}<span>ประชุม</span><span class="live-pill" id="meetLive" hidden>LIVE</span><span class="badge" id="meetBadge" hidden></span></a>
           ${me.canReviewApps ? `<a class="nav-item" href="#apps" data-nav="apps">${ic('file')}<span>ใบสมัครงาน</span><span class="badge" id="appBadge" hidden></span></a>` : ''}
           ${me.canManage || me.canPromote ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
@@ -215,6 +216,7 @@
     if (v === 'revenue' && me.canManageRevenue) return showRevenue();
     if (v === 'apps' && me.canReviewApps) return showApps();
     if (v === 'meetings') return showMeetings();
+    if (v === 'leave') return showLeave();
     return showHome();
   }
   window.addEventListener('hashchange', route);
@@ -283,6 +285,7 @@
           <div class="list">
             <a class="list-row" href="#attend">${ic('clock')}<div class="grow"><b>เข้างาน / ออกงาน</b><small>ตารางงานและเวลาทำงาน</small></div></a>
             <a class="list-row" href="#submit">${ic('upload')}<div class="grow"><b>ส่งงาน</b><small>ส่งงานและติดตามผลตรวจ</small></div></a>
+            <a class="list-row" href="#leave">${ic('cal')}<div class="grow"><b>ลางาน</b><small>ยื่นใบลาและติดตามผลอนุมัติ</small></div></a>
             <a class="list-row" href="#meetings">${ic('cal')}<div class="grow"><b>ประชุม</b><small>นัดประชุมของบริษัท</small></div></a>
             <a class="list-row" href="/team">${ic('tree')}<div class="grow"><b>แผนผังองค์กร</b><small>ดูทีมทั้งหมด</small></div></a>
           </div>
@@ -966,6 +969,118 @@
   async function reloadMembers() { members = (await api('/api/staff/members')).members; }
 
 
+  // ---------- leave requests ----------
+  let leaves = null, leaveTab = null;
+  const LEAVE_ST = { pending: ['รออนุมัติ', '', 'st-submitted'], approved: ['อนุมัติแล้ว', 'pill-white', 'st-approved'], rejected: ['ไม่อนุมัติ', 'pill-warn', 'st-revise'], cancelled: ['ยกเลิกแล้ว', 'pill-dim', 'st-cancelled'] };
+  const LEAVE_IC = { sick: '🤒', personal: '📋', vacation: '🏖️', other: '📝' };
+  const thDay = d => new Date(d + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' });
+  const leaveRange = l => l.start === l.end ? `${thDay(l.start)}${l.part !== 'full' ? ` · ${l.partTh}` : ''}` : `${thDay(l.start)} – ${thDay(l.end)}`;
+  const fmtDays = n => (Number.isInteger(n) ? n : n.toFixed(1)) + ' วัน';
+  async function loadLeaves() {
+    leaves = await api('/api/staff/leaves');
+    const pending = leaves.team.filter(l => l.canReview).length;
+    const b = $('#leaveBadge'); if (b) { b.hidden = !pending; b.textContent = pending; }
+    return leaves;
+  }
+  async function showLeave() {
+    view = 'leave'; markNav('leave');
+    setHead('ลางาน', 'ยื่นใบลาและติดตามผล · ใบลาจะแจ้งเตือนหัวหน้าแผนก ฝ่ายบุคคล และผู้บริหารทันที', `<button class="btn btn-white" id="newLeave">${ic('plus')}ยื่นใบลา</button>`);
+    $('#newLeave').addEventListener('click', newLeave);
+    if (!leaves) $('#vBody').innerHTML = '<div class="skel" style="height:160px"></div>';
+    else renderLeave();
+    try { await loadLeaves(); renderLeave(); }
+    catch (e) { if (view === 'leave') $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; }
+  }
+  function renderLeave() {
+    if (view !== 'leave' || !leaves) return;
+    const { mine, team, canApprove, onLeaveToday } = leaves;
+    const waiting = team.filter(l => l.canReview);
+    if (!leaveTab) leaveTab = canApprove && waiting.length ? 'review' : 'mine';
+    const year = String(new Date().getFullYear());
+    const used = k => mine.filter(l => l.status === 'approved' && l.kind === k && l.start.startsWith(year)).reduce((a, l) => a + l.days, 0);
+    const tabs = [['mine', 'ใบลาของฉัน', mine.length], ...(canApprove ? [['review', 'รออนุมัติ', waiting.length], ['team', 'ทั้งหมดในทีม', team.length]] : [])];
+    const list = leaveTab === 'review' ? waiting : leaveTab === 'team' ? team : mine;
+    $('#vBody').innerHTML = `
+      <div class="leave-stats">
+        ${leaves.kinds.map(k => `<div class="card leave-stat"><span class="leave-ic">${LEAVE_IC[k.id] || '📝'}</span><div><small class="muted">${esc(k.th)} ปีนี้</small><b>${fmtDays(used(k.id))}</b></div></div>`).join('')}
+      </div>
+      ${canApprove && onLeaveToday.length ? `<div class="card leave-today">${ic('cal')}<div class="grow"><b>วันนี้ลา ${onLeaveToday.length} คน</b><small class="muted">${onLeaveToday.map(l => `${esc(l.name)} (${esc(l.kindTh)}${l.part !== 'full' ? ' ' + esc(l.partTh) : ''})`).join(' · ')}</small></div></div>` : ''}
+      ${tabs.length > 1 ? `<div class="toolbar"><div class="seg">${tabs.map(([k, th, n]) => `<button data-ltab="${k}" class="${leaveTab === k ? 'on' : ''}">${th} <span class="count">${n}</span></button>`).join('')}</div></div>` : ''}
+      <div id="leaveList">${list.length ? list.map(leaveCard).join('')
+        : emptyState('cal', leaveTab === 'review' ? 'ไม่มีใบลารออนุมัติ' : 'ยังไม่มีใบลา', leaveTab === 'mine' ? 'กด "ยื่นใบลา" เมื่อต้องการลา' : '')}</div>`;
+    $$('[data-ltab]').forEach(b => b.addEventListener('click', () => { leaveTab = b.dataset.ltab; renderLeave(); }));
+    $$('[data-lact]').forEach(b => b.addEventListener('click', () => leaveAction(Number(b.dataset.id), b.dataset.lact)));
+  }
+  function leaveCard(l) {
+    const st = LEAVE_ST[l.status] || ['', '', ''];
+    return `<article class="card sub-card leave-card ${st[2]}">
+      <header class="sub-top">${l.mine ? `<span class="leave-ic big">${LEAVE_IC[l.kind] || '📝'}</span>` : avatar(l.name, byId(l.userId)?.avatarUrl, 'sm')}
+        <div class="grow"><b class="sub-title">${l.mine ? esc(l.kindTh) : `${esc(l.name)} · ${esc(l.kindTh)}`}</b>
+          <small class="muted">${l.mine ? '' : `${esc(l.departmentTh || '')} · `}ยื่นเมื่อ ${dateTime(l.at)}</small></div>
+        <span class="pill ${st[1]}">${esc(st[0] || l.statusTh)}</span>
+      </header>
+      <div class="leave-when">${ic('cal', 'xs')}<b>${leaveRange(l)}</b><span class="leave-days">${fmtDays(l.days)}</span></div>
+      <div class="sub-body">${esc(l.reason)}</div>
+      ${l.reviewer ? `<div class="review-note"><b>${l.status === 'approved' ? 'อนุมัติโดย' : 'พิจารณาโดย'} ${esc(l.reviewer)}</b>${esc(l.reviewNote || '—')}</div>` : ''}
+      ${l.canReview || l.canCancel ? `<footer class="sub-actions">
+        ${l.canReview ? `<button class="btn btn-sm btn-white" data-lact="approve" data-id="${l.id}">${ic('check', 'xs')}อนุมัติ</button><button class="btn btn-sm" data-lact="reject" data-id="${l.id}">ไม่อนุมัติ</button>` : ''}
+        ${l.canCancel ? `<button class="btn btn-sm" data-lact="cancel" data-id="${l.id}">ยกเลิกใบลา</button>` : ''}
+      </footer>` : ''}
+    </article>`;
+  }
+  async function leaveAction(id, act) {
+    const l = [...leaves.mine, ...leaves.team].find(x => x.id === id); if (!l) return;
+    const done = async note => {
+      await api(`/api/staff/leaves/${id}/${act}`, { method: 'POST', body: JSON.stringify({ note }) });
+      toast({ approve: 'อนุมัติใบลาแล้ว', reject: 'ไม่อนุมัติใบลาแล้ว', cancel: 'ยกเลิกใบลาแล้ว' }[act]);
+      await loadLeaves(); renderLeave();
+    };
+    if (act === 'cancel') {
+      if (!await confirmModal('ยกเลิกใบลา', `ยกเลิก${l.kindTh} ${leaveRange(l)}?`, 'ยกเลิกใบลา')) return;
+      try { await done(''); } catch (e) { toast(e.message); }
+      return;
+    }
+    openModal({ title: act === 'approve' ? 'อนุมัติใบลา' : 'ไม่อนุมัติใบลา', submit: act === 'approve' ? 'อนุมัติ' : 'ไม่อนุมัติ', danger: act === 'reject',
+      body: `<p class="muted" style="margin:0 0 12px">${esc(l.name)} · ${esc(l.kindTh)} · ${leaveRange(l)} (${fmtDays(l.days)})</p>
+        <label class="field"><span>${act === 'approve' ? 'หมายเหตุ (ไม่บังคับ)' : 'เหตุผลที่ไม่อนุมัติ <i>*</i>'}</span><textarea name="note" rows="3" maxlength="500" ${act === 'reject' ? 'required' : ''} autofocus></textarea></label>`,
+      onSubmit: async form => { await done(form.note.value.trim()); } });
+  }
+  function newLeave() {
+    const iso = d => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
+    const today = iso(new Date()), min = iso(new Date(Date.now() - 30 * 864e5)), max = iso(new Date(Date.now() + 365 * 864e5));
+    const kinds = leaves?.kinds || [{ id: 'sick', th: 'ลาป่วย' }, { id: 'personal', th: 'ลากิจ' }, { id: 'vacation', th: 'ลาพักร้อน' }, { id: 'other', th: 'ลาอื่นๆ' }];
+    openModal({ title: 'ยื่นใบลา', submit: 'ส่งใบลา', wide: true,
+      body: `
+        <div class="field"><span>ประเภทการลา <i>*</i></span><div class="kind-pick">${kinds.map((k, i) => `<label><input type="radio" name="kind" value="${k.id}" ${i === 0 ? 'checked' : ''}><span>${LEAVE_IC[k.id] || '📝'} ${esc(k.th)}</span></label>`).join('')}</div></div>
+        <div class="leave-dates">
+          <label class="field"><span>ตั้งแต่วันที่ <i>*</i></span><input type="date" name="start" required value="${today}" min="${min}" max="${max}"></label>
+          <label class="field"><span>ถึงวันที่ <i>*</i></span><input type="date" name="end" required value="${today}" min="${min}" max="${max}"></label>
+          <label class="field" id="partField"><span>ช่วงเวลา</span><select name="part"><option value="full">ทั้งวัน</option><option value="am">ครึ่งวันเช้า</option><option value="pm">ครึ่งวันบ่าย</option></select></label>
+        </div>
+        <p class="leave-sum" id="leaveSum"></p>
+        <label class="field"><span>เหตุผล <i>*</i></span><textarea name="reason" rows="3" maxlength="1000" required placeholder="เช่น ไม่สบาย มีไข้ / ไปทำธุระที่อำเภอ"></textarea></label>`,
+      onOpen: form => {
+        const upd = () => {
+          if (form.end.value < form.start.value) form.end.value = form.start.value;
+          form.end.min = form.start.value;
+          const one = form.start.value === form.end.value;
+          $('#partField').hidden = !one; if (!one) form.part.value = 'full';
+          const n = one ? (form.part.value === 'full' ? 1 : 0.5) : Math.round((Date.parse(form.end.value) - Date.parse(form.start.value)) / 864e5) + 1;
+          $('#leaveSum').innerHTML = form.start.value ? `รวม <b>${fmtDays(n)}</b>${n > 60 ? ' · <span class="warn">ลาได้ครั้งละไม่เกิน 60 วัน</span>' : ''}` : '';
+        };
+        ['change', 'input'].forEach(ev => form.addEventListener(ev, upd)); upd();
+      },
+      onSubmit: async (form, setMsg) => {
+        const body = { kind: form.kind.value, start: form.start.value, end: form.end.value, part: form.part.value, reason: form.reason.value.trim() };
+        if (!body.reason) { setMsg('ใส่เหตุผลการลา', 'err'); return false; }
+        await api('/api/staff/leaves', { method: 'POST', body: JSON.stringify(body) });
+        toast('ส่งใบลาแล้ว · รออนุมัติ');
+        leaveTab = 'mine';
+        if (location.hash !== '#leave') location.hash = '#leave';
+        else { await loadLeaves(); renderLeave(); }
+      } });
+  }
+
   // ---------- meetings ----------
   let meetings = [], pastMeetings = [], meetSkew = 0, meetLoaded = false;
   const fmtMeet = iso => new Date(iso).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -1109,6 +1224,8 @@
       { label: 'เข้างาน / ออกงาน', icon: 'clock', go: '#attend' },
       { label: 'ส่งงาน', icon: 'upload', go: '#submit' },
       { label: 'ส่งงานใหม่', icon: 'plus', run: newSubmission },
+      { label: 'ลางาน', hint: 'ใบลาและการอนุมัติ', icon: 'cal', go: '#leave' },
+      { label: 'ยื่นใบลา', hint: 'ลาป่วย ลากิจ ลาพักร้อน', icon: 'plus', run: newLeave },
       { label: 'ประชุม', hint: 'นัดประชุม', icon: 'cal', go: '#meetings' },
       ...(me.canHostMeetings ? [{ label: 'เปิดประชุม', hint: 'เริ่มทันทีหรือนัดล่วงหน้า', icon: 'plus', run: () => { location.hash = '#meetings'; setTimeout(newMeeting, 50); } }] : []),
       ...(me.canPromote && !me.canManage ? [{ label: 'จัดการตำแหน่ง', hint: 'เลื่อนขั้น / ลดขั้น', icon: 'users', go: '#manage' }] : []),
@@ -1162,6 +1279,8 @@
     if (me.canReviewApps) { loadApps().catch(() => {}); setInterval(() => loadApps().catch(() => {}), 30000); }
     loadAtt().catch(() => {});
     loadMeetings().catch(() => {});
+    loadLeaves().catch(() => {});
+    setInterval(() => { if (!document.hidden && view !== 'leave') loadLeaves().catch(() => {}); }, 60000);
     setInterval(() => { if (!document.hidden) loadMeetings().catch(() => {}); }, 30000);
     setInterval(pollSubs, 10000);
     watchVersion();
