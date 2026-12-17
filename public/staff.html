@@ -673,19 +673,21 @@
     const q = appQuery.trim().toLowerCase();
     const list = apps.filter(a => (appFilter === 'all' || (appFilter === 'open' ? open(a) : a.status === appFilter))
       && (!q || `${a.fullName} ${a.name} ${a.discord || ''} ${a.xbox || ''}`.toLowerCase().includes(q)));
-    $('#appList').innerHTML = list.length ? list.map(appCard).join('')
+    $('#appList').innerHTML = list.length ? list.map(a => appCard(a, list.length)).join('')
       : emptyState('file', apps.length ? 'ไม่มีใบสมัครในหมวดนี้' : 'ยังไม่มีใบสมัคร', apps.length ? 'ลองเปลี่ยนตัวกรอง' : 'ส่งลิงก์หน้าสมัครงาน (/apply) ให้ผู้ที่สนใจได้เลย');
     $$('[data-app]').forEach(b => b.addEventListener('click', () => reviewApp(Number(b.dataset.app), b.dataset.status)));
+    bindFold('app');
   }
-  function appCard(a) {
+  function appCard(a, n = 1) {
+    const open = isOpen('app', a.id, n);
     const row = (k, v) => v ? `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>` : '';
     const links = (a.links || '').split(/\s+/).filter(Boolean).map(u => /^https?:\/\//i.test(u)
       ? `<a class="sub-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${ic('link', 'xs')}${esc(u)}</a>` : esc(u)).join(' ');
     const live = a.status === 'pending' || a.status === 'interview';
-    return `<article class="card sub-card app-card st-${a.status}">
-      <header class="sub-top">${avatar(a.name, null, 'sm')}
+    return `<article class="card sub-card app-card fold ${open ? 'open' : ''} st-${a.status}" data-fid="${a.id}">
+      <header class="sub-top" ${foldHead(open)}>${avatar(a.name, null, 'sm')}
         <div class="grow"><b class="sub-title">${esc(a.fullName)}</b><small class="muted">บัญชี ${esc(a.name)} · สมัครตำแหน่ง <b>${esc(a.positionTh || a.departmentTh)}</b>${a.execOnly ? ' · ฝ่ายบริหาร' : ''} · ${dateTime(a.createdAt)} · #${a.id}</small></div>
-        <span class="pill ${APP_ST[a.status]?.[1] || ''}">${esc(APP_ST[a.status]?.[0] || a.statusTh)}</span>
+        <span class="pill ${APP_ST[a.status]?.[1] || ''}">${esc(APP_ST[a.status]?.[0] || a.statusTh)}</span>${ic('chevron', 'chev')}
       </header>
       <dl class="app-facts">${row('อายุ', a.age)}${row('Discord', a.discord)}${row('Xbox', a.xbox)}${row('เวลาที่สะดวก', a.availability)}</dl>
       <div class="app-q"><b>ทำไมอยากร่วมงาน</b><div class="sub-body">${esc(a.motivation)}</div></div>
@@ -973,7 +975,20 @@
 
 
   // ---------- meeting minutes ----------
-  let minutesData = null, minQuery = '', minOpen = new Set();
+  // Long lists (minutes, applications, leave) show one header row per item; a tap opens the details.
+  // Lists of FOLD_AT items or fewer start open. The choice per item is kept while the page is open.
+  const FOLD_AT = 3, folds = { min: new Map(), app: new Map(), leave: new Map() };
+  const isOpen = (kind, id, n) => folds[kind].has(id) ? folds[kind].get(id) : n <= FOLD_AT;
+  const foldHead = (open) => `data-fold role="button" tabindex="0" aria-expanded="${open}"`;
+  function bindFold(kind) {
+    $$('[data-fold]').forEach(h => {
+      const card = h.closest('[data-fid]'); if (!card) return;
+      const go = () => { const open = !card.classList.contains('open'); folds[kind].set(Number(card.dataset.fid), open); card.classList.toggle('open', open); h.setAttribute('aria-expanded', open); };
+      h.addEventListener('click', e => { if (e.target.closest('a,button:not([data-fold]),input,label')) return; go(); });
+      h.addEventListener('keydown', e => { if (e.target === h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); } });
+    });
+  }
+  let minutesData = null, minQuery = '';
   const mDate = iso => new Date(iso);
   async function loadMinutes() {
     minutesData = await api('/api/staff/minutes');
@@ -984,7 +999,7 @@
   const myOpenActions = () => (minutesData?.minutes || []).flatMap(m => m.actions.filter(a => a.ownerId === me.staff.userId && !a.done).map(a => ({ ...a, m })));
   async function showMinutes(arg) {
     view = 'minutes'; markNav('minutes');
-    if (arg && /^\d+$/.test(arg)) minOpen.add(Number(arg));
+    if (arg && /^\d+$/.test(arg)) folds.min.set(Number(arg), true);
     setHead('สรุปประชุม', 'บันทึกสรุป มติ และงานที่ต้องทำ ของการประชุมที่ผ่านมา', `<span id="minHeadBtn"></span>`);
     if (!minutesData) $('#vBody').innerHTML = '<div class="skel" style="height:160px"></div>'; else renderMinutes();
     try { await loadMinutes(); renderMinutes(); }
@@ -1005,11 +1020,11 @@
         ${mine.map(a => `<label class="min-act"><input type="checkbox" class="chk" data-mtick="${a.m.id}:${a.index}"><span class="grow">${esc(a.text)}<small class="muted">${esc(a.m.meeting?.title || '')}${a.due ? ` · กำหนด ${thDay(a.due)}` : ''}</small></span></label>`).join('')}</section>` : ''}
       ${canWrite && free.length ? `<button type="button" class="card apps-strip min-todo" id="minTodo">${ic('file')}<div class="grow"><b>ยังไม่มีสรุป ${free.length} การประชุม</b><small class="muted">ล่าสุด: ${esc(free[0].title)} · ${fmtMeet(free[0].startsAt)}</small></div><span class="btn btn-sm">เขียนสรุป</span></button>` : ''}
       <div class="toolbar"><label class="search">${ic('search')}<input id="minQ" placeholder="ค้นหาหัวข้อ สรุป มติ หรืองาน" value="${esc(minQuery)}"></label></div>
-      <div id="minList">${list.length ? list.map(minutesCard).join('')
+      <div id="minList">${list.length ? list.map(m => minutesCard(m, list.length)).join('')
         : emptyState('file', minutes.length ? 'ไม่พบสรุปที่ตรงกับคำค้นหา' : 'ยังไม่มีสรุปประชุม', minutes.length ? '' : canWrite ? 'กด "เขียนสรุปประชุม" แล้วเลือกการประชุมจากประวัติ' : 'แผนกบริหารจะบันทึกสรุปหลังการประชุม')}</div>`;
     $('#minQ').addEventListener('input', e => { minQuery = e.target.value; const pos = e.target.selectionStart; renderMinutes(); const i = $('#minQ'); i.focus(); i.setSelectionRange(pos, pos); });
     $('#minTodo')?.addEventListener('click', () => editMinutes(null, free[0].id));
-    $$('[data-mtoggle]').forEach(b => b.addEventListener('click', () => { const id = Number(b.dataset.mtoggle); minOpen.has(id) ? minOpen.delete(id) : minOpen.add(id); renderMinutes(); }));
+    bindFold('min');
     $$('[data-mtick]').forEach(c => c.addEventListener('change', async () => {
       const [id, i] = c.dataset.mtick.split(':').map(Number); c.disabled = true;
       try { const r = await api(`/api/staff/minutes/${id}/actions/${i}`, { method: 'POST', body: JSON.stringify({ done: c.checked }) });
@@ -1023,20 +1038,19 @@
       try { await api(`/api/staff/minutes/${m.id}`, { method: 'DELETE' }); toast('ลบสรุปแล้ว'); await loadMinutes(); renderMinutes(); } catch (e) { toast(e.message); }
     }));
   }
-  function minutesCard(m) {
+  function minutesCard(m, n = 1) {
     const mt = m.meeting || { title: 'การประชุม', startsAt: m.createdAt, host: '' };
-    const open = minOpen.has(m.id), done = m.actions.filter(a => a.done).length;
-    const d = mDate(mt.startsAt);
-    return `<article class="card min-card ${open ? 'open' : ''}" data-min="${m.id}">
-      <button type="button" class="min-head" data-mtoggle="${m.id}" aria-expanded="${open}">
-        <div class="meet-when"><span class="meet-day">${d.toLocaleDateString('th-TH', { day: 'numeric' })}</span><span class="meet-mon">${d.toLocaleDateString('th-TH', { month: 'short', year: '2-digit' })}</span><span class="mono small">${time(mt.startsAt)}</span></div>
+    const open = isOpen('min', m.id, n), done = m.actions.filter(a => a.done).length;
+    return `<article class="card min-card fold ${open ? 'open' : ''}" data-min="${m.id}" data-fid="${m.id}">
+      <div class="min-head" ${foldHead(open)}>
+        <span class="min-ic">${ic('file')}</span>
         <div class="grow"><h3>${esc(mt.title)}</h3>
-          <small class="muted">${mt.host ? `ประธานการประชุม ${esc(mt.host)} · ` : ''}บันทึกโดย ${esc(m.author)}${m.updatedBy ? ` · แก้ไขล่าสุดโดย ${esc(m.updatedBy)}` : ''}</small>
-          <div class="min-meta">${m.attendees.length ? `<span class="pill pill-dim">${ic('users', 'xs')}${m.attendees.length} คน</span>` : ''}${m.actions.length ? `<span class="pill ${done === m.actions.length ? 'pill-white' : ''}">${ic('check', 'xs')}งาน ${done}/${m.actions.length}</span>` : ''}${m.decisions ? '<span class="pill pill-dim">มีมติ</span>' : ''}${m.attachments?.length ? `<span class="pill pill-dim">${ic('clip', 'xs')}${m.attachments.length} ไฟล์</span>` : ''}</div>
-          ${open ? '' : `<p class="min-peek">${esc(m.summary.slice(0, 180))}${m.summary.length > 180 ? '…' : ''}</p>`}
-        </div>${ic('chevron', 'chev')}
-      </button>
-      ${open ? `<div class="min-body">
+          <small class="muted">${fmtMeet(mt.startsAt)}${mt.host ? ` · ประธาน ${esc(mt.host)}` : ''} · บันทึกโดย ${esc(m.author)}${m.updatedBy ? ` · แก้ไขล่าสุดโดย ${esc(m.updatedBy)}` : ''}</small></div>
+        <div class="min-meta">${m.attachments?.length ? `<span class="pill pill-dim">${ic('clip', 'xs')}${m.attachments.length}</span>` : ''}${m.actions.length ? `<span class="pill ${done === m.actions.length ? 'pill-white' : ''}">${ic('check', 'xs')}${done}/${m.actions.length}</span>` : ''}</div>
+        ${ic('chevron', 'chev')}
+      </div>
+      <div class="min-body">
+        ${m.attendees.length || m.decisions ? `<div class="min-tags">${m.attendees.length ? `<span class="pill pill-dim">${ic('users', 'xs')}${m.attendees.length} คน</span>` : ''}${m.decisions ? '<span class="pill pill-dim">มีมติ</span>' : ''}</div>` : ''}
         <section><h4>สรุปการประชุม</h4><div class="sub-body">${esc(m.summary)}</div></section>
         ${m.decisions ? `<section><h4>มติที่ประชุม</h4><div class="sub-body">${esc(m.decisions)}</div></section>` : ''}
         ${m.attachments?.length ? `<section><h4>เอกสารสรุป</h4>${attachmentsHtml(m.attachments)}</section>` : ''}
@@ -1044,7 +1058,7 @@
         ${m.attendees.length ? `<section><h4>ผู้เข้าร่วม (${m.attendees.length})</h4><div class="min-people">${m.attendees.map(p => `<span class="min-person">${avatar(p.name, byId(p.id)?.avatarUrl, 'xs')}${esc(p.name)}</span>`).join('')}</div></section>` : ''}
         ${mt.agenda ? `<details class="min-agenda"><summary>วาระการประชุมที่นัดไว้</summary><div class="sub-body">${esc(mt.agenda)}</div></details>` : ''}
         ${m.canEdit ? `<footer class="sub-actions"><button class="btn btn-sm" data-medit="${m.id}">${ic('pencil', 'xs')}แก้ไข</button><button class="btn btn-sm" data-mdel="${m.id}">ลบ</button></footer>` : ''}
-      </div>` : ''}
+      </div>
     </article>`;
   }
   function editMinutes(cur, meetingId) {
@@ -1127,7 +1141,7 @@
         setMsg('กำลังบันทึก...');
         const r = await api(cur ? `/api/staff/minutes/${cur.id}` : '/api/staff/minutes', { method: cur ? 'PUT' : 'POST', body: JSON.stringify(body) });
         toast(cur ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกสรุปประชุมแล้ว · แจ้งเตือนพนักงานแล้ว');
-        minOpen.add(r.minutes.id);
+        folds.min.set(r.minutes.id, true);
         if (location.hash !== '#minutes') location.hash = '#minutes'; else { await loadMinutes(); renderMinutes(); }
       } });
   }
@@ -1169,18 +1183,19 @@
       </div>
       ${canApprove && onLeaveToday.length ? `<div class="card leave-today">${ic('cal')}<div class="grow"><b>วันนี้ลา ${onLeaveToday.length} คน</b><small class="muted">${onLeaveToday.map(l => `${esc(l.name)} (${esc(l.kindTh)}${l.part !== 'full' ? ' ' + esc(l.partTh) : ''})`).join(' · ')}</small></div></div>` : ''}
       ${tabs.length > 1 ? `<div class="toolbar"><div class="seg">${tabs.map(([k, th, n]) => `<button data-ltab="${k}" class="${leaveTab === k ? 'on' : ''}">${th} <span class="count">${n}</span></button>`).join('')}</div></div>` : ''}
-      <div id="leaveList">${list.length ? list.map(leaveCard).join('')
+      <div id="leaveList">${list.length ? list.map(l => leaveCard(l, list.length)).join('')
         : emptyState('cal', leaveTab === 'review' ? 'ไม่มีใบลารออนุมัติ' : 'ยังไม่มีใบลา', leaveTab === 'mine' ? 'กด "ยื่นใบลา" เมื่อต้องการลา' : '')}</div>`;
     $$('[data-ltab]').forEach(b => b.addEventListener('click', () => { leaveTab = b.dataset.ltab; renderLeave(); }));
     $$('[data-lact]').forEach(b => b.addEventListener('click', () => leaveAction(Number(b.dataset.id), b.dataset.lact)));
+    bindFold('leave');
   }
-  function leaveCard(l) {
-    const st = LEAVE_ST[l.status] || ['', '', ''];
-    return `<article class="card sub-card leave-card ${st[2]}">
-      <header class="sub-top">${l.mine ? `<span class="leave-ic big">${LEAVE_IC[l.kind] || '📝'}</span>` : avatar(l.name, byId(l.userId)?.avatarUrl, 'sm')}
+  function leaveCard(l, n = 1) {
+    const st = LEAVE_ST[l.status] || ['', '', ''], open = isOpen('leave', l.id, n);
+    return `<article class="card sub-card leave-card fold ${open ? 'open' : ''} ${st[2]}" data-fid="${l.id}">
+      <header class="sub-top" ${foldHead(open)}>${l.mine ? `<span class="leave-ic big">${LEAVE_IC[l.kind] || '📝'}</span>` : avatar(l.name, byId(l.userId)?.avatarUrl, 'sm')}
         <div class="grow"><b class="sub-title">${l.mine ? esc(l.kindTh) : `${esc(l.name)} · ${esc(l.kindTh)}`}</b>
-          <small class="muted">${l.mine ? '' : `${esc(l.departmentTh || '')} · `}ยื่นเมื่อ ${dateTime(l.at)}</small></div>
-        <span class="pill ${st[1]}">${esc(st[0] || l.statusTh)}</span>
+          <small class="muted"><span class="if-closed">${leaveRange(l)} · ${fmtDays(l.days)}${l.mine ? '' : ' · '}</span>${l.mine ? '' : esc(l.departmentTh || '')}<span class="if-open">${l.mine ? '' : ' · '}ยื่นเมื่อ ${dateTime(l.at)}</span></small></div>
+        <span class="pill ${st[1]}">${esc(st[0] || l.statusTh)}</span>${ic('chevron', 'chev')}
       </header>
       <div class="leave-when">${ic('cal', 'xs')}<b>${leaveRange(l)}</b><span class="leave-days">${fmtDays(l.days)}</span></div>
       <div class="sub-body">${esc(l.reason)}</div>
