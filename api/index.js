@@ -1861,16 +1861,6 @@ const POS_DEPT = {
 };
 // The department a head runs (head_stp runs the STP unit while sitting in the executive department).
 const HEAD_OF = Object.fromEntries(DEPT_ORDER.filter(id => DEPARTMENTS[id].head).map(id => [DEPARTMENTS[id].head, id]));
-// Who may read/write each chat channel: by rank (maxRank) or by department (dept; president, VP and owner see all).
-const CHANNELS = {
-  general:    { th: 'ทั่วไป', en: 'General', maxRank: 10 },
-  executives: { th: 'ผู้บริหาร', en: 'Leadership', maxRank: 4 },
-  ...Object.fromEntries(DEPT_ORDER.map(id => [id, { th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, dept: id }]))
-};
-// Voice rooms: one for everyone, the meeting room (open while a meeting is live; the executive department any time),
-// and one per department with the same access as its chat room.
-const VOICE_ROOMS = ['general', 'meeting', ...DEPT_ORDER];
-const VOICE_TH = { general: 'ห้องเสียงทั่วไป', meeting: 'ห้องประชุม' };
 const isExecMember = (rank, row) => rank <= 1 || deptOf(row) === 'exec';
 // President and VP manage everyone below them; the HR head manages every department but the executive one;
 // every other department head manages their own department.
@@ -1946,9 +1936,6 @@ async function assertSeatFree(position, userId) {
   if (error) throw error;
   if (holder && holder.user_id !== userId) throw new HttpError(409, `ตำแหน่งนี้มีคนดำรงอยู่แล้ว (${holder.display_name}) ปลดหรือย้ายคนเดิมก่อน`);
 }
-const mayUseChannel = (rank, row, c) => c.dept ? (rank <= 2 || deptOf(row) === c.dept) : rank <= c.maxRank;
-const channelsFor = (rank, row) => Object.entries(CHANNELS).filter(([, c]) => mayUseChannel(rank, row, c))
-  .map(([id, c]) => ({ id, th: c.th, en: c.en, department: c.dept || null }));
 // The executive department reviews work and is notified of every submission.
 const isReviewer = (rank, row) => rank <= 2 || deptOf(row) === 'exec';
 // Whose submissions a caller sees: 'all', one department (heads), or null (only their own).
@@ -1996,7 +1983,6 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       }
     }
     const rank = owner ? 0 : rankOf(row.position);
-    const accessible = (c) => mayUseChannel(rank, row, c);
     res.set('Cache-Control', 'no-store');
     res.json({
       staff: row ? publicMember(row) : { userId: req.user.id, position: null, positionTh: 'เจ้าของระบบ', positionEn: 'System owner', department: null, name: nameFromUser(req.user) },
@@ -2008,8 +1994,6 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       submissionScope: submissionScope(rank, row),
       attendanceScope: attendanceScope(rank, row),
       canSchedule: owner || (isExecMember(rank, row) && row?.position !== 'intern'),
-      channels: channelsFor(rank, row),
-      voiceRooms: VOICE_ROOMS.filter(id => id === 'meeting' || accessible(CHANNELS[id])).map(id => ({ id, th: VOICE_TH[id] || CHANNELS[id].th })),
       canHostMeetings: isExecMember(rank, row),
       canManageRevenue: owner || row?.position === 'president',
       canPromote: owner || rank <= 3,
@@ -2080,7 +2064,6 @@ app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, 
     if (own && deptOf(current) !== own) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
     const { error } = await supabase.from('staff_members').delete().eq('user_id', userId);
     if (error) throw error;
-    await supabase.from('staff_voice_peers').delete().eq('user_id', userId);
     res.json({ success: true });
   } catch (error) { sendError(res, error, 'Could not remove the member.'); }
 });
@@ -2107,103 +2090,9 @@ app.post('/api/staff/members/:userId/level', requireAuth, requireStaff, async (r
     if (!data) throw new HttpError(409, 'ข้อมูลเปลี่ยนไปแล้ว ลองใหม่อีกครั้ง');
     const up = to === 'staff', dept = DEPARTMENTS[current.department]?.th || '';
     const text = up ? `🎉 ${data.display_name} ได้เลื่อนขั้นจากเด็กฝึกงานเป็นพนักงาน${dept}แล้ว` : `${data.display_name} ถูกปรับเป็นเด็กฝึกงาน${dept}`;
-    if (CHANNELS[current.department]) supabase.from('staff_messages').insert([{ channel: current.department, user_id: null, sender_name: 'ระบบบุคลากร', body: text }]).then(() => {}, () => {});
     sendPush(userId, { title: up ? '🎉 คุณได้เลื่อนขั้นเป็นพนักงานแล้ว' : 'มีการปรับขั้นของคุณ', body: up ? `ตอนนี้คุณเป็นพนักงาน${dept} โดย ${nameFromUser(req.user)}` : `ตอนนี้คุณเป็นเด็กฝึกงาน${dept}`, url: '/staff', tag: 'staff-level' }).catch(() => {});
     res.json({ success: true, member: publicMember(data) });
   } catch (error) { sendError(res, error, 'Could not change the level.'); }
-});
-
-// ---------- chat ----------
-function channelAccess(req) {
-  const ch = String(req.params.channel || '');
-  const c = CHANNELS[ch];
-  if (!c) throw new HttpError(404, 'ไม่พบห้องแชทนี้');
-  if (!mayUseChannel(req.staffRank, req.staff, c))
-    throw new HttpError(403, c.dept ? `ห้องนี้สำหรับ${DEPARTMENTS[c.dept].th}เท่านั้น` : 'ห้องนี้สำหรับผู้บริหารเท่านั้น');
-  return ch;
-}
-
-const MSG_COLS = 'id, user_id, sender_name, body, created_at, edited_at, deleted_at, updated_at';
-// President, vice presidents and the owner may remove anyone's message; everyone may edit/remove their own.
-const canModerate = (req) => req.staffRank <= 2;
-const msgOut = (m, req) => ({
-  id: m.id, userId: m.user_id, name: m.sender_name, body: m.deleted_at ? '' : m.body, at: m.created_at,
-  edited: !!m.edited_at && !m.deleted_at, deleted: !!m.deleted_at,
-  mine: !!m.user_id && m.user_id === req.user.id, system: !m.user_id,
-  canEdit: !m.deleted_at && !!m.user_id && m.user_id === req.user.id,
-  canDelete: !m.deleted_at && ((!!m.user_id && m.user_id === req.user.id) || canModerate(req))
-});
-
-// ?after=<id> returns newer messages (polling) and, with &since=<time>, earlier ones edited or deleted since then;
-// otherwise the latest 100. `now` is the server time to send back as the next `since`.
-app.get('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res) => {
-  try {
-    const channel = channelAccess(req);
-    const after = Number(req.query.after || 0);
-    const since = req.query.since && !Number.isNaN(Date.parse(req.query.since)) ? new Date(req.query.since).toISOString() : null;
-    const now = new Date().toISOString();
-    let q = supabase.from('staff_messages').select(MSG_COLS).eq('channel', channel);
-    q = after > 0 ? q.gt('id', after).order('id', { ascending: true }).limit(200) : q.order('id', { ascending: false }).limit(100);
-    const [{ data, error }, changed] = await Promise.all([
-      q,
-      after > 0 && since ? supabase.from('staff_messages').select(MSG_COLS).eq('channel', channel).lte('id', after).gt('updated_at', since).limit(200) : { data: [] }
-    ]);
-    if (error) throw error;
-    if (changed.error) throw changed.error;
-    const rows = after > 0 ? data : (data || []).reverse();
-    res.set('Cache-Control', 'no-store');
-    res.json({ now, messages: rows.map(m => msgOut(m, req)), changes: (changed.data || []).map(m => msgOut(m, req)) });
-  } catch (error) { sendError(res, error, 'Could not load messages.'); }
-});
-
-async function ownMessage(req) {
-  const channel = channelAccess(req);
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'รหัสข้อความไม่ถูกต้อง');
-  const { data, error } = await supabase.from('staff_messages').select(MSG_COLS).eq('id', id).eq('channel', channel).maybeSingle();
-  if (error) throw error;
-  if (!data || data.deleted_at) throw new HttpError(404, 'ไม่พบข้อความนี้');
-  return data;
-}
-
-app.patch('/api/staff/chat/:channel/:id', requireAuth, requireStaff, async (req, res) => {
-  try {
-    const m = await ownMessage(req);
-    if (m.user_id !== req.user.id) throw new HttpError(403, 'แก้ไขได้เฉพาะข้อความของตัวเอง');
-    const body = String(req.body.body || '').replace(/\r\n/g, '\n').trim();
-    if (!body) throw new HttpError(400, 'ข้อความว่างไม่ได้ ถ้าต้องการเอาออกให้ใช้ลบข้อความ');
-    if (body.length > 2000) throw new HttpError(400, 'ข้อความยาวเกิน 2000 ตัวอักษร');
-    if (body === m.body) return res.json({ success: true, message: msgOut(m, req) });
-    const now = new Date().toISOString();
-    const { data, error } = await supabase.from('staff_messages').update({ body, edited_at: now, updated_at: now }).eq('id', m.id).select(MSG_COLS).single();
-    if (error) throw error;
-    res.json({ success: true, message: msgOut(data, req) });
-  } catch (error) { sendError(res, error, 'Could not edit the message.'); }
-});
-
-app.delete('/api/staff/chat/:channel/:id', requireAuth, requireStaff, async (req, res) => {
-  try {
-    const m = await ownMessage(req);
-    if (m.user_id !== req.user.id && !canModerate(req)) throw new HttpError(403, 'ลบได้เฉพาะข้อความของตัวเอง');
-    const now = new Date().toISOString();
-    const { data, error } = await supabase.from('staff_messages').update({ body: '', deleted_at: now, updated_at: now }).eq('id', m.id).select(MSG_COLS).single();
-    if (error) throw error;
-    res.json({ success: true, message: msgOut(data, req) });
-  } catch (error) { sendError(res, error, 'Could not delete the message.'); }
-});
-
-app.post('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res) => {
-  try {
-    const channel = channelAccess(req);
-    const body = String(req.body.body || '').replace(/\r\n/g, '\n').trim();
-    if (!body) throw new HttpError(400, 'พิมพ์ข้อความก่อนส่ง');
-    if (body.length > 2000) throw new HttpError(400, 'ข้อความยาวเกิน 2000 ตัวอักษร');
-    const sender = req.staff.display_name || nameFromUser(req.user);
-    const { data, error } = await supabase.from('staff_messages')
-      .insert([{ channel, user_id: req.user.id, sender_name: sender, body }]).select('id, created_at').single();
-    if (error) throw error;
-    res.json({ success: true, message: { id: data.id, userId: req.user.id, name: sender, body, at: data.created_at, mine: true, system: false, edited: false, deleted: false, canEdit: true, canDelete: true } });
-  } catch (error) { sendError(res, error, 'Could not send the message.'); }
 });
 
 // ---------- work schedules (set by the executive department) ----------
@@ -2277,8 +2166,9 @@ app.put('/api/staff/schedule', requireAuth, requireStaff, async (req, res) => {
     if (who) {
       sendPush(who.user_id, { title: '🗓️ ตารางเข้างานของคุณถูกปรับ', body: summary, url: '/staff#attend', tag: 'staff-schedule' }).catch(() => {});
     } else {
-      const channel = target === 'all' ? 'general' : target.slice(5);
-      supabase.from('staff_messages').insert([{ channel, user_id: null, sender_name: 'ระบบเวลาทำงาน', body: `🗓️ ตารางเข้างาน${targetLabel(target)}ใหม่: ${summary} (ผ่อนผัน ${graceMin} นาที)` }]).then(() => {}, () => {});
+      const dept = target === 'all' ? null : target.slice(5);
+      allStaff().then(list => Promise.allSettled(list.filter(m => !dept || deptOf(m) === dept).map(m =>
+        sendPush(m.user_id, { title: `🗓️ ตารางเข้างาน${targetLabel(target)}ใหม่`, body: `${summary} (ผ่อนผัน ${graceMin} นาที)`, url: '/staff#attend', tag: 'staff-schedule' })))).catch(() => {});
     }
     res.json({ success: true, schedule: { ...scheduleOut(data), label: targetLabel(data.target) } });
   } catch (error) { sendError(res, error, 'Could not save the schedule.'); }
@@ -2433,8 +2323,12 @@ async function selectSubs(build) {
 async function notifyExecutives(sub) {
   const files = Array.isArray(sub.attachments) ? sub.attachments.length : 0;
   const text = `📥 ส่งงานใหม่ #${sub.id}: ${sub.title}\nจาก ${sub.sender_name}${DEPARTMENTS[sub.department] ? ` (${DEPARTMENTS[sub.department].th})` : ''}${files ? `\nแนบ ${files} ไฟล์` : ''}`;
-  const { error } = await supabase.from('staff_messages').insert([{ channel: 'exec', user_id: null, sender_name: 'ระบบส่งงาน', body: text.slice(0, 2000) }]);
-  if (error) console.error('notify exec room:', error.message);
+  // Push to the executive department (and the owner) on every device they turned notifications on.
+  try {
+    const ids = new Set((await allStaff()).filter(m => isExecMember(rankOf(m.position), m)).map(m => m.user_id));
+    if (OWNER_USER_ID) ids.add(OWNER_USER_ID);
+    await Promise.allSettled([...ids].map(id => sendPush(id, { title: `📥 ส่งงานใหม่ #${sub.id}`, body: `${sub.title}\nจาก ${sub.sender_name}`, url: '/staff#submit', tag: `sub-${sub.id}` })));
+  } catch (e) { console.error('notify exec push:', e.message); }
   // Optional: also post to a Discord channel of the executive department.
   if (/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(STAFF_WEBHOOK_URL)) {
     try {
@@ -2536,129 +2430,6 @@ app.post('/api/staff/submissions/:id/review', requireAuth, requireStaff, async (
   } catch (error) { sendError(res, error, 'Could not review the work.'); }
 });
 
-// ---------- voice rooms (WebRTC peer-to-peer; this API only passes offers/answers between members) ----------
-const VOICE_STALE_MS = 8000;
-// Voice polls every second or so: remember the token's user and staff row for a short while
-// on a warm instance instead of asking Supabase Auth and the DB on every poll.
-const voiceAuthCache = new Map(); // token -> { at, user, staff, rank }
-async function voiceAuth(req, res, next) {
-  try {
-    const h = req.headers.authorization || '';
-    if (!h.startsWith('Bearer ')) return res.status(401).json({ success: false, message: 'Authentication required.' });
-    const token = h.slice(7);
-    let hit = voiceAuthCache.get(token);
-    if (!hit || Date.now() - hit.at > 20000) {
-      const { data: { user }, error } = await supabase.auth.getUser(token);
-      if (error || !user) return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
-      const row = await staffRowOf(user.id);
-      if (!row && !isOwnerId(user.id)) return res.status(403).json({ success: false, message: 'เฉพาะพนักงานของบริษัทเท่านั้น' });
-      hit = { at: Date.now(), user, staff: row || { user_id: user.id, position: null, display_name: nameFromUser(user) }, rank: isOwnerId(user.id) ? 0 : rankOf(row.position) };
-      if (voiceAuthCache.size > 500) voiceAuthCache.clear();
-      voiceAuthCache.set(token, hit);
-    }
-    req.user = hit.user; req.staff = hit.staff; req.staffRank = hit.rank;
-    next();
-  } catch (error) { sendError(res, error, 'Could not check staff access.'); }
-}
-// May the caller use this voice room right now? The meeting room needs a live meeting (executives: always).
-async function mayUseVoice(req, room) {
-  if (room === 'meeting') return isExecMember(req.staffRank, req.staff) || !!(await liveMeeting());
-  return mayUseChannel(req.staffRank, req.staff, CHANNELS[room]);
-}
-async function voiceRoomAccess(req) {
-  const room = String(req.params.room || '');
-  if (!VOICE_ROOMS.includes(room)) throw new HttpError(404, 'ไม่พบห้องเสียงนี้');
-  if (!(await mayUseVoice(req, room)))
-    throw new HttpError(403, room === 'meeting' ? 'ห้องประชุมเปิดเมื่อมีการประชุมเท่านั้น' : `ห้องเสียงนี้สำหรับ${DEPARTMENTS[room].th}เท่านั้น`);
-  return room;
-}
-async function voicePeers(room) {
-  const { data, error } = await supabase.from('staff_voice_peers').select('user_id, name, joined_at')
-    .eq('room', room).gt('last_seen', new Date(Date.now() - VOICE_STALE_MS).toISOString()).order('joined_at');
-  if (error) throw error;
-  return (data || []).map(p => ({ userId: p.user_id, name: p.name, joinedAt: p.joined_at }));
-}
-
-// Who is in each voice room the caller may join (for the sidebar).
-app.get('/api/staff/voice', voiceAuth, async (req, res) => {
-  try {
-    const live = await liveMeeting();
-    const rooms = VOICE_ROOMS.filter(id => id === 'meeting' || mayUseChannel(req.staffRank, req.staff, CHANNELS[id]));
-    const { data, error } = await supabase.from('staff_voice_peers').select('room, user_id, name')
-      .in('room', rooms).gt('last_seen', new Date(Date.now() - VOICE_STALE_MS).toISOString());
-    if (error) throw error;
-    res.set('Cache-Control', 'no-store');
-    res.json({ rooms: rooms.map(id => ({ id, th: VOICE_TH[id] || CHANNELS[id].th, open: id !== 'meeting' || !!live || isExecMember(req.staffRank, req.staff),
-      live: id === 'meeting' ? !!live : undefined, peers: (data || []).filter(p => p.room === id).map(p => ({ userId: p.user_id, name: p.name })) })) });
-  } catch (error) { sendError(res, error, 'Could not load voice rooms.'); }
-});
-
-app.post('/api/staff/voice/:room/join', voiceAuth, async (req, res) => {
-  try {
-    const room = await voiceRoomAccess(req);
-    const now = new Date().toISOString();
-    // One voice room at a time: leave any other room first.
-    await Promise.all([
-      supabase.from('staff_voice_peers').delete().eq('user_id', req.user.id).neq('room', room),
-      supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id)
-    ]);
-    const { error } = await supabase.from('staff_voice_peers')
-      .upsert({ room, user_id: req.user.id, name: req.staff.display_name || nameFromUser(req.user), joined_at: now, last_seen: now }, { onConflict: 'room,user_id' });
-    if (error) throw error;
-    res.json({ success: true, self: req.user.id, peers: await voicePeers(room) });
-  } catch (error) { sendError(res, error, 'Could not join the voice room.'); }
-});
-
-// Heartbeat + peers + signals addressed to the caller after <after>.
-app.get('/api/staff/voice/:room/poll', voiceAuth, async (req, res) => {
-  try {
-    const room = await voiceRoomAccess(req);
-    const after = Number(req.query.after || 0);
-    // Heartbeat, cleanup, new signals and the member list in one round trip.
-    const [hb, , sig, peers] = await Promise.all([
-      supabase.from('staff_voice_peers').update({ last_seen: new Date().toISOString() }).eq('room', room).eq('user_id', req.user.id).select('user_id'),
-      after > 0 ? supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id).lte('id', after) : null,
-      supabase.from('staff_voice_signals').select('id, from_user, kind, payload')
-        .eq('room', room).eq('to_user', req.user.id).gt('id', after).order('id', { ascending: true }).limit(50),
-      voicePeers(room)
-    ]);
-    if (hb.error) throw hb.error;
-    if (!hb.data?.length) throw new HttpError(410, 'หลุดจากห้องเสียงแล้ว');
-    if (sig.error) throw sig.error;
-    const data = sig.data;
-    res.set('Cache-Control', 'no-store');
-    res.json({ peers: peers.some(p => p.userId === req.user.id) ? peers : [...peers, { userId: req.user.id, name: req.staff.display_name }], signals: (data || []).map(s => ({ id: s.id, from: s.from_user, kind: s.kind, sdp: s.payload })) });
-  } catch (error) { sendError(res, error, 'Could not reach the voice room.'); }
-});
-
-app.post('/api/staff/voice/:room/signal', voiceAuth, async (req, res) => {
-  try {
-    const room = await voiceRoomAccess(req);
-    const to = String(req.body.to || '');
-    const kind = String(req.body.kind || '');
-    const sdp = String(req.body.sdp || '');
-    if (!UUID_RE.test(to) || !['offer', 'answer'].includes(kind) || !sdp || sdp.length > 20000) throw new HttpError(400, 'ข้อมูลไม่ถูกต้อง');
-    const peers = await voicePeers(room);
-    if (!peers.some(p => p.userId === req.user.id)) throw new HttpError(410, 'หลุดจากห้องเสียงแล้ว');
-    if (!peers.some(p => p.userId === to)) throw new HttpError(404, 'อีกฝ่ายออกจากห้องแล้ว');
-    const { error } = await supabase.from('staff_voice_signals').insert([{ room, from_user: req.user.id, to_user: to, kind, payload: sdp }]);
-    if (error) throw error;
-    res.json({ success: true });
-  } catch (error) { sendError(res, error, 'Could not send the signal.'); }
-});
-
-app.post('/api/staff/voice/:room/leave', voiceAuth, async (req, res) => {
-  try {
-    const room = await voiceRoomAccess(req);
-    await Promise.all([
-      supabase.from('staff_voice_peers').delete().eq('room', room).eq('user_id', req.user.id),
-      supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id)
-    ]);
-    res.json({ success: true });
-  } catch (error) { sendError(res, error, 'Could not leave the voice room.'); }
-});
-
-
 // ---------- meetings (opened by the executive department; everyone is told in #general and by push) ----------
 const MEETING_COLS = 'id, title, agenda, starts_at, status, created_by, creator_name, created_at, started_at, ended_at, remind_notified, start_notified';
 const MEETING_MAX_HOURS = 6; // a live meeting nobody ended closes itself after this long
@@ -2684,20 +2455,11 @@ async function meetingAudience() {
 }
 async function announceMeeting(m, kind) {
   const when = fmtThai(m.starts_at);
-  const text = {
-    scheduled: `📅 นัดประชุม: ${m.title}\nเวลา ${when} · โดย ${m.creator_name}\n\nวาระการประชุม\n${m.agenda}`,
-    reminder: `⏰ อีกไม่ถึง 10 นาทีเริ่มประชุม: ${m.title} (${when})`,
-    live: `🔴 เริ่มประชุมแล้ว: ${m.title}\nเข้าห้องประชุมได้ที่เมนู "ห้องประชุม"\n\nวาระการประชุม\n${m.agenda}`,
-    cancelled: `✖ ยกเลิกการประชุม: ${m.title} (เดิม ${when})`,
-    ended: `✔ จบการประชุม: ${m.title}`
-  }[kind];
-  const { error } = await supabase.from('staff_messages').insert([{ channel: 'general', user_id: null, sender_name: 'ระบบประชุม', body: text.slice(0, 2000) }]);
-  if (error) console.error('meeting chat note:', error.message);
   if (kind === 'ended') return;
   const push = {
     scheduled: { title: '📅 นัดประชุมใหม่', body: `${m.title}\n${when}` },
     reminder: { title: '⏰ ใกล้ถึงเวลาประชุม', body: `${m.title} เริ่ม ${when}` },
-    live: { title: '🔴 เริ่มประชุมแล้ว', body: `${m.title}\nแตะเพื่อเข้าห้องประชุม` },
+    live: { title: '🔴 เริ่มประชุมแล้ว', body: `${m.title}\nแตะเพื่อดูรายละเอียด` },
     cancelled: { title: 'ยกเลิกการประชุม', body: m.title }
   }[kind];
   const ids = await meetingAudience();
@@ -3225,8 +2987,13 @@ async function openPositions() {
 }
 
 async function notifyHr(text) {
-  const { error } = await supabase.from('staff_messages').insert([{ channel: 'hr', user_id: null, sender_name: 'ระบบรับสมัคร', body: text.slice(0, 2000) }]);
-  if (error) console.error('notify hr room:', error.message);
+  // Push to everyone who reviews applications (HR and executives), and the owner.
+  try {
+    const ids = new Set((await allStaff()).filter(m => canReviewApps(m, false)).map(m => m.user_id));
+    if (OWNER_USER_ID) ids.add(OWNER_USER_ID);
+    const [title, ...rest] = String(text).split('\n');
+    await Promise.allSettled([...ids].map(id => sendPush(id, { title: title.slice(0, 120), body: rest.join('\n').slice(0, 300), url: '/staff#apps', tag: 'staff-apps' })));
+  } catch (e) { console.error('notify hr push:', e.message); }
 }
 
 app.get('/api/applications/me', requireAuth, async (req, res) => {
