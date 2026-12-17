@@ -671,7 +671,7 @@
     const live = a.status === 'pending' || a.status === 'interview';
     return `<article class="card sub-card app-card st-${a.status}">
       <header class="sub-top">${avatar(a.name, null, 'sm')}
-        <div class="grow"><b class="sub-title">${esc(a.fullName)}</b><small class="muted">บัญชี ${esc(a.name)} · สมัคร${esc(a.departmentTh)} · ${dateTime(a.createdAt)} · #${a.id}</small></div>
+        <div class="grow"><b class="sub-title">${esc(a.fullName)}</b><small class="muted">บัญชี ${esc(a.name)} · สมัครตำแหน่ง <b>${esc(a.positionTh || a.departmentTh)}</b>${a.execOnly ? ' · ฝ่ายบริหาร' : ''} · ${dateTime(a.createdAt)} · #${a.id}</small></div>
         <span class="pill ${APP_ST[a.status]?.[1] || ''}">${esc(APP_ST[a.status]?.[0] || a.statusTh)}</span>
       </header>
       <dl class="app-facts">${row('อายุ', a.age)}${row('Discord', a.discord)}${row('Xbox', a.xbox)}${row('เวลาที่สะดวก', a.availability)}</dl>
@@ -680,7 +680,7 @@
       ${links ? `<div class="app-q"><b>ผลงาน</b><div>${links}</div></div>` : ''}
       ${a.note ? `<div class="review-note"><b>บันทึกผู้พิจารณา${a.reviewer ? ' · ' + esc(a.reviewer) : ''}</b>${esc(a.note)}</div>` : ''}
       ${live ? `<footer class="sub-actions">
-        <button class="btn btn-sm btn-white" data-app="${a.id}" data-status="accepted">${ic('check', 'xs')}รับเข้าทำงาน</button>
+        ${!a.execOnly || me.canAppointExec ? `<button class="btn btn-sm btn-white" data-app="${a.id}" data-status="accepted">${ic('check', 'xs')}รับเข้าทำงาน</button>` : '<span class="muted small">รอประธานหรือเจ้าของเว็บรับเข้า</span>'}
         ${a.status === 'pending' ? `<button class="btn btn-sm" data-app="${a.id}" data-status="interview">นัดสัมภาษณ์</button>` : ''}
         <button class="btn btn-sm" data-app="${a.id}" data-status="rejected">ไม่ผ่าน</button></footer>` : ''}
     </article>`;
@@ -688,7 +688,7 @@
   function reviewApp(id, status) {
     const a = apps.find(x => x.id === id); if (!a) return;
     const cfg = {
-      accepted: { title: `รับ ${a.fullName} เข้าทำงาน`, submit: 'รับเข้าทำงาน', label: 'ข้อความถึงผู้สมัคร (ไม่บังคับ)', ph: 'เช่น ยินดีต้อนรับ เริ่มงานวันจันทร์', intro: `<p class="muted small" style="margin:0">ระบบจะแต่งตั้งเป็น <b>พนักงาน${esc(a.departmentTh)}</b> ทันที เปลี่ยนตำแหน่งภายหลังได้ที่หน้าจัดการตำแหน่ง</p>` },
+      accepted: { title: `รับ ${a.fullName} เข้าทำงาน`, submit: 'รับเข้าทำงาน', label: 'ข้อความถึงผู้สมัคร (ไม่บังคับ)', ph: 'เช่น ยินดีต้อนรับ เริ่มงานวันจันทร์', intro: `<p class="muted small" style="margin:0">ระบบจะแต่งตั้งเป็น <b>${esc(a.positionTh || 'พนักงาน' + a.departmentTh)}</b> ทันที เปลี่ยนตำแหน่งภายหลังได้ที่หน้าจัดการตำแหน่ง</p>` },
       interview: { title: 'นัดสัมภาษณ์', submit: 'บันทึก', label: 'วันเวลาและช่องทาง (ผู้สมัครจะเห็นข้อความนี้)', ph: 'เช่น เสาร์ 20 ธ.ค. 2 ทุ่ม ห้องเสียงใน Discord' },
       rejected: { title: 'ไม่ผ่านการพิจารณา', submit: 'ยืนยัน', label: 'เหตุผล (ผู้สมัครจะเห็นข้อความนี้)', ph: 'เช่น ขอบคุณที่สนใจ ตอนนี้ตำแหน่งเต็มแล้ว', danger: true }
     }[status];
@@ -697,7 +697,7 @@
       onSubmit: async f => {
         const r = await api(`/api/staff/applications/${id}/review`, { method: 'POST', body: JSON.stringify({ status, note: f.note.value }) });
         apps = apps.map(x => x.id === id ? r.application : x);
-        if (status === 'accepted') { reloadMembers().catch(() => {}); toast(`รับ ${a.fullName} เข้า${a.departmentTh}แล้ว`); }
+        if (status === 'accepted') { reloadMembers().catch(() => {}); toast(`รับ ${a.fullName} เป็น${a.positionTh || a.departmentTh}แล้ว`); }
         else toast(status === 'interview' ? 'บันทึกนัดสัมภาษณ์แล้ว' : 'แจ้งผลไม่ผ่านแล้ว');
         loadApps().catch(() => {}); renderAppList();
       } });
@@ -754,7 +754,7 @@
         <select id="mDept" class="select-sm" aria-label="แผนก"><option value="">ทุกแผนก</option>${me.departments.map(d => `<option value="${d.id}">${esc(d.th)}</option>`).join('')}</select>
       </div>
       <div id="mList"></div>
-      <p class="muted small rules">ประธานแต่งตั้งได้ทุกตำแหน่ง · รองประธานและหัวหน้าแผนกทรัพยากรบุคคลแต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนกผู้พัฒนาฯ จัดการได้เฉพาะพนักงานในแผนกตัวเอง · ประธาน รองประธาน และหัวหน้าแผนกมีได้ตำแหน่งละ 1 คน</p>`;
+      <p class="muted small rules">ประธานและเจ้าของเว็บแต่งตั้งได้ทุกตำแหน่ง · <b>ฝ่ายบริหาร (แผนกบริหารทุกตำแหน่ง) แต่งตั้ง ย้าย หรือปลดได้โดยประธานหรือเจ้าของเว็บเท่านั้น</b> · รองประธานและหัวหน้าแผนกทรัพยากรบุคคลแต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนกผู้พัฒนาฯ จัดการได้เฉพาะพนักงานในแผนกตัวเอง · ประธาน รองประธาน และหัวหน้าแผนกมีได้ตำแหน่งละ 1 คน</p>`;
     $('#mDept').value = mDept;
     $('#mQ').addEventListener('input', e => { mQuery = e.target.value; renderMemberList(); });
     $('#mDept').addEventListener('change', e => { mDept = e.target.value; renderMemberList(); });
@@ -788,11 +788,11 @@
     const myRank = me.owner ? 0 : rankOf(me.staff.position);
     const top = myRank <= 1;
     const posTh = (dept, id) => id === 'staff' ? 'พนักงาน' + deptTh(dept) : (me.positions.find(p => p.id === id) || {}).th;
-    const depts = me.departments.filter(d => !own || d.id === own).filter(d => top || d.positions.some(p => rankOf(p) > myRank));
+    const depts = me.departments.filter(d => !own || d.id === own).filter(d => top || d.id !== 'exec').filter(d => top || d.positions.some(p => rankOf(p) > myRank));
     openModal({ title: member ? `ย้าย / เปลี่ยนตำแหน่ง: ${member.name}` : 'แต่งตั้งพนักงาน', submit: 'บันทึก',
       body: `
         ${member ? `<div class="who-card">${avatar(member.name, member.avatarUrl)}<div><b>${esc(member.name)}</b><small>ตอนนี้: ${esc(member.positionTh)}</small></div></div><input type="hidden" name="user" value="${esc(member.userId)}">`
-          : `<label class="field"><span>ผู้ใช้ <i>*</i></span><input name="user" required autocomplete="off" placeholder="อีเมล หรือรหัสลูกค้า C-XXXXXXXX"><small>ผู้ใช้ต้องสมัครสมาชิกเว็บไซต์ก่อน</small></label>`}
+          : `<label class="field"><span>ผู้ใช้ <i>*</i></span><input name="user" required autocomplete="off" placeholder="อีเมล รหัสลูกค้า C-XXXXXXXX หรือ Discord ID / @แท็ก"><small>ผู้ใช้ต้องสมัครสมาชิกเว็บไซต์ก่อน · ใส่ Discord ID หรือ &lt;@ID&gt; ได้ถ้าเขาล็อกอินด้วย Discord</small></label>`}
         <div class="field"><span>1. แผนก <i>*</i></span><div class="choice" id="deptChoice">${depts.map(d => `<label><input type="radio" name="dept" value="${d.id}" required><span>${esc(d.th)}</span></label>`).join('')}</div></div>
         <div class="field"><span>2. ตำแหน่ง <i>*</i></span><div class="choice" id="posChoice"><small class="muted">เลือกแผนกก่อน</small></div></div>
         <label class="field"><span>ตำแหน่งย่อย (ไม่บังคับ)</span><input name="title" maxlength="60" placeholder="เช่น นักพัฒนาแอดออน" value="${esc(member?.title || '')}"></label>`,

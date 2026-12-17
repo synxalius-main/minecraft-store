@@ -66,6 +66,7 @@
       <div class="pos">${esc(s.positionEn)}</div>
       <div class="pos-th">${esc(s.positionTh)}</div>
       <h3>${m ? esc(m.name) : 'ว่าง'}</h3>
+      ${s.duty ? `<div class="t duty">${esc(s.duty)}</div>` : ''}
       ${m?.title ? `<div class="t">${esc(m.title)}</div>` : ''}
     </article>`;
   }
@@ -86,7 +87,9 @@
     $('#org').innerHTML = `
       <div class="org-level">${seat(by.president, true)}</div>
       <div class="org-line"></div>
-      <div class="org-level">${seat(by.vice_president)}</div>
+      <div class="org-level">${[by.vice_president, by.vice_president_right].filter(Boolean).map(s => seat(s)).join('')}</div>
+      <div class="org-line"></div>
+      <div class="org-level board">${[by.head_stp, by.cfo, by.head_secretary].filter(Boolean).map(s => seat(s)).join('')}</div>
       <div class="org-line"></div>
       <div class="org-tree">${(departments || []).map(dept).join('')}</div>`;
   }).catch(() => { $('#org').innerHTML = '<p class="muted">โหลดแผนผังองค์กรไม่ได้ ลองใหม่ภายหลัง</p>'; });

@@ -58,6 +58,7 @@
     game_dev: 'สร้างแอดออน Minecraft Bedrock และพัฒนาระบบของเซิร์ฟเวอร์'
   };
   const STEPS = ['pending', 'interview', 'accepted'];
+  const $$ = (q, r = document) => [...r.querySelectorAll(q)];
   const when = d => new Date(d).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
   let data = null;
 
@@ -76,7 +77,7 @@
     return `
       <section class="box app-status ${esc(a.status)}">
         <div class="app-status-top">
-          <div><small class="muted">ใบสมัคร #${a.id} · ${esc(a.departmentTh)}</small><h2 class="app-title">${esc(a.statusTh)}</h2></div>
+          <div><small class="muted">ใบสมัคร #${a.id} · ${esc(a.positionTh || a.departmentTh)}</small><h2 class="app-title">${esc(a.statusTh)}</h2></div>
           <span class="pill ${a.status === 'accepted' ? 'on' : ''}">${esc(a.statusTh)}</span>
         </div>
         ${closed ? '' : `<ol class="steps">${['ส่งใบสมัคร', 'นัดสัมภาษณ์', 'รับเข้าทำงาน'].map((t, i) => `<li class="${i < done ? 'done' : ''}">${t}</li>`).join('')}</ol>`}
@@ -93,7 +94,7 @@
   function history(list) {
     if (!list.length) return '';
     return `<section class="box" style="margin-top:20px"><h2>ประวัติการสมัคร</h2><div class="rows">${list.map(a => `
-      <div class="row"><span>#${a.id} · ${esc(a.departmentTh)} · ${new Date(a.createdAt).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</span><b>${esc(a.statusTh)}</b></div>`).join('')}</div></section>`;
+      <div class="row"><span>#${a.id} · ${esc(a.positionTh || a.departmentTh)} · ${new Date(a.createdAt).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</span><b>${esc(a.statusTh)}</b></div>`).join('')}</div></section>`;
   }
 
   function form() {
@@ -104,14 +105,17 @@
           <label class="dept-opt"><input type="radio" name="department" value="${d.id}" ${i === 2 ? 'checked' : ''}>
             <span><b>${esc(d.th)}</b><small>${esc(DEPT_INFO[d.id] || d.en)}</small></span></label>`).join('')}
         </div>
-        <h2 style="margin-top:32px">2. ข้อมูลผู้สมัคร</h2>
+        <h2 style="margin-top:32px">2. เลือกตำแหน่ง</h2>
+        <div class="pos-pick" id="posPick"></div>
+        <p class="note" id="posNote"></p>
+        <h2 style="margin-top:32px">3. ข้อมูลผู้สมัคร</h2>
         <div class="f-grid">
           <label class="f"><span>ชื่อ-นามสกุล หรือชื่อเล่น <i>*</i></span><input name="fullName" maxlength="60" required value="${esc(data.name || '')}"></label>
           <label class="f"><span>อายุ</span><input name="age" type="number" min="10" max="99" inputmode="numeric"></label>
           <label class="f"><span>ชื่อผู้ใช้ Discord</span><input name="discord" maxlength="40" placeholder="เช่น worlex_fan"></label>
           <label class="f"><span>ชื่อ Xbox (Gamertag)</span><input name="xbox" maxlength="40" placeholder="ชื่อที่ใช้เข้า Minecraft Bedrock" value="${esc(data.xbox || '')}"></label>
         </div>
-        <h2 style="margin-top:32px">3. เกี่ยวกับคุณ</h2>
+        <h2 style="margin-top:32px">4. เกี่ยวกับคุณ</h2>
         <label class="f"><span>ทำไมอยากร่วมงานกับเรา <i>*</i></span><textarea name="motivation" rows="4" maxlength="2000" required placeholder="เล่าสั้นๆ ว่าอยากทำอะไร และจะช่วยทีมได้อย่างไร"></textarea></label>
         <label class="f"><span>ประสบการณ์ / ทักษะ</span><textarea name="experience" rows="4" maxlength="2000" placeholder="เช่น ทำแอดออนมา 2 ปี ใช้ Blockbench เป็น เคยดูแลเซิร์ฟเวอร์"></textarea></label>
         <div class="f-grid">
@@ -188,8 +192,25 @@
   }
   navigator.serviceWorker?.addEventListener('message', ev => { if (ev.data?.type === 'refresh') load().catch(() => {}); });
 
+  // Positions of the chosen department; seats already held are shown but closed.
+  function renderPositions() {
+    const f = $('#appForm'); if (!f) return;
+    const d = data.departments.find(x => x.id === f.department.value); if (!d) return;
+    const prev = f.querySelector('input[name="position"]:checked')?.value;
+    $('#posPick').innerHTML = d.positions.map(p => `
+      <label class="dept-opt${p.open ? '' : ' closed'}"><input type="radio" name="position" value="${p.id}" ${p.open ? '' : 'disabled'}>
+        <span><b>${esc(p.th)}</b><small>${esc(p.open ? (p.duty || (p.id === 'staff' ? 'ทำงานร่วมกับทีมในแผนกนี้' : p.en)) : 'มีผู้ดำรงตำแหน่งแล้ว')}</small></span></label>`).join('');
+    const pick = d.positions.find(p => p.id === prev && p.open) || d.positions.find(p => p.id === 'staff');
+    const el = pick && f.querySelector(`input[name="position"][value="${pick.id}"]`); if (el) el.checked = true;
+    $('#posNote').textContent = d.execOnly ? 'ตำแหน่งฝ่ายบริหารต้องได้รับการแต่งตั้งจากประธานหรือเจ้าของเว็บเท่านั้น ใบสมัครจะถูกส่งให้ประธานพิจารณา' : '';
+  }
+
   function bind() {
     renderPush();
+    if ($('#appForm')) {
+      $$('#appForm input[name="department"]').forEach(r => r.addEventListener('change', renderPositions));
+      renderPositions();
+    }
     $('#withdraw')?.addEventListener('click', async e => {
       if (!confirm('ถอนใบสมัครนี้? สมัครใหม่ได้ภายหลัง')) return;
       e.target.disabled = true;
@@ -200,6 +221,7 @@
       e.preventDefault();
       const f = e.target, msg = $('#formMsg'), btn = $('#sendBtn');
       const body = Object.fromEntries(new FormData(f).entries());
+      if (!body.position) { msg.textContent = 'เลือกตำแหน่งที่ต้องการสมัคร'; return; }
       if (!body.fullName.trim()) { msg.textContent = 'กรอกชื่อก่อน'; f.fullName.focus(); return; }
       if (body.motivation.trim().length < 10) { msg.textContent = 'เล่าเหตุผลที่อยากร่วมงานอย่างน้อย 10 ตัวอักษร'; f.motivation.focus(); return; }
       btn.disabled = true; msg.className = 'msg'; msg.textContent = 'กำลังส่ง...';

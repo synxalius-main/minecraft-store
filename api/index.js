@@ -1615,22 +1615,30 @@ app.get('/api/owner/customers/lookup', requireOwner, async (req, res) => {
 // STAFF: departments, positions, chat, attendance, work submissions, voice
 // ==========================================
 // Positions from the top. rank: smaller = higher. One person per executive seat (DB unique index).
+// duty: one line under the seat on the org chart and the application form.
 const POSITIONS = {
-  president:      { rank: 1, th: 'ประธานบริษัท',    en: 'President' },
-  vice_president: { rank: 2, th: 'รองประธานบริษัท', en: 'Vice President' },
-  head_hr:        { rank: 3, th: 'หัวหน้าแผนกทรัพยากรบุคคล', en: 'Head of Human Resources' },
-  head_game_dev:  { rank: 3, th: 'หัวหน้าแผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ', en: 'Head of Add-on & Server Systems' },
-  staff:          { rank: 9, th: 'พนักงาน', en: 'Staff' }
+  president:            { rank: 1, th: 'ประธานและ CEO', en: 'President & CEO', duty: 'ผู้บริหารสูงสุดของ Worlex Group' },
+  vice_president:       { rank: 2, th: 'รองประธาน · ฝ่ายซ้าย', en: 'Vice President · Left wing', duty: 'ผู้ควบคุมฝ่ายซ้าย (ฝ่าย HR)' },
+  vice_president_right: { rank: 2, th: 'รองประธาน · ฝ่ายขวา', en: 'Vice President · Right wing', duty: 'หัวหน้าฝ่ายขวา' },
+  head_stp:             { rank: 3, th: 'หัวหน้าฝ่าย STP', en: 'Head of STP', duty: 'ผู้ตรวจสอบและอนุมัติการฝึกงานทั้งฝ่ายซ้ายและขวา' },
+  cfo:                  { rank: 3, th: 'CFO', en: 'Chief Financial Officer', duty: 'เลขานุการส่วนตัว CEO และผู้ดูแลแผนก Story' },
+  head_secretary:       { rank: 3, th: 'หัวหน้าเลขานุการ', en: 'Head Secretary', duty: 'ผู้ดูแลและประสานงานพาร์ทเนอร์' },
+  head_hr:              { rank: 3, th: 'หัวหน้าแผนกทรัพยากรบุคคล', en: 'Head of Human Resources' },
+  head_game_dev:        { rank: 3, th: 'หัวหน้าแผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ', en: 'Head of Add-on & Server Systems' },
+  staff:                { rank: 9, th: 'พนักงาน', en: 'Staff' }
 };
-const EXEC_ORDER = ['president', 'vice_president', 'head_hr', 'head_game_dev'];
+// Seats of the executive board (org chart order). Only the president or the site owner may appoint to
+// any position of the executive department, and only they may accept an application for one.
+const EXEC_ORDER = ['president', 'vice_president', 'vice_president_right', 'head_stp', 'cfo', 'head_secretary', 'head_hr', 'head_game_dev'];
+const BOARD = ['vice_president', 'vice_president_right', 'head_stp', 'cfo', 'head_secretary'];
 // Departments, in display order, with the positions that belong to each.
 const DEPARTMENTS = {
-  exec:     { th: 'แผนกบริหาร', en: 'Executive Office', positions: ['president', 'vice_president', 'staff'] },
+  exec:     { th: 'แผนกบริหาร', en: 'Executive Office', positions: ['president', ...BOARD, 'staff'] },
   hr:       { th: 'แผนกทรัพยากรบุคคล', en: 'Human Resources', head: 'head_hr', positions: ['head_hr', 'staff'] },
   game_dev: { th: 'แผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ', en: 'Add-on & Server Systems', head: 'head_game_dev', positions: ['head_game_dev', 'staff'] }
 };
 const DEPT_ORDER = Object.keys(DEPARTMENTS);
-const POS_DEPT = { president: 'exec', vice_president: 'exec', head_hr: 'hr', head_game_dev: 'game_dev' };
+const POS_DEPT = { ...Object.fromEntries(['president', ...BOARD].map(p => [p, 'exec'])), head_hr: 'hr', head_game_dev: 'game_dev' };
 // Who may read/write each chat channel: by rank (maxRank) or by department (dept; president, VP and owner see all).
 const CHANNELS = {
   general:    { th: 'ทั่วไป', en: 'General', maxRank: 9 },
@@ -1640,7 +1648,9 @@ const CHANNELS = {
   game_dev:   { th: 'ผู้พัฒนาส่วนเสริมและระบบเซิฟ', en: 'Add-on & Server Systems', dept: 'game_dev' }
 };
 const VOICE_ROOMS = ['exec', 'hr', 'game_dev']; // one voice room per department; same access as its chat room
-const MANAGER_POSITIONS = ['president', 'vice_president', 'head_hr', 'head_game_dev'];
+const MANAGER_POSITIONS = ['president', 'vice_president', 'vice_president_right', 'head_hr', 'head_game_dev'];
+// Positions anyone may apply for (the president's seat is never open).
+const APPLY_POSITIONS = [...BOARD, 'head_hr', 'head_game_dev', 'staff'];
 const STAFF_COLS = 'user_id, position, department, display_name, avatar_url, title, created_at';
 const STAFF_WEBHOOK_URL = String(process.env.STAFF_WEBHOOK_URL || '').trim();
 
@@ -1658,7 +1668,7 @@ const avatarFromUser = (u) => {
 };
 const publicMember = (m) => ({
   userId: m.user_id, position: m.position, positionTh: positionTh(m), positionEn: POSITIONS[m.position]?.en,
-  department: deptOf(m), departmentTh: DEPARTMENTS[deptOf(m)]?.th || null,
+  positionDuty: POSITIONS[m.position]?.duty || null, department: deptOf(m), departmentTh: DEPARTMENTS[deptOf(m)]?.th || null,
   name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null, since: m.created_at
 });
 const sortMembers = (list) => list.sort((a, b) => rankOf(a.position) - rankOf(b.position)
@@ -1689,6 +1699,26 @@ async function requireStaff(req, res, next) {
 // Head of add-on & server systems manages only their department's staff; head of HR manages all staff.
 const ownDeptOnly = (req) => req.staff?.position === 'head_game_dev' ? 'game_dev' : null;
 const canManage = (req) => isOwnerId(req.user.id) || MANAGER_POSITIONS.includes(req.staff?.position);
+// The head of STP approves interns for both wings, so they review applications too (staff seats only).
+const canReviewApps = (row, owner) => owner || MANAGER_POSITIONS.includes(row?.position) || row?.position === 'head_stp';
+const EXEC_ONLY_MSG = 'ตำแหน่งฝ่ายบริหารต้องได้รับการแต่งตั้งจากประธานหรือเจ้าของเว็บเท่านั้น';
+// Rules for putting someone into (department, position); current = their staff row now, if any.
+// President and owner: anything. Others: never the executive department, only seats below their own rank,
+// never someone at or above their rank, and a department-bound head only inside their department.
+function assertMayAppoint(req, { department, position, current }) {
+  if (req.staffRank <= 1) return;
+  if (department === 'exec' || (current && deptOf(current) === 'exec')) throw new HttpError(403, EXEC_ONLY_MSG);
+  if (rankOf(position) <= req.staffRank) throw new HttpError(403, 'แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตำแหน่งของคุณ');
+  if (current && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'เปลี่ยนตำแหน่งของคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+  const own = ownDeptOnly(req);
+  if (own && (department !== own || (current && deptOf(current) !== own))) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
+}
+async function assertSeatFree(position, userId) {
+  if (position === 'staff') return;
+  const { data: holder, error } = await supabase.from('staff_members').select('user_id, display_name').eq('position', position).maybeSingle();
+  if (error) throw error;
+  if (holder && holder.user_id !== userId) throw new HttpError(409, `ตำแหน่งนี้มีคนดำรงอยู่แล้ว (${holder.display_name}) ปลดหรือย้ายคนเดิมก่อน`);
+}
 const mayUseChannel = (rank, row, c) => c.dept ? (rank <= 2 || deptOf(row) === c.dept) : rank <= c.maxRank;
 const channelsFor = (rank, row) => Object.entries(CHANNELS).filter(([, c]) => mayUseChannel(rank, row, c))
   .map(([id, c]) => ({ id, th: c.th, en: c.en, department: c.dept || null }));
@@ -1705,10 +1735,10 @@ app.get('/api/team', async (req, res) => {
     const rows = await allStaff();
     const bySeat = new Map(rows.filter(m => m.position !== 'staff').map(m => [m.position, m]));
     const card = (m) => m && { name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null };
-    const seat = (pos) => ({ position: pos, positionTh: POSITIONS[pos].th, positionEn: POSITIONS[pos].en, rank: POSITIONS[pos].rank, member: card(bySeat.get(pos)) });
+    const seat = (pos) => ({ position: pos, positionTh: POSITIONS[pos].th, positionEn: POSITIONS[pos].en, duty: POSITIONS[pos].duty || null, rank: POSITIONS[pos].rank, member: card(bySeat.get(pos)) });
     res.set('Cache-Control', 'public, max-age=30, s-maxage=30');
     res.json({
-      executives: EXEC_ORDER.map(seat),
+      executives: ['president', ...BOARD].map(seat),
       departments: DEPT_ORDER.map(id => ({
         id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en,
         head: DEPARTMENTS[id].head ? seat(DEPARTMENTS[id].head) : null,
@@ -1733,12 +1763,13 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       owner, canManage: owner || MANAGER_POSITIONS.includes(row?.position),
       canReview: isReviewer(rank, row),
       canEditSite: owner || rank <= 2,
-      canReviewApps: owner || MANAGER_POSITIONS.includes(row?.position),
+      canReviewApps: canReviewApps(row, owner),
+      canAppointExec: owner || rank <= 1,
       submissionScope: submissionScope(rank, row),
       attendanceScope: attendanceScope(rank, row),
       channels: channelsFor(rank, row),
       voiceRooms: VOICE_ROOMS.filter(id => accessible(CHANNELS[id])).map(id => ({ id, th: CHANNELS[id].th })),
-      positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, rank: p.rank })),
+      positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, duty: p.duty || null, rank: p.rank })),
       departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, positions: DEPARTMENTS[id].positions })),
       // A department head may manage only staff of their own department (head of HR: every department).
       manageDepartment: ownDeptOnly({ staff: row })
@@ -1756,9 +1787,11 @@ app.get('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
 async function resolveUserRef(ref) {
   const q = String(ref || '').trim();
   if (UUID_RE.test(q)) return q.toLowerCase();
+  const discordId = q.match(/^<@!?(\d{15,21})>$/)?.[1] || (/^\d{15,21}$/.test(q) ? q : null);
+  if (discordId) { const { data, error } = await supabase.rpc('find_user_by_discord', { p_id: discordId }); if (error) throw error; return data || null; }
   if (CUSTOMER_CODE_RE.test(q)) { const { data, error } = await supabase.rpc('find_user_by_code', { p_code: q }); if (error) throw error; return data || null; }
   if (/^\S+@\S+\.\S+$/.test(q)) { const { data, error } = await supabase.rpc('find_user_by_email', { p_email: q }); if (error) throw error; return data || null; }
-  throw new HttpError(400, 'ใส่อีเมล รหัสลูกค้า (C-XXXXXXXX) หรือ UUID ของผู้ใช้');
+  throw new HttpError(400, 'ใส่อีเมล รหัสลูกค้า (C-XXXXXXXX) Discord ID หรือ UUID ของผู้ใช้');
 }
 
 // Appoint or change a position: department first, then a position of that department.
@@ -1772,22 +1805,9 @@ app.post('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
     if (!DEPARTMENTS[department].positions.includes(position)) throw new HttpError(400, 'ตำแหน่งนี้ไม่อยู่ในแผนกที่เลือก');
     const title = String(req.body.title || '').trim().slice(0, 60) || null;
     const userId = await resolveUserRef(req.body.user);
-    if (!userId) throw new HttpError(404, 'ไม่พบผู้ใช้นี้ (ต้องสมัครสมาชิกก่อน)');
-
-    const top = req.staffRank <= 1; // owner or president
-    const current = await staffRowOf(userId);
-    if (!top) {
-      if (rankOf(position) <= req.staffRank) throw new HttpError(403, 'แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตำแหน่งของคุณ');
-      if (current && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'เปลี่ยนตำแหน่งของคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
-      const own = ownDeptOnly(req);
-      if (own && (department !== own || (current && deptOf(current) !== own)))
-        throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
-    }
-    if (position !== 'staff') {
-      const { data: holder, error } = await supabase.from('staff_members').select('user_id, display_name').eq('position', position).maybeSingle();
-      if (error) throw error;
-      if (holder && holder.user_id !== userId) throw new HttpError(409, `ตำแหน่งนี้มีคนดำรงอยู่แล้ว (${holder.display_name}) ปลดหรือย้ายคนเดิมก่อน`);
-    }
+    if (!userId) throw new HttpError(404, 'ไม่พบผู้ใช้นี้ (ต้องสมัครสมาชิกก่อน ถ้าใช้ Discord ID ผู้ใช้ต้องเคยล็อกอินด้วย Discord)');
+    assertMayAppoint(req, { department, position, current: await staffRowOf(userId) });
+    await assertSeatFree(position, userId);
     const { data: auth, error: authErr } = await supabase.auth.admin.getUserById(userId);
     if (authErr || !auth?.user) throw new HttpError(404, 'ไม่พบผู้ใช้นี้');
     const row = {
@@ -1810,6 +1830,7 @@ app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, 
     if (!UUID_RE.test(userId)) throw new HttpError(400, 'รหัสผู้ใช้ไม่ถูกต้อง');
     const current = await staffRowOf(userId);
     if (!current) throw new HttpError(404, 'ผู้ใช้นี้ไม่ได้เป็นพนักงาน');
+    if (req.staffRank > 1 && deptOf(current) === 'exec') throw new HttpError(403, 'ปลดฝ่ายบริหารได้โดยประธานหรือเจ้าของเว็บเท่านั้น');
     if (req.staffRank > 1 && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'ปลดคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
     const own = ownDeptOnly(req);
     if (own && deptOf(current) !== own) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
@@ -2329,16 +2350,28 @@ app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
 // Anyone signed in applies to a department (as staff); managers review: the president, VP and head of HR
 // see every application, the head of add-on & server systems sees their own department's.
 const APP_STATUS = { pending: 'รอพิจารณา', interview: 'นัดสัมภาษณ์', accepted: 'รับเข้าทำงาน', rejected: 'ไม่ผ่าน', withdrawn: 'ถอนใบสมัคร' };
-const APP_COLS = 'id, user_id, department, display_name, full_name, age, discord, xbox, experience, motivation, availability, links, status, review_note, reviewer_name, reviewed_at, created_at';
+const APP_COLS = 'id, user_id, department, position, display_name, full_name, age, discord, xbox, experience, motivation, availability, links, status, review_note, reviewer_name, reviewed_at, created_at';
 const cleanText = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
+const appPositionTh = (a) => positionTh({ position: a.position || 'staff', department: a.department }) || a.position;
 const publicApp = (a, full = true) => ({
   id: a.id, department: a.department, departmentTh: DEPARTMENTS[a.department]?.th || a.department,
+  position: a.position || 'staff', positionTh: appPositionTh(a), execOnly: a.department === 'exec',
   status: a.status, statusTh: APP_STATUS[a.status] || a.status, note: a.review_note || null, reviewer: a.reviewer_name || null,
   reviewedAt: a.reviewed_at, createdAt: a.created_at,
   ...(full ? { userId: a.user_id, name: a.display_name, fullName: a.full_name, age: a.age, discord: a.discord, xbox: a.xbox,
     experience: a.experience, motivation: a.motivation, availability: a.availability, links: a.links } : {})
 });
-const appScope = (req) => canManage(req) ? (ownDeptOnly(req) || 'all') : null;
+const appScope = (req) => canReviewApps(req.staff, isOwnerId(req.user.id)) ? (ownDeptOnly(req) || 'all') : null;
+// Open positions per department for the application form (taken seats are listed but closed).
+async function openPositions() {
+  const taken = new Set((await allStaff()).filter(m => m.position !== 'staff').map(m => m.position));
+  return DEPT_ORDER.map(id => ({
+    id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, execOnly: id === 'exec',
+    positions: DEPARTMENTS[id].positions.filter(p => APPLY_POSITIONS.includes(p)).map(p => ({
+      id: p, th: positionTh({ position: p, department: id }), en: POSITIONS[p].en, duty: POSITIONS[p].duty || null, open: p === 'staff' || !taken.has(p)
+    }))
+  }));
+}
 
 async function notifyHr(text) {
   const { error } = await supabase.from('staff_messages').insert([{ channel: 'hr', user_id: null, sender_name: 'ระบบรับสมัคร', body: text.slice(0, 2000) }]);
@@ -2356,7 +2389,7 @@ app.get('/api/applications/me', requireAuth, async (req, res) => {
     res.json({
       applications: (data || []).map(a => publicApp(a, false)),
       staff: staff ? publicMember(staff) : null,
-      departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en })),
+      departments: await openPositions(),
       name: nameFromUser(req.user), xbox: cleanText(req.user.user_metadata?.minecraft_ign, 40) || null
     });
   } catch (error) { sendError(res, error, 'Could not load your applications.'); }
@@ -2368,6 +2401,9 @@ app.post('/api/applications', requireAuth, async (req, res) => {
     const b = req.body || {};
     const department = String(b.department || '');
     if (!DEPARTMENTS[department]) throw new HttpError(400, 'เลือกแผนกที่ต้องการสมัคร');
+    const position = String(b.position || 'staff');
+    if (!APPLY_POSITIONS.includes(position) || !DEPARTMENTS[department].positions.includes(position)) throw new HttpError(400, 'เลือกตำแหน่งที่ต้องการสมัคร');
+    if (position !== 'staff' && (await allStaff()).some(m => m.position === position)) throw new HttpError(409, 'ตำแหน่งนี้มีคนดำรงอยู่แล้ว');
     const fullName = cleanText(b.fullName, 60);
     if (fullName.length < 2) throw new HttpError(400, 'กรอกชื่อ-นามสกุล หรือชื่อเล่น');
     const age = b.age === '' || b.age == null ? null : Number(b.age);
@@ -2375,7 +2411,7 @@ app.post('/api/applications', requireAuth, async (req, res) => {
     const motivation = cleanText(b.motivation, 2000);
     if (motivation.length < 10) throw new HttpError(400, 'เล่าเหตุผลที่อยากร่วมงานอย่างน้อย 10 ตัวอักษร');
     const row = {
-      user_id: req.user.id, department, display_name: nameFromUser(req.user), full_name: fullName, age,
+      user_id: req.user.id, department, position, display_name: nameFromUser(req.user), full_name: fullName, age,
       discord: cleanText(b.discord, 40) || null, xbox: cleanText(b.xbox, 40) || null,
       experience: cleanText(b.experience, 2000), motivation, availability: cleanText(b.availability, 300), links: cleanText(b.links, 500)
     };
@@ -2384,7 +2420,8 @@ app.post('/api/applications', requireAuth, async (req, res) => {
       if (error.code === '23505') throw new HttpError(409, 'คุณมีใบสมัครที่รอพิจารณาอยู่แล้ว');
       throw error;
     }
-    await notifyHr(`📝 ใบสมัครใหม่ #${data.id}: ${fullName} (${row.display_name})\nสมัครแผนก ${DEPARTMENTS[department].th}`);
+    await notifyHr(`📝 ใบสมัครใหม่ #${data.id}: ${fullName} (${row.display_name})\nสมัครตำแหน่ง ${appPositionTh(data)} · ${DEPARTMENTS[department].th}`
+      + (department === 'exec' ? '\n(ตำแหน่งฝ่ายบริหาร ประธานหรือเจ้าของเว็บเป็นผู้พิจารณารับเข้า)' : ''));
     res.json({ success: true, application: publicApp(data, false) });
   } catch (error) { sendError(res, error, 'Could not send the application.'); }
 });
@@ -2426,13 +2463,18 @@ app.post('/api/staff/applications/:id/review', requireAuth, requireStaff, async 
     if (!app0 || (scope !== 'all' && app0.department !== scope)) throw new HttpError(404, 'ไม่พบใบสมัคร');
     if (!['pending', 'interview'].includes(app0.status)) throw new HttpError(409, 'ใบสมัครนี้พิจารณาไปแล้ว');
 
+    const position = app0.position || 'staff';
     if (status === 'accepted') {
       const current = await staffRowOf(app0.user_id);
       if (current) throw new HttpError(409, `ผู้สมัครเป็นพนักงานอยู่แล้ว (${positionTh(current)})`);
+      if (req.staffRank > 1 && app0.department === 'exec') throw new HttpError(403, EXEC_ONLY_MSG);
+      if (req.staffRank > 1 && !canManage(req) && position !== 'staff') throw new HttpError(403, 'รับเข้าได้เฉพาะตำแหน่งพนักงาน');
+      assertMayAppoint(req, { department: app0.department, position, current: null });
+      await assertSeatFree(position, app0.user_id);
       const { data: auth, error: authErr } = await supabase.auth.admin.getUserById(app0.user_id);
       if (authErr || !auth?.user) throw new HttpError(404, 'ไม่พบบัญชีผู้สมัคร');
       const { error } = await supabase.from('staff_members').upsert({
-        user_id: app0.user_id, position: 'staff', department: app0.department, title: null,
+        user_id: app0.user_id, position, department: app0.department, title: null,
         display_name: nameFromUser(auth.user), avatar_url: avatarFromUser(auth.user),
         appointed_by: req.user.id, updated_at: new Date().toISOString()
       }, { onConflict: 'user_id' });
@@ -2443,11 +2485,11 @@ app.post('/api/staff/applications/:id/review', requireAuth, requireStaff, async 
       status, review_note: note, reviewed_by: req.user.id, reviewer_name: reviewer, reviewed_at: new Date().toISOString()
     }).eq('id', app0.id).select(APP_COLS).single();
     if (error) throw error;
-    if (status === 'accepted') await notifyHr(`✅ รับ ${app0.full_name} (${app0.display_name}) เข้า${DEPARTMENTS[app0.department].th} แล้ว โดย ${reviewer}`);
-    const dept = DEPARTMENTS[app0.department].th;
+    if (status === 'accepted') await notifyHr(`✅ รับ ${app0.full_name} (${app0.display_name}) เป็น${appPositionTh(app0)} แล้ว โดย ${reviewer}`);
+    const dept = appPositionTh(app0);
     await sendPush(app0.user_id, {
       title: { accepted: '🎉 ยินดีด้วย! คุณผ่านการคัดเลือก', interview: '📅 นัดสัมภาษณ์งาน', rejected: 'ผลการสมัครงาน' }[status],
-      body: (status === 'accepted' ? `คุณได้รับเข้าทำงานใน${dept}แล้ว` : status === 'interview' ? `ใบสมัคร${dept}ของคุณได้รับนัดสัมภาษณ์` : `ใบสมัคร${dept}ของคุณไม่ผ่านการพิจารณา`)
+      body: (status === 'accepted' ? `คุณได้รับตำแหน่ง${dept}แล้ว` : status === 'interview' ? `ใบสมัครตำแหน่ง${dept}ของคุณได้รับนัดสัมภาษณ์` : `ใบสมัครตำแหน่ง${dept}ของคุณไม่ผ่านการพิจารณา`)
         + (note ? `
 ${note}` : ''),
       url: status === 'accepted' ? '/staff' : '/apply',
