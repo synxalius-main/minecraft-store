@@ -2251,13 +2251,13 @@ app.put('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) 
 // Anyone signed in applies to a department (as staff); managers review: the president, VP and head of HR
 // see every application, the head of add-on & server systems sees their own department's.
 const APP_STATUS = { pending: 'รอพิจารณา', interview: 'นัดสัมภาษณ์', accepted: 'รับเข้าทำงาน', rejected: 'ไม่ผ่าน', withdrawn: 'ถอนใบสมัคร' };
-const APP_COLS = 'id, user_id, department, display_name, full_name, age, discord, ign, experience, motivation, availability, links, status, review_note, reviewer_name, reviewed_at, created_at';
+const APP_COLS = 'id, user_id, department, display_name, full_name, age, discord, xbox, experience, motivation, availability, links, status, review_note, reviewer_name, reviewed_at, created_at';
 const cleanText = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 const publicApp = (a, full = true) => ({
   id: a.id, department: a.department, departmentTh: DEPARTMENTS[a.department]?.th || a.department,
   status: a.status, statusTh: APP_STATUS[a.status] || a.status, note: a.review_note || null, reviewer: a.reviewer_name || null,
   reviewedAt: a.reviewed_at, createdAt: a.created_at,
-  ...(full ? { userId: a.user_id, name: a.display_name, fullName: a.full_name, age: a.age, discord: a.discord, ign: a.ign,
+  ...(full ? { userId: a.user_id, name: a.display_name, fullName: a.full_name, age: a.age, discord: a.discord, xbox: a.xbox,
     experience: a.experience, motivation: a.motivation, availability: a.availability, links: a.links } : {})
 });
 const appScope = (req) => canManage(req) ? (ownDeptOnly(req) || 'all') : null;
@@ -2279,7 +2279,7 @@ app.get('/api/applications/me', requireAuth, async (req, res) => {
       applications: (data || []).map(a => publicApp(a, false)),
       staff: staff ? publicMember(staff) : null,
       departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en })),
-      name: nameFromUser(req.user), ign: cleanText(req.user.user_metadata?.minecraft_ign, 40) || null
+      name: nameFromUser(req.user), xbox: cleanText(req.user.user_metadata?.minecraft_ign, 40) || null
     });
   } catch (error) { sendError(res, error, 'Could not load your applications.'); }
 });
@@ -2298,7 +2298,7 @@ app.post('/api/applications', requireAuth, async (req, res) => {
     if (motivation.length < 10) throw new HttpError(400, 'เล่าเหตุผลที่อยากร่วมงานอย่างน้อย 10 ตัวอักษร');
     const row = {
       user_id: req.user.id, department, display_name: nameFromUser(req.user), full_name: fullName, age,
-      discord: cleanText(b.discord, 40) || null, ign: cleanText(b.ign, 40) || null,
+      discord: cleanText(b.discord, 40) || null, xbox: cleanText(b.xbox, 40) || null,
       experience: cleanText(b.experience, 2000), motivation, availability: cleanText(b.availability, 300), links: cleanText(b.links, 500)
     };
     const { data, error } = await supabase.from('staff_applications').insert([row]).select(APP_COLS).single();

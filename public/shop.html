@@ -1282,7 +1282,7 @@
     <div id="signUpFields" style="display:none">
       <div class="form-group"><label data-i18n="label_profile">โปรไฟล์</label>
         <input type="text" id="authUsername" data-i18n-placeholder="ph_username" placeholder="ชื่อผู้ใช้">
-        <input type="text" id="authIgn" data-i18n-placeholder="ph_ign" placeholder="Minecraft IGN" style="margin-top:8px">
+        <input type="text" id="authIgn" data-i18n-placeholder="ph_ign" placeholder="Xbox Gamertag" style="margin-top:8px">
         <input type="tel" id="authPhone" data-i18n-placeholder="ph_phone" placeholder="เบอร์โทรศัพท์ (เช่น 0812345678)" style="margin-top:8px" inputmode="tel"></div>
       <div class="form-group">
         <div class="upgrade-card" style="margin:0">
@@ -1354,7 +1354,7 @@
       <div class="lang-th">
         <p>นโยบายนี้อธิบายว่า MC Store และระบบไมค์ ProxVoice เก็บข้อมูลอะไรของคุณ ใช้ทำอะไร และคุณมีสิทธิ์อะไรบ้าง ตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล (PDPA)</p>
         <h4>1. ข้อมูลที่เราเก็บ</h4>
-        <p><b>บัญชีร้าน:</b> อีเมล ชื่อผู้ใช้ ชื่อในเกม (IGN) เบอร์โทรศัพท์ และรหัสผ่าน (เก็บแบบเข้ารหัสโดย Supabase เราไม่เห็นรหัสผ่านจริง)<br>
+        <p><b>บัญชีร้าน:</b> อีเมล ชื่อผู้ใช้ ชื่อ Xbox (Gamertag) เบอร์โทรศัพท์ และรหัสผ่าน (เก็บแบบเข้ารหัสโดย Supabase เราไม่เห็นรหัสผ่านจริง)<br>
         <b>การซื้อและ Wallet:</b> รายการที่ซื้อ ยอดเงิน ประวัติ Wallet เลขอ้างอิงและยอดเงินจากสลิปโอนเงิน (ไม่เก็บรูปสลิป)<br>
         <b>รีวิวและการรายงาน:</b> ข้อความที่คุณเขียนในร้าน<br>
         <b>ProxVoice:</b> ชื่อในเกมและตำแหน่งในเกมของผู้เล่น (ใช้ขณะเล่นเท่านั้น ไม่บันทึกย้อนหลัง) ชื่อห้องและเจ้าของห้อง IP ของเซิร์ฟเวอร์เกมที่ต่อเข้ามา การจับคู่บัญชีร้าน/Discord กับผู้เล่นในเกม</p>
@@ -1374,7 +1374,7 @@
       <div class="lang-en">
         <p>This policy explains what MC Store and the ProxVoice voice chat collect about you, why, and your rights under Thailand's Personal Data Protection Act (PDPA).</p>
         <h4>1. What we collect</h4>
-        <p><b>Store account:</b> email, username, in-game name (IGN), phone number and password (hashed by Supabase; we never see it).<br>
+        <p><b>Store account:</b> email, username, Xbox gamertag, phone number and password (hashed by Supabase; we never see it).<br>
         <b>Purchases and Wallet:</b> what you bought, amounts, Wallet history, and the reference number and amount of transfer slips (slip images are not kept).<br>
         <b>Reviews and reports:</b> what you write in the store.<br>
         <b>ProxVoice:</b> players' in-game names and positions (used live only, not stored as history), room names and owners, the IP of game servers that connect, and which store/Discord account is linked to which player.</p>
@@ -1401,7 +1401,7 @@
     <button class="x modal-close" onclick="closeModal('editProfileModal')" aria-label="Close modal">✕</button>
     <h2 data-i18n="edit_profile_title">✏️ แก้ไขโปรไฟล์</h2>
     <div class="form-group"><label data-i18n="label_username">ชื่อผู้ใช้</label><input type="text" id="epUsername"></div>
-    <div class="form-group"><label>Minecraft IGN</label><input type="text" id="epIgn"></div>
+    <div class="form-group"><label>Xbox Gamertag</label><input type="text" id="epIgn"></div>
     <div class="form-group"><label data-i18n="label_phone">เบอร์โทรศัพท์</label><input type="tel" id="epPhone" inputmode="tel"></div>
     <button class="btn btn-primary w100" onclick="saveProfile()" data-i18n="btn_save">บันทึก</button>
   </div>
@@ -1606,7 +1606,7 @@
       success_title: "ชำระเงินสำเร็จ! 🎉", success_desc: "ระบบกำลังตรวจสอบสลิปการโอน<br>แอดออนจะปรากฏในคลังของคุณทันที",
       btn_go_library: "📚 ไปที่คลังของฉัน", btn_shop_more: "🛍️ ซื้อเพิ่ม",
       total_items: "ยอดรวม", total_items_unit: "รายการ", btn_proceed: "ดำเนินการชำระเงิน →", btn_back: "← กลับไปแก้ไข", btn_confirm_pay: "ยืนยันการชำระเงิน ✓", footer_thanks: "ขอบคุณที่ใช้บริการ MC Store ❤️",
-      auth_login_title: "เข้าสู่ระบบ", label_profile: "โปรไฟล์", ph_username: "ชื่อผู้ใช้", ph_ign: "Minecraft IGN", ph_phone: "เบอร์โทรศัพท์ (เช่น 0812345678)",
+      auth_login_title: "เข้าสู่ระบบ", label_profile: "โปรไฟล์", ph_username: "ชื่อผู้ใช้", ph_ign: "ชื่อ Xbox (Gamertag)", ph_phone: "เบอร์โทรศัพท์ (เช่น 0812345678)",
       label_account_type: "ประเภทบัญชี", role_member: "สมาชิก", role_creator: "🛠️ ผู้สร้าง", hint_creator: "ผู้สร้างสามารถอัปโหลดและขายแอดออนได้",
       terms_check: 'ฉันอ่านและยอมรับ <a onclick="event.stopPropagation();openTermsModal()">ข้อตกลงการใช้งาน</a> และ<a onclick="event.stopPropagation();openPrivacyModal()">นโยบายความเป็นส่วนตัว</a>',
       terms_h6: "6. ProxVoice Premium", terms_p7: "Premium เป็นบริการรายเดือน ชำระด้วย MC Wallet ครั้งละ 30 วัน ไม่ตัดเงินอัตโนมัติ ต่ออายุแล้ววันที่เหลือจะถูกบวกต่อ เมื่อหมดอายุห้องจะกลับเป็นแบบฟรี (ห้องไม่ถูกลบ)",
@@ -1675,7 +1675,7 @@
       success_title: "Payment Successful! 🎉", success_desc: "The system is verifying your slip.<br>The addon will appear in your library shortly.",
       btn_go_library: "📚 Go to My Library", btn_shop_more: "🛍️ Shop More",
       total_items: "Total", total_items_unit: "items", btn_proceed: "Proceed to Payment →", btn_back: "← Back to Edit", btn_confirm_pay: "Confirm Payment ✓", footer_thanks: "Thank you for using MC Store ❤️",
-      auth_login_title: "Login", label_profile: "Profile", ph_username: "Username / Creator Name", ph_ign: "Minecraft IGN", ph_phone: "Phone Number (e.g., 0812345678)",
+      auth_login_title: "Login", label_profile: "Profile", ph_username: "Username / Creator Name", ph_ign: "Xbox Gamertag", ph_phone: "Phone Number (e.g., 0812345678)",
       label_account_type: "Account Type", role_member: "Member", role_creator: "🛠️ Creator", hint_creator: "Creators can upload and sell addons.",
       terms_check: 'I have read and agree to the <a onclick="event.stopPropagation();openTermsModal()">Terms of Service</a> and <a onclick="event.stopPropagation();openPrivacyModal()">Privacy Policy</a>',
       terms_h6: "6. ProxVoice Premium", terms_p7: "Premium is a monthly service paid with MC Wallet, 30 days per payment. Nothing is charged automatically; renewing adds to the days left. When it ends, rooms go back to free (they are not deleted).",
@@ -2367,7 +2367,7 @@ async function initAuth() {
         ${pendingEmail ? `<div class="p-row"><span>${th ? 'รอยืนยัน' : 'Pending'}</span><b>${esc(pendingEmail)} — ${th ? 'กดลิงก์ในอีเมล' : 'open the link in your inbox'}</b></div>` : ''}
         <div class="p-row"><span>${th ? 'รหัสผ่าน' : 'Password'}</span><b>••••••••<button class="p-link" onclick="openPasswordModal(false)">${th ? 'เปลี่ยน' : 'Change'}</button></b></div>
         <div class="p-row"><span>${th ? 'เบอร์โทร' : 'Phone'}</span><b>${esc(m.phone || (th ? 'ยังไม่ระบุ' : 'Not specified'))}</b></div>
-        <div class="p-row"><span>Minecraft IGN</span><b>${esc(m.minecraft_ign || '-')}</b></div>
+        <div class="p-row"><span>Xbox</span><b>${esc(m.minecraft_ign || '-')}</b></div>
         <div class="p-row"><span>${th ? 'ข้อตกลงการใช้งาน' : 'Terms of Service'}</span><b class="ok">✓ ${th ? 'ยอมรับแล้ว' : 'Accepted'}</b></div>
         <div class="p-row"><span>${th ? 'สมัครเมื่อ' : 'Joined'}</span><b>${new Date(currentUser.created_at).toLocaleDateString(th ? 'th-TH' : 'en-US')}</b></div>
       </div>
@@ -4053,7 +4053,7 @@ async function initAuth() {
       <div class="admin-item">
         <div class="row"><b>${esc(c.username || '—')}</b><span class="badge pub">${esc(c.code)}</span></div>
         <div style="color:var(--muted);margin-top:6px;line-height:1.8;font-size:.82rem">
-          IGN: ${esc(c.ign || '-')}<br>
+          Xbox: ${esc(c.ign || '-')}<br>
           ${th ? 'อีเมล' : 'Email'}: ${esc(c.email || '-')}<br>
           ${th ? 'รหัสลูกค้า (ถาวร)' : 'Customer ID (permanent)'}: <code style="word-break:break-all">${esc(c.id)}</code>
           <button type="button" class="link-btn" data-copy="${esc(c.id)}">${th ? 'คัดลอก' : 'Copy'}</button><br>

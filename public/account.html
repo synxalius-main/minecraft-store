@@ -85,7 +85,7 @@
             <h2>ข้อมูลบัญชี</h2>
             <div class="rows">
               <div class="row"><span>ชื่อผู้ใช้ในร้าน</span><b>${esc(m.username || '— ยังไม่ได้ตั้ง')}</b></div>
-              <div class="row"><span>ชื่อในเกม (IGN)</span><b>${esc(m.minecraft_ign || '-')}</b></div>
+              <div class="row"><span>ชื่อ Xbox (Gamertag)</span><b>${esc(m.minecraft_ign || '-')}</b></div>
               <div class="row"><span>อีเมล</span><b>${esc(u.email || '-')}</b></div>
               <div class="row"><span>รหัสลูกค้า</span><b class="mono">${esc(u.id)}</b></div>
               <div class="row"><span>สมัครเมื่อ</span><b>${day(u.created_at)}</b></div>

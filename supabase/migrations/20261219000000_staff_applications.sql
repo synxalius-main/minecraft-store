@@ -8,7 +8,7 @@ create table if not exists public.staff_applications (
   full_name     text not null,
   age           int check (age between 10 and 99),
   discord       text,
-  ign           text,
+  xbox          text,
   experience    text not null default '',
   motivation    text not null default '',
   availability  text not null default '',

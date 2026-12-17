@@ -609,7 +609,7 @@
     $('#vBody').innerHTML = `
       <div class="toolbar">
         <div class="seg" id="appSeg"></div>
-        <label class="search">${ic('search')}<input id="appQ" placeholder="ค้นหาชื่อ Discord หรือ IGN" value="${esc(appQuery)}"></label>
+        <label class="search">${ic('search')}<input id="appQ" placeholder="ค้นหาชื่อ Discord หรือ Xbox" value="${esc(appQuery)}"></label>
       </div>
       <div id="appList"><div class="skel" style="height:160px"></div></div>`;
     $('#appQ').addEventListener('input', e => { appQuery = e.target.value; renderAppList(); });
@@ -625,7 +625,7 @@
     $$('[data-af]').forEach(b => b.addEventListener('click', () => { appFilter = b.dataset.af; renderAppList(); }));
     const q = appQuery.trim().toLowerCase();
     const list = apps.filter(a => (appFilter === 'all' || (appFilter === 'open' ? open(a) : a.status === appFilter))
-      && (!q || `${a.fullName} ${a.name} ${a.discord || ''} ${a.ign || ''}`.toLowerCase().includes(q)));
+      && (!q || `${a.fullName} ${a.name} ${a.discord || ''} ${a.xbox || ''}`.toLowerCase().includes(q)));
     $('#appList').innerHTML = list.length ? list.map(appCard).join('')
       : emptyState('file', apps.length ? 'ไม่มีใบสมัครในหมวดนี้' : 'ยังไม่มีใบสมัคร', apps.length ? 'ลองเปลี่ยนตัวกรอง' : 'ส่งลิงก์หน้าสมัครงาน (/apply) ให้ผู้ที่สนใจได้เลย');
     $$('[data-app]').forEach(b => b.addEventListener('click', () => reviewApp(Number(b.dataset.app), b.dataset.status)));
@@ -640,7 +640,7 @@
         <div class="grow"><b class="sub-title">${esc(a.fullName)}</b><small class="muted">บัญชี ${esc(a.name)} · สมัคร${esc(a.departmentTh)} · ${dateTime(a.createdAt)} · #${a.id}</small></div>
         <span class="pill ${APP_ST[a.status]?.[1] || ''}">${esc(APP_ST[a.status]?.[0] || a.statusTh)}</span>
       </header>
-      <dl class="app-facts">${row('อายุ', a.age)}${row('Discord', a.discord)}${row('ชื่อในเกม', a.ign)}${row('เวลาที่สะดวก', a.availability)}</dl>
+      <dl class="app-facts">${row('อายุ', a.age)}${row('Discord', a.discord)}${row('Xbox', a.xbox)}${row('เวลาที่สะดวก', a.availability)}</dl>
       <div class="app-q"><b>ทำไมอยากร่วมงาน</b><div class="sub-body">${esc(a.motivation)}</div></div>
       ${a.experience ? `<div class="app-q"><b>ประสบการณ์ / ทักษะ</b><div class="sub-body">${esc(a.experience)}</div></div>` : ''}
       ${links ? `<div class="app-q"><b>ผลงาน</b><div>${links}</div></div>` : ''}
