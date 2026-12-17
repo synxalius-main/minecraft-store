@@ -837,7 +837,7 @@
     .drawer{width:100%}
     .store-content{padding-top:14px}
     .store-hero{grid-template-columns:minmax(0,1fr);min-height:0;margin-bottom:6px}
-    .sh-art{display:none}
+    .sh-art{height:150px;border-left:0;border-bottom:1px solid var(--line);order:-1}
     .store-hero::before{-webkit-mask-image:linear-gradient(90deg,transparent 40%,#000);mask-image:linear-gradient(90deg,transparent 40%,#000)}
     .sh-copy{padding:20px 18px}
     .sh-kicker{font-size:.58rem;margin-bottom:8px}
@@ -1106,7 +1106,7 @@
             <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg><b data-i18n="store_pt_3">อยู่ในคลังตลอดไป</b></span>
           </div>
         </div>
-        <div class="sh-art" aria-hidden="true"><canvas data-scene="cube" data-cell="4" data-seed="9" data-ink="accent"></canvas></div>
+        <div class="sh-art" data-voxel="crate" aria-hidden="true"></div>
       </div>
       <div id="exploreTop" class="toolbar">
         <div class="search">
@@ -4448,5 +4448,6 @@ async function initAuth() {
   if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
 </script>
 <script src="/assets/art.js"></script>
+<script src="/assets/voxel.js" defer></script>
 </body>
 </html>
