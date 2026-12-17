@@ -2,37 +2,30 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>พนักงาน — Worlex Group</title>
 <meta name="theme-color" content="#0a0a0a">
 <meta name="robots" content="noindex">
-<script>try { if (localStorage.getItem('sb-czuqcewdobkobohavbwo-auth-token')) document.documentElement.classList.add('signed-in'); } catch (e) {}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/staff.css">
 </head>
-<body>
-<header class="nav">
-  <a class="logo" href="/" data-icon="logo"><span data-brand>WORLEX GROUP</span></a>
-  <nav class="nav-links">
-    <a href="/">หน้าแรก</a>
-    <a href="/team">แผนผังองค์กร</a>
-    <a href="/shop">ร้านค้า</a>
-    <a class="btn btn-white" href="/account">บัญชีของฉัน</a>
-  </nav>
-</header>
-
-<main id="app"><div class="center-msg">กำลังโหลด...</div></main>
+<body class="app-body">
+<div id="app"><div class="boot"><span class="spinner"></span>กำลังโหลด...</div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<dialog class="modal" id="modal" aria-labelledby="modalTitle"></dialog>
 
 <script src="/assets/vendor/supabase.js"></script>
 <script src="/assets/config.js"></script>
 <script src="/assets/app.js"></script>
 <script>
 (function () {
-  const { sb, $, esc, storeApi } = App;
-  let me = null, members = [], channel = 'general', lastId = 0, lastMsg = null, tab = 'chat', token = null;
+  const { sb, $, esc, storeApi, ICONS } = App;
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  let me = null, members = [], token = null, view = 'home';
 
+  // ---------- helpers ----------
   async function api(path, opts = {}) {
     const { data } = await sb.auth.getSession();
     token = data.session?.access_token || token;
@@ -41,136 +34,325 @@
     if (!res.ok || body.success === false) { const e = new Error(body.message || `HTTP ${res.status}`); e.status = res.status; throw e; }
     return body;
   }
-  const avatar = (name, url) => `<div class="avatar">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : esc(String(name || '?').slice(0, 1).toUpperCase())}</div>`;
+  const I = {
+    home: '<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    upload: '<path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 15V4M7 9l5-5 5 5"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18.2 14.8c1.7.7 2.8 2.4 3.3 5.2"/>',
+    hash: '<path d="M5 9h14M5 15h14M10 3.5 8.5 20.5M15.5 3.5 14 20.5"/>',
+    volume: '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    more: '<circle cx="5.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    micOff: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M3.5 3.5l17 17"/>',
+    leave: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16.5 14.5 12 10 7.5M14.5 12H3.5"/>',
+    bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0"/>',
+    tree: '<rect x="9" y="3" width="6" height="5"/><rect x="3" y="16" width="6" height="5"/><rect x="15" y="16" width="6" height="5"/><path d="M12 8v4M6 16v-4h12v4"/>',
+    store: '<path d="M4.5 8.5h15l-1.2 11.5H5.7zM8.5 8.5a3.5 3.5 0 0 1 7 0"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+    file: '<path d="M6 3h8.5L19 7.5V21H6zM14 3v5h5"/>',
+    clip: '<path d="M20.5 11.5 12.4 19.6a5 5 0 0 1-7-7l8.1-8.1a3.3 3.3 0 0 1 4.7 4.7l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="1"/><path d="M15 4.5v15"/>',
+    logout: '<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 16.5 19.5 12 15 7.5M19.5 12H9"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'
+  };
+  const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
+  const avatar = (name, url, cls = '') => `<span class="av ${cls}">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : esc(String(name || '?').slice(0, 1).toUpperCase())}</span>`;
   const time = d => new Date(d).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
   const dateTime = d => new Date(d).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const dayKey = d => new Date(d).toLocaleDateString('th-TH', { dateStyle: 'medium' });
+  const ago = d => { const s = (Date.now() - new Date(d)) / 1000; return s < 60 ? 'เมื่อสักครู่' : s < 3600 ? `${Math.floor(s / 60)} นาทีที่แล้ว` : s < 86400 ? `${Math.floor(s / 3600)} ชม.ที่แล้ว` : dateTime(d); };
   const dur = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} ชม. ${m} น.` : `${m} น.`; };
   const clock = s => { s = Math.max(0, Math.floor(s)); return [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map(n => String(n).padStart(2, '0')).join(':'); };
+  const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
   const byId = id => members.find(m => m.userId === id);
   const deptTh = id => (me.departments.find(d => d.id === id) || {}).th || '';
-  const chBtn = c => `<button class="ch-btn" data-ch="${c.id}"><span class="hash">#</span>${esc(c.th)}</button>`;
+  const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('wx-' + k)) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('wx-' + k, JSON.stringify(v)); } catch (e) {} } };
+
   function toast(text, onClick) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
-    if (onClick) { t.style.cursor = 'pointer'; t.addEventListener('click', () => { onClick(); t.remove(); }); }
-    $('#toasts').appendChild(t); setTimeout(() => t.remove(), 8000);
+    if (onClick) { t.classList.add('clickable'); t.addEventListener('click', () => { onClick(); t.remove(); }); }
+    $('#toasts').appendChild(t); setTimeout(() => t.classList.add('out'), 6500); setTimeout(() => t.remove(), 7000);
   }
+
+  // ---------- modal ----------
+  const modal = $('#modal');
+  function openModal({ title, body, submit = 'บันทึก', danger = false, onSubmit, onOpen, wide = false }) {
+    modal.className = 'modal' + (wide ? ' wide' : '');
+    modal.innerHTML = `<form class="modal-card" id="modalForm" novalidate>
+      <div class="modal-head"><h2 id="modalTitle">${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="ปิด">${ic('x')}</button></div>
+      <div class="modal-body">${body}</div>
+      <p class="form-msg" id="modalMsg" role="alert"></p>
+      <div class="modal-foot"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn ${danger ? 'btn-danger' : 'btn-white'}" id="modalOk">${esc(submit)}</button></div>
+    </form>`;
+    const form = $('#modalForm'), msg = $('#modalMsg'), ok = $('#modalOk');
+    const setMsg = (t, cls = '') => { msg.className = 'form-msg ' + cls; msg.textContent = t || ''; };
+    $$('[data-close]', modal).forEach(b => b.addEventListener('click', () => modal.close()));
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!form.reportValidity()) return;
+      ok.disabled = true; ok.classList.add('busy');
+      try { if (await onSubmit(form, setMsg) !== false) modal.close(); }
+      catch (err) { setMsg(err.message, 'err'); }
+      finally { ok.disabled = false; ok.classList.remove('busy'); }
+    });
+    modal.showModal();
+    onOpen?.(form, setMsg);
+    (form.querySelector('[autofocus]') || form.querySelector('input,select,textarea'))?.focus();
+  }
+  modal.addEventListener('click', e => { if (e.target === modal) modal.close(); });
+  const confirmModal = (title, text, submit = 'ยืนยัน') => new Promise(res => {
+    let done = false;
+    openModal({ title, body: `<p class="muted" style="margin:0">${esc(text)}</p>`, submit, danger: true, onSubmit: () => { done = true; res(true); } });
+    modal.addEventListener('close', () => { if (!done) res(false); }, { once: true });
+  });
+
+  // ---------- dropdowns ----------
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-dd]');
+    const open = $$('.dd.open');
+    if (t) { const dd = t.closest('.dd'); const was = dd.classList.contains('open'); open.forEach(d => d.classList.remove('open')); if (!was) { dd.classList.add('open'); dd.dispatchEvent(new Event('ddopen')); } t.setAttribute('aria-expanded', String(!was)); return; }
+    if (!e.target.closest('.dd-menu') || e.target.closest('a,button')) open.forEach(d => d.classList.remove('open'));
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { $$('.dd.open').forEach(d => d.classList.remove('open')); closeNav(); } });
 
   // ---------- layout ----------
   function layout() {
-    const tabs = [['chat', 'แชท'], ['attend', 'เข้างาน / ออกงาน'], ['submit', 'ส่งงาน'], ...(me.canManage ? [['manage', 'จัดการตำแหน่ง']] : [])];
+    const groupOpen = store.get('groups', {});
+    const grp = (id, label, inner) => `<details class="nav-group" data-group="${id}" ${groupOpen[id] === false ? '' : 'open'}><summary>${esc(label)}${ic('chevron', 'chev')}</summary><div class="nav-group-body">${inner}</div></details>`;
+    const room = c => `<a class="nav-item sub" href="#chat/${c.id}" data-nav="chat/${c.id}">${ic('hash')}<span>${esc(c.th)}</span><span class="nav-unread" data-unread="${c.id}" hidden></span></a>`;
+    const general = me.channels.filter(c => !c.department), dept = me.channels.filter(c => c.department);
     $('#app').innerHTML = `
-      <div class="staff-wrap">
-        <aside class="staff-side">
-          <div class="side-scroll">
-            <h2>ห้องแชท</h2>
-            <div>${me.channels.filter(c => !c.department).map(chBtn).join('')}</div>
-            ${me.channels.some(c => c.department) ? `<h2>ห้องแผนก</h2><div>${me.channels.filter(c => c.department).map(chBtn).join('')}</div>` : ''}
-            ${me.voiceRooms.length ? `<h2>ห้องคุยเสียง</h2><div id="voiceRooms">${me.voiceRooms.map(v => `<button class="ch-btn" data-voice="${v.id}"><span class="hash">🔊</span>${esc(v.th)}</button><div class="v-occ" data-occ="${v.id}"></div>`).join('')}</div>` : ''}
-            <h2>พนักงาน <span id="count" class="mono"></span></h2>
-            <div class="people" id="people"></div>
+    <div class="ws" id="ws">
+      <header class="ws-top">
+        <button class="icon-btn only-m" id="navToggle" aria-label="เปิดเมนู" aria-controls="nav">${ic('menu')}</button>
+        <a class="ws-brand" href="#home">${ICONS.logo}<span>WORLEX</span><em>STAFF</em></a>
+        <button class="jump" id="jumpBtn" type="button">${ic('search')}<span>ค้นหา / ไปที่…</span><kbd>Ctrl K</kbd></button>
+        <div class="ws-top-r">
+          <div class="dd" id="bellDd">
+            <button class="icon-btn" data-dd aria-label="การแจ้งเตือน" aria-expanded="false">${ic('bell')}<span class="dot-badge" id="bellBadge" hidden></span></button>
+            <div class="dd-menu right bell-menu" id="bellMenu"></div>
           </div>
-          <div class="voice-bar" id="voiceBar" hidden></div>
-          <div class="me-card">
-            <div class="person" style="padding:0">${avatar(me.staff.name, me.staff.avatarUrl)}<div><b>${esc(me.staff.name)}</b><small>${esc(me.staff.positionTh)}</small></div></div>
+          <div class="dd">
+            <button class="user-btn" data-dd aria-expanded="false">${avatar(me.staff.name, me.staff.avatarUrl, 'sm')}<span class="hide-s">${esc(me.staff.name)}</span>${ic('chevron', 'chev')}</button>
+            <div class="dd-menu right">
+              <div class="dd-head">${avatar(me.staff.name, me.staff.avatarUrl)}<div><b>${esc(me.staff.name)}</b><small>${esc(me.staff.positionTh || '')}</small></div></div>
+              <a href="/account">${ic('user')}บัญชีของฉัน</a>
+              <a href="/team">${ic('tree')}แผนผังองค์กร</a>
+              <a href="/shop">${ic('store')}ร้านค้า</a>
+              <a href="/">${ic('home')}หน้าเว็บบริษัท</a>
+              <hr><button type="button" id="signOut">${ic('logout')}ออกจากระบบ</button>
+            </div>
           </div>
-        </aside>
-        <section class="chat">
-          <div class="chat-head">
-            <div><h1 id="chTitle"></h1><small id="chSub"></small></div>
-            <div class="tabs">${tabs.map(([id, th]) => `<button data-tab="${id}">${th}${id === 'submit' ? '<span class="badge" id="subBadge" hidden></span>' : ''}</button>`).join('')}</div>
-          </div>
-          <div id="chatPane" class="pane" style="display:flex;flex-direction:column;flex:1;min-height:0">
-            <div class="msgs" id="msgs" aria-live="polite"></div>
-            <form class="composer" id="composer">
-              <textarea id="input" rows="1" maxlength="2000" placeholder="พิมพ์ข้อความ… (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)"></textarea>
-              <button class="btn btn-white" id="sendBtn">ส่ง</button>
-            </form>
-          </div>
-          <div class="manage pane" id="attendPane" hidden></div>
-          <div class="manage pane" id="submitPane" hidden></div>
-          <div class="manage pane" id="managePane" hidden></div>
+        </div>
+      </header>
+      <aside class="ws-nav" id="nav" aria-label="เมนูพนักงาน">
+        <nav class="nav-scroll">
+          <a class="nav-item" href="#home" data-nav="home">${ic('home')}<span>ภาพรวม</span></a>
+          <a class="nav-item" href="#attend" data-nav="attend">${ic('clock')}<span>เข้างาน / ออกงาน</span><span class="nav-duty" id="navDuty" hidden></span></a>
+          <a class="nav-item" href="#submit" data-nav="submit">${ic('upload')}<span>ส่งงาน</span><span class="badge" id="subBadge" hidden></span></a>
+          ${me.canManage ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
+          ${grp('chat', 'ห้องแชท', general.map(room).join(''))}
+          ${dept.length ? grp('dept', 'ห้องแผนก', dept.map(room).join('')) : ''}
+          ${me.voiceRooms.length ? grp('voice', 'ห้องคุยเสียง', me.voiceRooms.map(v => `
+            <div class="vroom" data-vroom="${v.id}">
+              <button class="nav-item sub" type="button" data-voice="${v.id}">${ic('volume')}<span>${esc(v.th)}</span><span class="vcount" data-vcount="${v.id}"></span></button>
+              <div class="vocc" data-occ="${v.id}"></div>
+            </div>`).join('')) : ''}
+        </nav>
+        <div class="voice-bar" id="voiceBar" hidden></div>
+      </aside>
+      <div class="scrim" id="scrim"></div>
+      <main class="ws-main" id="main">
+        <div class="view-head">
+          <div class="view-title"><h1 id="vTitle"></h1><p id="vSub"></p></div>
+          <div class="view-actions" id="vActions"></div>
+        </div>
+        <div class="view-body" id="vBody"></div>
+      </main>
+      <aside class="ws-members" id="membersPanel" hidden aria-label="รายชื่อพนักงาน"></aside>
+    </div>`;
+    $$('details[data-group]').forEach(d => d.addEventListener('toggle', () => { const g = store.get('groups', {}); g[d.dataset.group] = d.open; store.set('groups', g); }));
+    $$('[data-voice]').forEach(b => b.addEventListener('click', () => { closeNav(); joinVoice(b.dataset.voice); }));
+    $('#navToggle').addEventListener('click', () => $('#ws').classList.toggle('nav-open'));
+    $('#scrim').addEventListener('click', closeNav);
+    $('#jumpBtn').addEventListener('click', openPalette);
+    $('#signOut').addEventListener('click', async () => { if (voice.room) await leaveVoice(true); await sb.auth.signOut(); location.href = '/'; });
+    $('#bellDd').addEventListener('ddopen', () => { renderBell(); markSeen(); });
+  }
+  function closeNav() { $('#ws')?.classList.remove('nav-open'); }
+  function setHead(title, sub, actions = '') {
+    $('#vTitle').innerHTML = title; $('#vSub').textContent = sub || ''; $('#vActions').innerHTML = actions;
+    document.title = `${$('#vTitle').textContent} — พนักงาน Worlex Group`;
+  }
+  function markNav(key) { $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === key)); }
+
+  // ---------- router ----------
+  function route() {
+    const [v, arg] = location.hash.replace(/^#\/?/, '').split('/');
+    closeNav(); stopChat();
+    $('#membersPanel').hidden = true; $('#ws').classList.remove('with-members');
+    $('#main').scrollTop = 0;
+    if (v === 'chat' && me.channels.some(c => c.id === arg)) return showChat(arg);
+    if (v === 'attend') return showAttend();
+    if (v === 'submit') return showSubmit();
+    if (v === 'manage' && me.canManage) return showManage();
+    return showHome();
+  }
+  window.addEventListener('hashchange', route);
+
+  // ---------- home ----------
+  let att = null, attSkew = 0, attOverview = null;
+  async function loadAtt() {
+    att = await api('/api/staff/attendance/me');
+    attSkew = new Date(att.now) - Date.now();
+    const duty = $('#navDuty'); if (duty) { duty.hidden = !att.open; duty.title = att.open ? 'กำลังทำงาน' : ''; }
+    return att;
+  }
+  async function clockToggle(note = '') {
+    const wasOpen = !!att?.open;
+    const r = await api('/api/staff/attendance/clock', { method: 'POST', body: JSON.stringify({ action: wasOpen ? 'out' : 'in', note }) });
+    toast(wasOpen ? `ออกงานแล้ว · ทำงาน ${dur(r.shift.seconds)}` : `เข้างานแล้ว ${time(r.shift.clockIn)}`);
+    await loadAtt();
+  }
+  // Every element with data-since shows a running timer.
+  setInterval(() => $$('[data-since]').forEach(el => { el.textContent = clock((Date.now() + attSkew - Number(el.dataset.since)) / 1000); }), 1000);
+
+  function greeting() { const h = new Date().getHours(); return h < 12 ? 'อรุณสวัสดิ์' : h < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'; }
+  async function showHome() {
+    view = 'home'; markNav('home');
+    setHead(`${greeting()}, ${esc(me.staff.name)}`, `${me.staff.positionTh || ''} · ${new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`,
+      `<button class="btn btn-white" id="hNew">${ic('plus')}ส่งงานใหม่</button>`);
+    $('#hNew').addEventListener('click', newSubmission);
+    $('#vBody').innerHTML = `<div class="dash"><div class="skel" style="height:170px"></div><div class="skel" style="height:170px"></div><div class="skel" style="height:170px"></div></div>`;
+    await Promise.all([loadAtt().catch(() => null), subsLoaded || loadSubs().catch(() => null), me.attendanceScope ? api('/api/staff/attendance?days=1').then(r => { attOverview = r; }).catch(() => null) : null]);
+    if (view !== 'home') return;
+    const open = att?.open;
+    const pendingReview = subs.filter(s => s.status === 'submitted' && !s.mine).length;
+    const mine = subs.filter(s => s.mine);
+    const recent = subs.slice(0, 5);
+    $('#vBody').innerHTML = `
+      <div class="dash">
+        <section class="card stat-card ${open ? 'on' : ''}">
+          <div class="card-k">${ic('clock')}เวลาทำงาน</div>
+          ${open ? `<div class="big-num mono" data-since="${new Date(open.clockIn).getTime()}">00:00:00</div><p class="muted">เข้างานเมื่อ ${time(open.clockIn)} น.</p>`
+                 : `<div class="big-num mono dim">--:--:--</div><p class="muted">ยังไม่ได้เข้างานวันนี้</p>`}
+          <div class="card-foot"><button class="btn ${open ? '' : 'btn-white'}" id="hClock">${open ? 'ออกงาน' : 'เข้างาน'}</button><span class="muted small">เดือนนี้ ${dur(att?.monthSeconds || 0)}</span></div>
+        </section>
+        <section class="card stat-card">
+          <div class="card-k">${ic('upload')}${me.canReview ? 'งานรอตรวจ' : 'งานของฉัน'}</div>
+          <div class="big-num">${me.canReview ? pendingReview : mine.length}</div>
+          <p class="muted">${me.canReview ? 'งานที่ยังไม่ได้ตรวจ' : `รอตรวจ ${mine.filter(s => s.status === 'submitted').length} · ให้แก้ไข ${mine.filter(s => s.status === 'revise').length}`}</p>
+          <div class="card-foot"><a class="btn" href="#submit${me.canReview ? '' : ''}">ดูทั้งหมด</a></div>
+        </section>
+        <section class="card stat-card">
+          <div class="card-k">${ic('users')}${attOverview ? 'กำลังทำงานตอนนี้' : 'ทีม'}</div>
+          <div class="big-num">${attOverview ? attOverview.onDuty.length : members.length}</div>
+          <div class="av-stack">${(attOverview ? attOverview.onDuty.map(s => byId(s.userId) || { name: s.name }) : members).slice(0, 8).map(m => avatar(m.name, m.avatarUrl, 'sm')).join('')}</div>
+          <div class="card-foot"><a class="btn" href="${attOverview ? '#attend' : '/team'}">${attOverview ? 'ดูเวลาทำงาน' : 'แผนผังองค์กร'}</a></div>
+        </section>
+      </div>
+      <div class="dash-2">
+        <section class="card">
+          <div class="card-h"><h2>งานล่าสุด</h2><a class="link" href="#submit">ทั้งหมด</a></div>
+          ${recent.length ? `<div class="list">${recent.map(s => `<a class="list-row" href="#submit">${avatar(s.name, byId(s.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(s.title)}</b><small>${esc(s.name)} · ${ago(s.at)}${s.attachments?.length ? ` · ${ic('clip', 'xs')}${s.attachments.length}` : ''}</small></div>${statusPill(s)}</a>`).join('')}</div>`
+            : emptyState('upload', 'ยังไม่มีงานที่ส่ง', 'ส่งงานแรกได้จากปุ่ม "ส่งงานใหม่"')}
+        </section>
+        <section class="card">
+          <div class="card-h"><h2>ห้องคุยเสียง</h2></div>
+          ${me.voiceRooms.length ? `<div class="list" id="homeVoice"></div>` : emptyState('volume', 'ไม่มีห้องเสียง', '')}
+          <div class="card-h" style="margin-top:18px"><h2>ห้องแชท</h2></div>
+          <div class="chip-row">${me.channels.map(c => `<a class="chip" href="#chat/${c.id}">${ic('hash', 'xs')}${esc(c.th)}</a>`).join('')}</div>
         </section>
       </div>`;
-    document.querySelectorAll('[data-ch]').forEach(b => b.addEventListener('click', () => openChannel(b.dataset.ch)));
-    document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
-    document.querySelectorAll('[data-voice]').forEach(b => b.addEventListener('click', () => joinVoice(b.dataset.voice)));
-    const input = $('#input');
-    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); } });
-    input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; });
-    $('#composer').addEventListener('submit', send);
+    $('#hClock').addEventListener('click', async e => { e.target.disabled = true; try { await clockToggle(); showHome(); } catch (err) { toast(err.message); e.target.disabled = false; } });
+    renderVoiceLists();
   }
-
-  function renderPeople() {
-    $('#count').textContent = `(${members.length})`;
-    $('#people').innerHTML = members.map(m => `<div class="person">${avatar(m.name, m.avatarUrl)}<div><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div></div>`).join('')
-      || '<p class="note" style="padding:0 18px">ยังไม่มีพนักงาน</p>';
-  }
-
-  const HEADS = {
-    attend: ['เข้างาน / ออกงาน', 'บันทึกเวลาตามเวลาของเซิร์ฟเวอร์'],
-    submit: ['ส่งงาน', 'งานที่ส่งจะแจ้งเตือนไปที่แผนกบริหารทันที'],
-    manage: ['จัดการตำแหน่ง', 'เลือกแผนกก่อน แล้วจึงเลือกตำแหน่ง']
-  };
-  function setTab(t) {
-    tab = t;
-    document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-    $('#chatPane').style.display = t === 'chat' ? 'flex' : 'none';
-    for (const p of ['attend', 'submit', 'manage']) { const el = $(`#${p}Pane`); if (el) el.hidden = t !== p; }
-    if (t === 'chat') return openChannel(channel);
-    document.querySelectorAll('[data-ch]').forEach(b => b.classList.remove('active'));
-    $('#chTitle').textContent = HEADS[t][0]; $('#chSub').textContent = HEADS[t][1];
-    if (t === 'attend') renderAttend();
-    if (t === 'submit') renderSubmit();
-    if (t === 'manage') renderManage();
-  }
+  const emptyState = (icon, title, text) => `<div class="empty">${ic(icon)}<b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</div>`;
 
   // ---------- chat ----------
+  let channel = null, lastId = 0, lastMsg = null, chatTimer = null;
+  function stopChat() { clearInterval(chatTimer); chatTimer = null; }
+  function showChat(ch) {
+    view = 'chat'; channel = ch; lastId = 0; lastMsg = null; markNav('chat/' + ch);
+    const c = me.channels.find(x => x.id === ch);
+    const sub = ch === 'executives' ? 'เฉพาะผู้บริหาร: ประธาน รองประธาน และหัวหน้าแผนก'
+      : c.department === 'exec' ? 'เฉพาะแผนกบริหาร · แจ้งเตือนงานที่ส่งเข้ามาจะขึ้นที่นี่'
+      : c.department ? `เฉพาะ${deptTh(c.department)} ประธาน และรองประธาน` : 'พนักงานทุกคนเห็นข้อความในห้องนี้';
+    setHead(`<span class="hash-t">#</span>${esc(c.th)}`, sub, `<button class="icon-btn" id="toggleMembers" title="รายชื่อพนักงาน" aria-label="รายชื่อพนักงาน">${ic('users')}</button>`);
+    $('#vBody').innerHTML = `
+      <div class="chat">
+        <div class="msgs" id="msgs" aria-live="polite"><div class="skel-msgs"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+        <form class="composer" id="composer">
+          <textarea id="input" rows="1" maxlength="2000" placeholder="ส่งข้อความถึง #${esc(c.th)}"></textarea>
+          <button class="btn btn-white" id="sendBtn" aria-label="ส่ง">ส่ง</button>
+        </form>
+        <small class="composer-hint">Enter ส่ง · Shift + Enter ขึ้นบรรทัดใหม่</small>
+      </div>`;
+    const showMembers = store.get('members', window.innerWidth >= 1200);
+    toggleMembers(showMembers);
+    $('#toggleMembers').addEventListener('click', () => { const on = $('#membersPanel').hidden; store.set('members', on); toggleMembers(on); });
+    const input = $('#input');
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); } });
+    input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 180) + 'px'; });
+    $('#composer').addEventListener('submit', send);
+    loadChat(ch);
+    chatTimer = setInterval(pollChat, 3000);
+  }
+  function toggleMembers(on) {
+    const p = $('#membersPanel'); p.hidden = !on; $('#ws').classList.toggle('with-members', on);
+    $('#toggleMembers')?.classList.toggle('on', on);
+    if (!on) return;
+    const groups = [...me.departments.map(d => [d.id, d.th]), [null, 'อื่น ๆ']];
+    p.innerHTML = `<div class="mp-head"><b>พนักงาน</b><span class="muted mono">${members.length}</span><button class="icon-btn only-m" id="mpClose" aria-label="ปิด">${ic('x')}</button></div>` + groups.map(([id, th]) => {
+      const list = members.filter(m => (m.department || null) === id);
+      return list.length ? `<div class="mp-group">${esc(th)} — ${list.length}</div>` + list.map(m => `<div class="mp-row">${avatar(m.name, m.avatarUrl, 'sm')}<div><b>${esc(m.name)}</b><small>${esc(m.positionTh)}</small></div></div>`).join('') : '';
+    }).join('');
+    $('#mpClose')?.addEventListener('click', () => { store.set('members', false); toggleMembers(false); });
+  }
   function appendMessages(list) {
-    const box = $('#msgs');
-    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    const box = $('#msgs'); if (!box) return;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
     let html = '';
     for (const m of list) {
       if (m.id <= lastId) continue;
       const newDay = !lastMsg || dayKey(lastMsg.at) !== dayKey(m.at);
-      if (newDay) html += `<div class="day-sep">${esc(dayKey(m.at))}</div>`;
+      if (newDay) html += `<div class="day-sep"><span>${esc(dayKey(m.at))}</span></div>`;
       const cont = !m.system && !newDay && lastMsg && !lastMsg.system && lastMsg.userId === m.userId && (new Date(m.at) - new Date(lastMsg.at)) < 5 * 60e3;
       const who = byId(m.userId);
-      html += `<div class="msg-row${cont ? ' cont' : ''}${m.system ? ' sys' : ''}">${m.system ? '<div class="avatar">!</div>' : avatar(m.name, who?.avatarUrl)}<div class="msg-body">
-        ${cont ? '' : `<div class="msg-meta"><b>${esc(m.name)}</b>${who ? `<span>${esc(who.positionTh)}</span>` : ''}<span>${time(m.at)}</span></div>`}
-        <div class="msg-text">${esc(m.body)}</div></div></div>`;
+      html += `<div class="msg-row${cont ? ' cont' : ''}${m.system ? ' sys' : ''}${m.mine ? ' mine' : ''}">
+        ${m.system ? `<span class="av sys-av">${ic('upload', 'xs')}</span>` : avatar(m.name, who?.avatarUrl)}
+        <div class="msg-body">
+          ${cont ? '' : `<div class="msg-meta"><b>${esc(m.name)}</b>${who ? `<span class="tag">${esc(who.positionTh)}</span>` : ''}<time>${time(m.at)}</time></div>`}
+          <div class="msg-text">${esc(m.body)}</div>
+          ${m.system && me.canReview ? `<a class="link small" href="#submit">เปิดหน้าส่งงาน →</a>` : ''}
+        </div><time class="msg-hover-t">${time(m.at)}</time></div>`;
       lastId = m.id; lastMsg = m;
     }
     if (!html) return;
     box.insertAdjacentHTML('beforeend', html);
     if (nearBottom || list.some(m => m.mine)) box.scrollTop = box.scrollHeight;
   }
-
-  async function openChannel(ch) {
-    channel = ch; lastId = 0; lastMsg = null;
-    const c = me.channels.find(x => x.id === ch);
-    if (tab !== 'chat') { tab = 'chat'; setTab('chat'); return; }
-    document.querySelectorAll('[data-ch]').forEach(b => b.classList.toggle('active', b.dataset.ch === ch));
-    $('#chTitle').textContent = '# ' + c.th;
-    $('#chSub').textContent = ch === 'executives' ? 'เฉพาะผู้บริหาร (ประธาน รองประธาน และหัวหน้าแผนก)'
-      : c.department === 'exec' ? 'เฉพาะแผนกบริหาร · แจ้งเตือนงานที่ส่งเข้ามาจะขึ้นที่นี่'
-      : c.department ? `เฉพาะ${deptTh(c.department)} ประธาน และรองประธาน`
-      : 'พนักงานทุกคนเห็นข้อความในห้องนี้';
-    $('#msgs').innerHTML = '<p class="note">กำลังโหลด...</p>';
+  async function loadChat(ch) {
     try {
       const { messages } = await api(`/api/staff/chat/${ch}`);
-      $('#msgs').innerHTML = messages.length ? '' : '<p class="note" id="emptyNote">ยังไม่มีข้อความ เริ่มคุยกันได้เลย</p>';
+      if (channel !== ch || view !== 'chat') return;
+      $('#msgs').innerHTML = messages.length ? '' : emptyState('hash', 'ยังไม่มีข้อความ', 'เริ่มคุยกันได้เลย');
       appendMessages(messages);
       $('#msgs').scrollTop = $('#msgs').scrollHeight;
-    } catch (e) { $('#msgs').innerHTML = `<p class="msg err" style="text-align:left">${esc(e.message)}</p>`; }
-    $('#input')?.focus();
+    } catch (e) { $('#msgs').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; }
+    if (window.innerWidth > 900) $('#input')?.focus();
   }
-
-  async function poll() {
-    if (document.hidden || tab !== 'chat' || !lastMsg && !$('#emptyNote')) return;
-    try { const { messages } = await api(`/api/staff/chat/${channel}?after=${lastId}`); if (messages.length) { $('#emptyNote')?.remove(); appendMessages(messages); } } catch (e) {}
+  async function pollChat() {
+    if (document.hidden || view !== 'chat') return;
+    const ch = channel;
+    try { const { messages } = await api(`/api/staff/chat/${ch}?after=${lastId}`); if (messages.length && ch === channel) { $('#msgs .empty')?.remove(); appendMessages(messages); } } catch (e) {}
   }
-
   async function send(e) {
     e.preventDefault();
     const input = $('#input'), body = input.value.trim();
@@ -179,174 +361,154 @@
     try {
       const { message } = await api(`/api/staff/chat/${channel}`, { method: 'POST', body: JSON.stringify({ body }) });
       input.value = ''; input.style.height = 'auto';
-      $('#emptyNote')?.remove();
-      await poll(); appendMessages([message]);
-    } catch (err) { alert(err.message); }
+      $('#msgs .empty')?.remove();
+      await pollChat(); appendMessages([message]);
+    } catch (err) { toast(err.message); }
     finally { $('#sendBtn').disabled = false; input.focus(); }
   }
 
   // ---------- attendance ----------
-  let attTimer = null;
-  async function renderAttend() {
-    const pane = $('#attendPane');
-    pane.innerHTML = '<p class="note">กำลังโหลด...</p>';
-    clearInterval(attTimer);
-    try {
-      const [mine, overview] = await Promise.all([api('/api/staff/attendance/me'), me.attendanceScope ? api('/api/staff/attendance').catch(() => null) : null]);
-      const skew = new Date(mine.now) - Date.now();
-      const open = mine.open;
-      pane.innerHTML = `
-        <div class="box clock-card">
-          <div>
-            <div class="eyebrow-s">${open ? 'กำลังทำงาน' : 'ยังไม่ได้เข้างาน'}</div>
-            <div class="big-clock mono" id="bigClock">${open ? '00:00:00' : '--:--:--'}</div>
-            <small class="muted">${open ? `เข้างานเมื่อ ${dateTime(open.clockIn)}` : 'กดเข้างานเมื่อเริ่มทำงาน ระบบจะบันทึกเวลาให้'} · เดือนนี้รวม ${dur(mine.monthSeconds)}</small>
-          </div>
-          <form id="clockForm" class="clock-form">
-            <input id="clockNote" maxlength="200" placeholder="หมายเหตุ (ไม่บังคับ)">
-            <button class="btn ${open ? '' : 'btn-white'}" id="clockBtn">${open ? 'ออกงาน' : 'เข้างาน'}</button>
-          </form>
-          <p class="msg" id="clockMsg" style="text-align:left;grid-column:1/-1;margin:0"></p>
+  let attDays = 7, attTab = 'duty';
+  async function showAttend() {
+    view = 'attend'; markNav('attend');
+    setHead('เข้างาน / ออกงาน', 'บันทึกตามเวลาของเซิร์ฟเวอร์');
+    $('#vBody').innerHTML = `<div class="skel" style="height:190px"></div>`;
+    let overview = null;
+    try { await loadAtt(); if (me.attendanceScope) overview = await api(`/api/staff/attendance?days=${attDays}`).catch(() => null); }
+    catch (e) { $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; return; }
+    if (view !== 'attend') return;
+    const open = att.open;
+    const rows = (list, withName) => list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr>${withName ? '<th>ชื่อ</th><th>แผนก</th>' : ''}<th>เข้างาน</th><th>ออกงาน</th><th>รวม</th><th>หมายเหตุ</th></tr></thead><tbody>
+      ${list.map(s => `<tr>${withName ? `<td><span class="cell-user">${avatar(s.name, byId(s.userId)?.avatarUrl, 'xs')}${esc(s.name || '-')}</span></td><td class="muted">${esc(deptTh(s.department))}</td>` : ''}<td>${dateTime(s.clockIn)}</td><td>${s.clockOut ? dateTime(s.clockOut) : '<span class="pill pill-white">กำลังทำงาน</span>'}</td><td class="mono">${dur(s.seconds)}</td><td class="muted">${esc(s.note || '')}</td></tr>`).join('')}
+      </tbody></table></div>` : emptyState('clock', 'ยังไม่มีบันทึก', '');
+    $('#vBody').innerHTML = `
+      <section class="card clock-card ${open ? 'on' : ''}">
+        <div>
+          <div class="card-k">${open ? '<span class="live-dot"></span>กำลังทำงาน' : 'ยังไม่ได้เข้างาน'}</div>
+          <div class="big-clock mono" ${open ? `data-since="${new Date(open.clockIn).getTime()}"` : ''}>${open ? '00:00:00' : '--:--:--'}</div>
+          <p class="muted">${open ? `เข้างานเมื่อ ${dateTime(open.clockIn)}` : 'กดเข้างานเมื่อเริ่มทำงาน ระบบจะบันทึกเวลาให้อัตโนมัติ'} · เดือนนี้รวม <b>${dur(att.monthSeconds)}</b></p>
         </div>
-        ${overview ? `
-        <div class="box" style="margin-top:20px"><h2>กำลังทำงานอยู่ตอนนี้ (${overview.onDuty.length})</h2>
-          ${overview.onDuty.map(s => `<div class="mrow"><span class="dot on"></span><div class="who"><b>${esc(s.name || '-')}</b><small>${esc(deptTh(s.department))}</small></div><span class="mono muted">ตั้งแต่ ${time(s.clockIn)} · ${dur(s.seconds)}</span></div>`).join('') || '<p class="note">ยังไม่มีใครเข้างาน</p>'}
-        </div>` : ''}
-        <div class="box" style="margin-top:20px"><h2>${overview ? 'บันทึกเวลา 7 วันล่าสุด' : 'ประวัติการเข้างานของฉัน'}</h2>
-          <div class="table-wrap"><table class="tbl"><thead><tr>${overview ? '<th>ชื่อ</th><th>แผนก</th>' : ''}<th>เข้างาน</th><th>ออกงาน</th><th>รวม</th><th>หมายเหตุ</th></tr></thead><tbody>
-          ${(overview ? overview.records : mine.recent).map(s => `<tr>${overview ? `<td>${esc(s.name || '-')}</td><td>${esc(deptTh(s.department))}</td>` : ''}<td>${dateTime(s.clockIn)}</td><td>${s.clockOut ? dateTime(s.clockOut) : '<b>กำลังทำงาน</b>'}</td><td class="mono">${dur(s.seconds)}</td><td>${esc(s.note || '')}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">ยังไม่มีบันทึก</td></tr>`}
-          </tbody></table></div>
-        </div>`;
-      if (open) {
-        const start = new Date(open.clockIn).getTime();
-        const tick = () => { const el = $('#bigClock'); if (!el) return clearInterval(attTimer); el.textContent = clock((Date.now() + skew - start) / 1000); };
-        tick(); attTimer = setInterval(tick, 1000);
-      }
-      $('#clockForm').addEventListener('submit', async e => {
-        e.preventDefault();
-        const m = $('#clockMsg'); $('#clockBtn').disabled = true; m.className = 'msg'; m.textContent = 'กำลังบันทึก...';
-        try {
-          const r = await api('/api/staff/attendance/clock', { method: 'POST', body: JSON.stringify({ action: open ? 'out' : 'in', note: $('#clockNote').value }) });
-          toast(open ? `ออกงานแล้ว · ทำงาน ${dur(r.shift.seconds)}` : `เข้างานแล้ว ${time(r.shift.clockIn)}`);
-          renderAttend();
-        } catch (err) { m.className = 'msg err'; m.textContent = err.message; $('#clockBtn').disabled = false; }
-      });
-    } catch (e) { pane.innerHTML = `<p class="msg err" style="text-align:left">${esc(e.message)}</p>`; }
+        <form class="clock-form" id="clockForm">
+          <input id="clockNote" maxlength="200" placeholder="หมายเหตุ (ไม่บังคับ)">
+          <button class="btn btn-lg ${open ? '' : 'btn-white'}" id="clockBtn">${ic(open ? 'leave' : 'check')}${open ? 'ออกงาน' : 'เข้างาน'}</button>
+        </form>
+      </section>
+      ${overview ? `
+      <section class="card">
+        <div class="card-h">
+          <div class="seg" role="tablist">
+            <button role="tab" data-att="duty" class="${attTab === 'duty' ? 'on' : ''}">กำลังทำงาน <span class="count">${overview.onDuty.length}</span></button>
+            <button role="tab" data-att="log" class="${attTab === 'log' ? 'on' : ''}">บันทึกทั้งหมด <span class="count">${overview.records.length}</span></button>
+            <button role="tab" data-att="me" class="${attTab === 'me' ? 'on' : ''}">ของฉัน</button>
+          </div>
+          <select id="attDays" aria-label="ช่วงเวลา" class="select-sm"><option value="1">วันนี้</option><option value="7">7 วัน</option><option value="14">14 วัน</option><option value="31">31 วัน</option></select>
+        </div>
+        <div id="attPane">${attTab === 'duty'
+          ? (overview.onDuty.length ? `<div class="list">${overview.onDuty.map(s => `<div class="list-row">${avatar(s.name, byId(s.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(s.name || '-')}</b><small>${esc(deptTh(s.department))}</small></div><span class="live-dot"></span><span class="mono small">เข้า ${time(s.clockIn)} · <span data-since="${new Date(s.clockIn).getTime()}"></span></span></div>`).join('')}</div>` : emptyState('clock', 'ยังไม่มีใครเข้างาน', ''))
+          : attTab === 'log' ? rows(overview.records, true) : rows(att.recent, false)}</div>
+      </section>` : `
+      <section class="card"><div class="card-h"><h2>ประวัติของฉัน</h2></div>${rows(att.recent, false)}</section>`}`;
+    $('#clockForm').addEventListener('submit', async e => {
+      e.preventDefault(); const b = $('#clockBtn'); b.disabled = true; b.classList.add('busy');
+      try { await clockToggle($('#clockNote').value); showAttend(); } catch (err) { toast(err.message); b.disabled = false; b.classList.remove('busy'); }
+    });
+    $$('[data-att]').forEach(b => b.addEventListener('click', () => { attTab = b.dataset.att; showAttend(); }));
+    const sel = $('#attDays'); if (sel) { sel.value = String(attDays); sel.addEventListener('change', () => { attDays = Number(sel.value); showAttend(); }); }
   }
 
-  // ---------- work submissions ----------
-  let subs = [], subMax = 0, pending = [], fileLimits = { maxFileMb: 50, maxFiles: 10 };
-  const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  // ---------- submissions ----------
+  let subs = [], subsLoaded = false, fileLimits = { maxFileMb: 50, maxFiles: 10 }, subFilter = 'all', subQuery = '';
+  const notified = new Set(), reviewedSeen = new Map();
+  const STATUS = { submitted: ['รอตรวจ', ''], reviewed: ['รับทราบแล้ว', 'pill-dim'], approved: ['อนุมัติ', 'pill-white'], revise: ['ให้แก้ไข', 'pill-warn'] };
+  const statusPill = s => `<span class="pill ${STATUS[s.status]?.[1] || ''}">${esc(STATUS[s.status]?.[0] || s.statusTh)}</span>`;
   const fileIcon = f => /^image\//.test(f.type) ? '🖼' : /^video\//.test(f.type) ? '🎬' : /^audio\//.test(f.type) ? '🎵' : '📄';
-  const seenKey = () => 'worlex-sub-seen-' + me.staff.userId;
-  const STATUS_CLASS = { submitted: '', reviewed: 'pill-dim', approved: 'pill-white', revise: 'pill-warn' };
-  function updateBadge() {
-    const seen = Number(localStorage.getItem(seenKey()) || 0);
-    const n = subs.filter(s => s.id > seen && !s.mine).length;
-    const b = $('#subBadge'); if (!b) return;
-    b.hidden = !n || !me.canReview; b.textContent = n;
+  // Notifications: reviewers get new submissions; everyone gets reviews of their own work.
+  const seenAt = () => store.get('seen-' + me.staff.userId, 0);
+  const markSeen = () => { store.set('seen-' + me.staff.userId, Date.now()); updateBadges(); };
+  const notes = () => subs.filter(s => me.canReview && !s.mine ? true : s.mine && s.reviewedAt)
+    .map(s => ({ s, at: s.mine ? s.reviewedAt : s.at })).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 12);
+  function updateBadges() {
+    const seen = seenAt();
+    const n = notes().filter(x => new Date(x.at) > seen).length;
+    const bb = $('#bellBadge'); if (bb) bb.hidden = !n;
+    const sb2 = $('#subBadge'); if (sb2) { const p = me.canReview ? subs.filter(s => s.status === 'submitted' && !s.mine).length : 0; sb2.hidden = !p; sb2.textContent = p; }
+  }
+  function renderBell() {
+    const seen = seenAt(), list = notes();
+    $('#bellMenu').innerHTML = `<div class="dd-title">การแจ้งเตือน</div>` + (list.length ? list.map(({ s, at }) => `
+      <a href="#submit" class="note-row ${new Date(at) > seen ? 'unread' : ''}">${avatar(s.name, byId(s.userId)?.avatarUrl, 'sm')}
+        <div><b>${s.mine ? `งาน "${esc(s.title)}" ${esc(STATUS[s.status]?.[0] || '')}` : `${esc(s.name)} ส่งงาน "${esc(s.title)}"`}</b><small>${ago(at)}</small></div></a>`).join('')
+      : `<div class="dd-empty">ยังไม่มีการแจ้งเตือน</div>`)
+      + (me.canReview && 'Notification' in window && Notification.permission === 'default' ? `<button type="button" class="dd-foot" id="enableNotif">${ic('bell')}เปิดแจ้งเตือนบนเครื่องนี้</button>` : '');
+    $('#enableNotif')?.addEventListener('click', () => Notification.requestPermission());
   }
   async function loadSubs() {
     const r = await api('/api/staff/submissions');
-    subs = r.submissions; subMax = Math.max(0, ...subs.map(s => s.id));
+    const first = !subsLoaded;
+    subs = r.submissions; subsLoaded = true;
     if (r.maxFileMb) fileLimits = { maxFileMb: r.maxFileMb, maxFiles: r.maxFiles };
-    if (!localStorage.getItem(seenKey())) localStorage.setItem(seenKey(), String(subMax));
-    updateBadge();
-  }
-  // Executive department: check for new submissions and notify (toast, badge, desktop notification).
-  async function pollSubs() {
-    if (!me.canReview) return;
-    try {
-      const { submissions } = await api(`/api/staff/submissions?after=${subMax}`);
-      if (!submissions.length) return;
-      subs = [...submissions.slice().reverse(), ...subs]; subMax = Math.max(subMax, ...submissions.map(s => s.id));
-      for (const s of submissions.filter(s => !s.mine)) {
-        toast(`📥 ส่งงานใหม่: ${s.title} — ${s.name}`, () => setTab('submit'));
+    for (const s of subs) {
+      const isNew = !notified.has(s.id) && !s.mine && me.canReview;
+      const reviewed = s.mine && s.reviewedAt && reviewedSeen.has(s.id) && reviewedSeen.get(s.id) !== s.reviewedAt;
+      if (!first && isNew) {
+        toast(`📥 ส่งงานใหม่: ${s.title} — ${s.name}`, () => (location.hash = '#submit'));
         if ('Notification' in window && Notification.permission === 'granted') {
-          try { const n = new Notification('Worlex Group · ส่งงานใหม่', { body: `${s.title}\nจาก ${s.name}`, tag: 'sub-' + s.id }); n.onclick = () => { window.focus(); setTab('submit'); }; } catch (e) {}
+          try { const n = new Notification('Worlex Group · ส่งงานใหม่', { body: `${s.title}\nจาก ${s.name}`, tag: 'sub-' + s.id }); n.onclick = () => { window.focus(); location.hash = '#submit'; }; } catch (e) {}
         }
       }
-      if (tab === 'submit') renderSubmit(); else updateBadge();
-    } catch (e) {}
+      if (!first && reviewed) toast(`งาน "${s.title}" ${STATUS[s.status]?.[0]}`, () => (location.hash = '#submit'));
+      notified.add(s.id); if (s.mine) reviewedSeen.set(s.id, s.reviewedAt);
+    }
+    updateBadges();
+    return subs;
   }
-  function renderSubmit() {
-    localStorage.setItem(seenKey(), String(subMax)); updateBadge();
-    const notifyBtn = me.canReview && 'Notification' in window && Notification.permission === 'default'
-      ? '<button class="btn" id="notifyBtn" type="button">เปิดแจ้งเตือนบนเครื่องนี้</button>' : '';
-    $('#submitPane').innerHTML = `
-      <div class="box" style="margin-bottom:20px">
-        <h2>ส่งงานใหม่</h2>
-        <form id="subForm" class="sub-form">
-          <input id="sTitle" required maxlength="120" placeholder="หัวข้องาน">
-          <input id="sLink" maxlength="500" placeholder="ลิงก์งาน เช่น Google Drive, GitHub (ไม่บังคับ)">
-          <textarea id="sBody" rows="4" maxlength="4000" placeholder="รายละเอียดงาน"></textarea>
-          <label class="drop" id="drop">
-            <input type="file" id="sFiles" multiple hidden>
-            <b>แนบรูปภาพ วิดีโอ หรือไฟล์</b>
-            <small class="muted">ลากไฟล์มาวาง หรือคลิกเพื่อเลือก · สูงสุด ${fileLimits.maxFiles} ไฟล์ ไฟล์ละไม่เกิน ${fileLimits.maxFileMb} MB</small>
-          </label>
-          <div id="pendingList" class="pending"></div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn-white" id="sBtn">ส่งงาน</button><small class="muted" id="sHint">แผนกบริหารจะได้รับแจ้งเตือนทันที</small></div>
-        </form>
-        <p class="msg" id="sMsg" style="text-align:left"></p>
+  async function pollSubs() {
+    if (document.hidden) return;
+    const before = JSON.stringify(subs.map(s => [s.id, s.status]));
+    try { await loadSubs(); } catch (e) { return; }
+    if (view === 'submit' && before !== JSON.stringify(subs.map(s => [s.id, s.status]))) renderSubList();
+  }
+
+  async function showSubmit() {
+    view = 'submit'; markNav('submit');
+    const scopeTh = me.submissionScope === 'all' ? 'งานที่ส่งเข้ามาทั้งหมด' : me.submissionScope ? 'งานในแผนกของคุณ' : 'งานที่คุณส่ง';
+    setHead('ส่งงาน', `${scopeTh} · งานที่ส่งจะแจ้งเตือนไปที่แผนกบริหารทันที`, `<button class="btn btn-white" id="newSub">${ic('plus')}ส่งงานใหม่</button>`);
+    $('#newSub').addEventListener('click', newSubmission);
+    $('#vBody').innerHTML = `
+      <div class="toolbar">
+        <div class="seg" id="subSeg"></div>
+        <label class="search">${ic('search')}<input id="subQ" placeholder="ค้นหางาน ชื่อ หรือหัวข้อ" value="${esc(subQuery)}"></label>
       </div>
-      <div class="box">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">${me.submissionScope === 'all' ? 'งานที่ส่งเข้ามาทั้งหมด' : me.submissionScope ? 'งานที่ส่งในแผนกของคุณ' : 'งานที่ฉันส่ง'}</h2>${notifyBtn}</div>
-        <div id="subList" style="margin-top:14px">${subs.map(subCard).join('') || '<p class="note">ยังไม่มีงานที่ส่ง</p>'}</div>
-      </div>`;
-    $('#notifyBtn')?.addEventListener('click', async () => { await Notification.requestPermission(); renderSubmit(); });
-    const renderPending = () => {
-      $('#pendingList').innerHTML = pending.map((f, i) => `<div class="pfile"><span>${fileIcon(f)}</span><span class="pname">${esc(f.name)}</span><small class="muted">${fmtSize(f.size)}</small><button type="button" class="btn" data-unpick="${i}">ลบ</button></div>`).join('');
-      document.querySelectorAll('[data-unpick]').forEach(b => b.addEventListener('click', () => { pending.splice(Number(b.dataset.unpick), 1); renderPending(); }));
+      <div id="subList"><div class="skel" style="height:140px"></div></div>`;
+    $('#subQ').addEventListener('input', e => { subQuery = e.target.value; renderSubList(); });
+    if (!subsLoaded) await loadSubs().catch(e => { $('#subList').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; });
+    markSeen();
+    renderSubList();
+  }
+  function renderSubList() {
+    if (view !== 'submit') return;
+    const counts = { all: subs.length }; for (const k of Object.keys(STATUS)) counts[k] = subs.filter(s => s.status === k).length;
+    $('#subSeg').innerHTML = [['all', 'ทั้งหมด'], ...Object.entries(STATUS).map(([k, v]) => [k, v[0]])]
+      .map(([k, th]) => `<button data-f="${k}" class="${subFilter === k ? 'on' : ''}">${th} <span class="count">${counts[k]}</span></button>`).join('');
+    $$('[data-f]').forEach(b => b.addEventListener('click', () => { subFilter = b.dataset.f; renderSubList(); }));
+    const q = subQuery.trim().toLowerCase();
+    const list = subs.filter(s => (subFilter === 'all' || s.status === subFilter) && (!q || `${s.title} ${s.name} ${s.body}`.toLowerCase().includes(q)));
+    $('#subList').innerHTML = list.length ? list.map(subCard).join('')
+      : emptyState('upload', subs.length ? 'ไม่พบงานที่ตรงกับตัวกรอง' : 'ยังไม่มีงานที่ส่ง', subs.length ? 'ลองเปลี่ยนตัวกรองหรือคำค้นหา' : 'กด "ส่งงานใหม่" เพื่อเริ่ม');
+    $$('[data-review]').forEach(b => b.addEventListener('click', () => review(Number(b.dataset.review), b.dataset.status)));
+  }
+  async function review(id, status) {
+    const doIt = async note => {
+      const r = await api(`/api/staff/submissions/${id}/review`, { method: 'POST', body: JSON.stringify({ status, note }) });
+      subs = subs.map(s => s.id === r.submission.id ? r.submission : s); renderSubList(); updateBadges();
+      toast(`ตั้งสถานะเป็น "${STATUS[status][0]}" แล้ว`);
     };
-    const pick = list => {
-      const m = $('#sMsg'); m.className = 'msg'; m.textContent = '';
-      for (const f of list) {
-        if (pending.length >= fileLimits.maxFiles) { m.className = 'msg err'; m.textContent = `แนบได้ไม่เกิน ${fileLimits.maxFiles} ไฟล์`; break; }
-        if (f.size > fileLimits.maxFileMb * 1048576) { m.className = 'msg err'; m.textContent = `${f.name} ใหญ่เกิน ${fileLimits.maxFileMb} MB — อัปโหลดไว้ที่อื่นแล้วใส่เป็นลิงก์แทน`; continue; }
-        if (!f.size) continue;
-        pending.push(f);
-      }
-      renderPending();
-    };
-    renderPending();
-    $('#sFiles').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
-    const drop = $('#drop');
-    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
-    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-    drop.addEventListener('drop', e => pick([...(e.dataTransfer?.files || [])]));
-    $('#subForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const m = $('#sMsg'); $('#sBtn').disabled = true; m.className = 'msg';
-      try {
-        // Each file goes straight to storage with a one-time signed URL, then the submission lists them.
-        const attachments = [];
-        for (const [i, f] of pending.entries()) {
-          m.textContent = `กำลังอัปโหลด ${i + 1}/${pending.length}: ${f.name}`;
-          const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
-          const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
-          if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
-          attachments.push({ path: up.path, name: f.name });
-        }
-        m.textContent = 'กำลังส่ง...';
-        await api('/api/staff/submissions', { method: 'POST', body: JSON.stringify({ title: $('#sTitle').value, link: $('#sLink').value, body: $('#sBody').value, attachments }) });
-        pending = [];
-        toast('ส่งงานแล้ว แผนกบริหารได้รับแจ้งเตือนแล้ว');
-        await loadSubs(); renderSubmit();
-      } catch (err) { m.className = 'msg err'; m.textContent = err.message; $('#sBtn').disabled = false; }
-    });
-    document.querySelectorAll('[data-review]').forEach(b => b.addEventListener('click', async () => {
-      const status = b.dataset.status;
-      const note = status === 'revise' ? prompt('บอกสิ่งที่ต้องแก้ไข') : '';
-      if (note === null) return;
-      try {
-        const r = await api(`/api/staff/submissions/${b.dataset.review}/review`, { method: 'POST', body: JSON.stringify({ status, note }) });
-        subs = subs.map(s => s.id === r.submission.id ? r.submission : s); renderSubmit();
-      } catch (err) { alert(err.message); }
-    }));
+    if (status !== 'revise') return doIt('').catch(e => toast(e.message));
+    openModal({ title: 'ส่งกลับให้แก้ไข', submit: 'ส่งกลับ', body: `<label class="field"><span>สิ่งที่ต้องแก้ไข</span><textarea name="note" rows="4" maxlength="1000" required autofocus placeholder="อธิบายให้ผู้ส่งเข้าใจว่าต้องแก้อะไร"></textarea></label>`,
+      onSubmit: f => doIt(f.note.value) });
   }
   function attachmentsHtml(list) {
-    if (!list.length) return '';
+    if (!list?.length) return '';
     const media = list.filter(a => a.url && (a.kind === 'image' || a.kind === 'video'));
     const others = list.filter(a => !media.includes(a));
     return `<div class="att">
@@ -355,89 +517,194 @@
         : `<video src="${esc(a.url)}" controls preload="metadata" title="${esc(a.name)}"></video>`).join('')}</div>` : ''}
       ${others.map(a => a.kind === 'audio' && a.url
         ? `<div class="att-file">🎵 <span class="pname">${esc(a.name)}</span><audio src="${esc(a.url)}" controls preload="none"></audio></div>`
-        : `<div class="att-file">📄 ${a.url ? `<a class="pname" href="${esc(a.url)}" rel="noopener noreferrer">${esc(a.name)}</a>` : `<span class="pname">${esc(a.name)}</span>`}<small class="muted">${fmtSize(a.size || 0)}</small>${a.url ? `<a class="btn" href="${esc(a.url)}" rel="noopener noreferrer">ดาวน์โหลด</a>` : ''}</div>`).join('')}
+        : `<div class="att-file">${ic('file')}<span class="pname">${esc(a.name)}</span><small class="muted">${fmtSize(a.size || 0)}</small>${a.url ? `<a class="btn btn-sm" href="${esc(a.url)}" rel="noopener noreferrer">ดาวน์โหลด</a>` : ''}</div>`).join('')}
     </div>`;
   }
   function subCard(s) {
-    const link = s.link && /^https?:\/\//i.test(s.link) ? `<a href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${esc(s.link)}</a>` : '';
-    return `<article class="sub-card">
-      <div class="sub-top"><b>#${s.id} ${esc(s.title)}</b><span class="pill ${STATUS_CLASS[s.status] || ''}">${esc(s.statusTh)}</span></div>
-      <small class="muted">${esc(s.name)}${s.departmentTh ? ' · ' + esc(s.departmentTh) : ''} · ${dateTime(s.at)}</small>
-      ${s.body ? `<div class="msg-text" style="margin-top:8px">${esc(s.body)}</div>` : ''}
-      ${link ? `<div style="margin-top:6px;word-break:break-all">${link}</div>` : ''}
-      ${attachmentsHtml(s.attachments || [])}
-      ${s.reviewNote ? `<div class="review-note">ความเห็น: ${esc(s.reviewNote)}</div>` : ''}
-      ${me.canReview ? `<div class="sub-actions">
-        <button class="btn" data-review="${s.id}" data-status="reviewed">รับทราบ</button>
-        <button class="btn btn-white" data-review="${s.id}" data-status="approved">อนุมัติ</button>
-        <button class="btn" data-review="${s.id}" data-status="revise">ให้แก้ไข</button></div>` : ''}
+    const link = s.link && /^https?:\/\//i.test(s.link) ? `<a class="sub-link" href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${ic('link', 'xs')}${esc(s.link)}</a>` : '';
+    return `<article class="card sub-card st-${s.status}">
+      <header class="sub-top">${avatar(s.name, byId(s.userId)?.avatarUrl, 'sm')}
+        <div class="grow"><b class="sub-title">${esc(s.title)}</b><small class="muted">${esc(s.name)}${s.departmentTh ? ' · ' + esc(s.departmentTh) : ''} · ${dateTime(s.at)} · #${s.id}</small></div>
+        ${statusPill(s)}
+      </header>
+      ${s.body ? `<div class="sub-body">${esc(s.body)}</div>` : ''}
+      ${link}
+      ${attachmentsHtml(s.attachments)}
+      ${s.reviewNote ? `<div class="review-note"><b>ความเห็นผู้ตรวจ</b>${esc(s.reviewNote)}</div>` : ''}
+      ${me.canReview && !s.mine ? `<footer class="sub-actions">
+        <button class="btn btn-sm ${s.status === 'approved' ? 'btn-white' : ''}" data-review="${s.id}" data-status="approved">${ic('check', 'xs')}อนุมัติ</button>
+        <button class="btn btn-sm" data-review="${s.id}" data-status="reviewed">รับทราบ</button>
+        <button class="btn btn-sm" data-review="${s.id}" data-status="revise">ให้แก้ไข</button></footer>` : ''}
     </article>`;
   }
+  function newSubmission() {
+    let pending = [];
+    openModal({ title: 'ส่งงานใหม่', submit: 'ส่งงาน', wide: true,
+      body: `
+        <label class="field"><span>หัวข้องาน <i>*</i></span><input name="title" required maxlength="120" autofocus placeholder="เช่น แอดออนดาบเพลิง v1.2"></label>
+        <label class="field"><span>รายละเอียด</span><textarea name="body" rows="4" maxlength="4000" placeholder="อธิบายงานที่ทำ สิ่งที่เปลี่ยน หรือสิ่งที่อยากให้ตรวจ"></textarea></label>
+        <label class="field"><span>ลิงก์ (ไม่บังคับ)</span><input name="link" maxlength="500" inputmode="url" placeholder="https://drive.google.com/..."></label>
+        <label class="drop" id="drop"><input type="file" id="sFiles" multiple hidden>${ic('clip')}<b>แนบรูปภาพ วิดีโอ หรือไฟล์</b><small>ลากมาวาง หรือคลิกเพื่อเลือก · สูงสุด ${fileLimits.maxFiles} ไฟล์ ไฟล์ละไม่เกิน ${fileLimits.maxFileMb} MB</small></label>
+        <div class="pending" id="pendingList"></div>`,
+      onOpen: (form, setMsg) => {
+        const renderPending = () => {
+          $('#pendingList').innerHTML = pending.map((f, i) => `<div class="pfile"><span>${fileIcon(f)}</span><span class="pname">${esc(f.name)}</span><small class="muted">${fmtSize(f.size)}</small><button type="button" class="icon-btn sm" data-unpick="${i}" aria-label="เอาออก">${ic('x')}</button></div>`).join('');
+          $$('[data-unpick]').forEach(b => b.addEventListener('click', () => { pending.splice(Number(b.dataset.unpick), 1); renderPending(); }));
+        };
+        const pick = list => {
+          setMsg('');
+          for (const f of list) {
+            if (pending.length >= fileLimits.maxFiles) { setMsg(`แนบได้ไม่เกิน ${fileLimits.maxFiles} ไฟล์`, 'err'); break; }
+            if (f.size > fileLimits.maxFileMb * 1048576) { setMsg(`${f.name} ใหญ่เกิน ${fileLimits.maxFileMb} MB — อัปโหลดไว้ที่อื่นแล้วใส่เป็นลิงก์แทน`, 'err'); continue; }
+            if (f.size) pending.push(f);
+          }
+          renderPending();
+        };
+        $('#sFiles').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
+        const drop = $('#drop');
+        ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+        ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+        drop.addEventListener('drop', e => pick([...(e.dataTransfer?.files || [])]));
+      },
+      onSubmit: async (form, setMsg) => {
+        if (!form.body.value.trim() && !form.link.value.trim() && !pending.length) { setMsg('ใส่รายละเอียด ลิงก์ หรือแนบไฟล์อย่างน้อยหนึ่งอย่าง', 'err'); return false; }
+        // Each file goes straight to storage with a one-time signed URL, then the submission lists them.
+        const attachments = [];
+        for (const [i, f] of pending.entries()) {
+          setMsg(`กำลังอัปโหลด ${i + 1}/${pending.length}: ${f.name}`);
+          const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
+          const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
+          if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
+          attachments.push({ path: up.path, name: f.name });
+        }
+        setMsg('กำลังส่ง...');
+        const r = await api('/api/staff/submissions', { method: 'POST', body: JSON.stringify({ title: form.title.value, link: form.link.value, body: form.body.value, attachments }) });
+        notified.add(r.submission.id); reviewedSeen.set(r.submission.id, null);
+        toast('ส่งงานแล้ว แผนกบริหารได้รับแจ้งเตือนแล้ว');
+        await loadSubs();
+        if (view === 'submit') renderSubList(); else location.hash = '#submit';
+      } });
+  }
 
-  // ---------- manage positions: department first, then position ----------
-  function renderManage() {
+  // ---------- manage positions ----------
+  let mQuery = '', mDept = '';
+  const rankOf = id => (me.positions.find(p => p.id === id) || {}).rank ?? 99;
+  function showManage() {
+    view = 'manage'; markNav('manage');
+    setHead('จัดการตำแหน่ง', 'แต่งตั้ง ย้าย หรือปลดพนักงาน', `<button class="btn btn-white" id="appointBtn">${ic('plus')}แต่งตั้งพนักงาน</button>`);
+    $('#appointBtn').addEventListener('click', () => appoint());
+    $('#vBody').innerHTML = `
+      <div class="toolbar">
+        <label class="search">${ic('search')}<input id="mQ" placeholder="ค้นหาชื่อหรือตำแหน่ง" value="${esc(mQuery)}"></label>
+        <select id="mDept" class="select-sm" aria-label="แผนก"><option value="">ทุกแผนก</option>${me.departments.map(d => `<option value="${d.id}">${esc(d.th)}</option>`).join('')}</select>
+      </div>
+      <div id="mList"></div>
+      <p class="muted small rules">ประธานแต่งตั้งได้ทุกตำแหน่ง · รองประธานและหัวหน้าแผนกทรัพยากรบุคคลแต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนกผู้พัฒนาฯ จัดการได้เฉพาะพนักงานในแผนกตัวเอง · ประธาน รองประธาน และหัวหน้าแผนกมีได้ตำแหน่งละ 1 คน</p>`;
+    $('#mDept').value = mDept;
+    $('#mQ').addEventListener('input', e => { mQuery = e.target.value; renderMemberList(); });
+    $('#mDept').addEventListener('change', e => { mDept = e.target.value; renderMemberList(); });
+    renderMemberList();
+  }
+  function renderMemberList() {
+    if (view !== 'manage') return;
+    const q = mQuery.trim().toLowerCase();
+    const groups = [...me.departments.map(d => [d.id, d.th]), [null, 'ไม่มีแผนก']];
+    const html = groups.filter(([id]) => !mDept || id === mDept).map(([id, th]) => {
+      const list = members.filter(m => (m.department || null) === id && (!q || `${m.name} ${m.positionTh} ${m.title || ''}`.toLowerCase().includes(q)));
+      return list.length ? `<section class="card m-group"><div class="card-h"><h2>${esc(th)}</h2><span class="muted mono">${list.length}</span></div>` + list.map(m => `
+        <div class="m-row">${avatar(m.name, m.avatarUrl)}
+          <div class="grow"><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div>
+          <small class="muted hide-s">ตั้งแต่ ${new Date(m.since).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</small>
+          ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : `<div class="dd"><button class="icon-btn" data-dd aria-label="ตัวเลือก">${ic('more')}</button>
+            <div class="dd-menu right"><button type="button" data-move="${m.userId}">${ic('users')}ย้าย / เปลี่ยนตำแหน่ง</button><button type="button" class="danger" data-remove="${m.userId}">${ic('x')}ปลดออก</button></div></div>`}
+        </div>`).join('') + '</section>' : '';
+    }).join('');
+    $('#mList').innerHTML = html || emptyState('users', members.length ? 'ไม่พบพนักงาน' : 'ยังไม่มีพนักงาน', members.length ? 'ลองเปลี่ยนคำค้นหรือแผนก' : 'เริ่มจากแต่งตั้งประธานบริษัท');
+    $$('[data-move]').forEach(b => b.addEventListener('click', () => appoint(byId(b.dataset.move))));
+    $$('[data-remove]').forEach(b => b.addEventListener('click', async () => {
+      const m = byId(b.dataset.remove);
+      if (!await confirmModal('ปลดออกจากตำแหน่ง', `ปลด ${m.name} (${m.positionTh}) ออกจากการเป็นพนักงาน? เขาจะเข้าหน้าพนักงานไม่ได้อีก`, 'ปลดออก')) return;
+      try { await api(`/api/staff/members/${m.userId}`, { method: 'DELETE' }); await reloadMembers(); renderMemberList(); toast(`ปลด ${m.name} แล้ว`); }
+      catch (err) { toast(err.message); }
+    }));
+  }
+  function appoint(member) {
     const own = me.manageDepartment;
-    const rankOf = id => (me.positions.find(p => p.id === id) || {}).rank ?? 99;
     const myRank = me.owner ? 0 : rankOf(me.staff.position);
     const top = myRank <= 1;
     const posTh = (dept, id) => id === 'staff' ? 'พนักงาน' + deptTh(dept) : (me.positions.find(p => p.id === id) || {}).th;
     const depts = me.departments.filter(d => !own || d.id === own).filter(d => top || d.positions.some(p => rankOf(p) > myRank));
-    $('#managePane').innerHTML = `
-      <div class="box" style="margin-bottom:20px">
-        <h2>แต่งตั้ง / ย้ายตำแหน่ง</h2>
-        <form class="manage-form" id="appointForm">
-          <select id="aDept" aria-label="แผนก" required><option value="">1. เลือกแผนก</option>${depts.map(d => `<option value="${d.id}">${esc(d.th)}</option>`).join('')}</select>
-          <select id="aPos" aria-label="ตำแหน่ง" required disabled><option value="">2. เลือกตำแหน่ง</option></select>
-          <input id="aUser" required placeholder="อีเมล หรือรหัสลูกค้า C-XXXXXXXX" autocomplete="off">
-          <input id="aTitle" maxlength="60" placeholder="ตำแหน่งย่อย (ไม่บังคับ)">
-          <button class="btn btn-white">บันทึก</button>
-        </form>
-        <p class="note" style="margin:0">ผู้ใช้ต้องสมัครสมาชิกก่อน · ประธาน รองประธาน และหัวหน้าแผนกมีได้ตำแหน่งละ 1 คน · ประธานแต่งตั้งได้ทุกตำแหน่ง รองประธานและหัวหน้าแผนกทรัพยากรบุคคลแต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนกผู้พัฒนาฯ จัดการได้เฉพาะพนักงานในแผนกตัวเอง</p>
-        <p class="msg" id="aMsg" style="text-align:left"></p>
-      </div>
-      <div class="box"><h2>พนักงานทั้งหมด</h2><div id="mList"></div></div>`;
-    renderMemberList();
-    $('#aDept').addEventListener('change', () => {
-      const d = me.departments.find(x => x.id === $('#aDept').value);
-      const sel = $('#aPos');
-      const ps = d ? d.positions.filter(p => top || rankOf(p) > myRank) : [];
-      sel.innerHTML = `<option value="">2. เลือกตำแหน่ง</option>` + ps.map(p => `<option value="${p}">${esc(posTh(d.id, p))}</option>`).join('');
-      sel.disabled = !d;
-      if (ps.length === 1) sel.value = ps[0];
-    });
-    $('#appointForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const m = $('#aMsg'); m.className = 'msg'; m.textContent = 'กำลังบันทึก...';
-      try {
-        const r = await api('/api/staff/members', { method: 'POST', body: JSON.stringify({ department: $('#aDept').value, position: $('#aPos').value, user: $('#aUser').value, title: $('#aTitle').value }) });
-        m.className = 'msg ok'; m.textContent = `แต่งตั้ง ${r.member.name} เป็น${r.member.positionTh}แล้ว`;
-        $('#aUser').value = ''; $('#aTitle').value = '';
+    openModal({ title: member ? `ย้าย / เปลี่ยนตำแหน่ง: ${member.name}` : 'แต่งตั้งพนักงาน', submit: 'บันทึก',
+      body: `
+        ${member ? `<div class="who-card">${avatar(member.name, member.avatarUrl)}<div><b>${esc(member.name)}</b><small>ตอนนี้: ${esc(member.positionTh)}</small></div></div><input type="hidden" name="user" value="${esc(member.userId)}">`
+          : `<label class="field"><span>ผู้ใช้ <i>*</i></span><input name="user" required autocomplete="off" placeholder="อีเมล หรือรหัสลูกค้า C-XXXXXXXX"><small>ผู้ใช้ต้องสมัครสมาชิกเว็บไซต์ก่อน</small></label>`}
+        <div class="field"><span>1. แผนก <i>*</i></span><div class="choice" id="deptChoice">${depts.map(d => `<label><input type="radio" name="dept" value="${d.id}" required><span>${esc(d.th)}</span></label>`).join('')}</div></div>
+        <div class="field"><span>2. ตำแหน่ง <i>*</i></span><div class="choice" id="posChoice"><small class="muted">เลือกแผนกก่อน</small></div></div>
+        <label class="field"><span>ตำแหน่งย่อย (ไม่บังคับ)</span><input name="title" maxlength="60" placeholder="เช่น นักพัฒนาแอดออน" value="${esc(member?.title || '')}"></label>`,
+      onOpen: form => {
+        const renderPos = () => {
+          const d = me.departments.find(x => x.id === form.dept.value);
+          const ps = d ? d.positions.filter(p => top || rankOf(p) > myRank) : [];
+          $('#posChoice').innerHTML = ps.map(p => `<label><input type="radio" name="pos" value="${p}" required><span>${esc(posTh(d.id, p))}</span></label>`).join('') || '<small class="muted">เลือกแผนกก่อน</small>';
+          if (ps.length === 1) form.pos.checked = true;
+          const cur = member && member.department === d?.id && form.querySelector(`input[name="pos"][value="${member.position}"]`); if (cur) cur.checked = true;
+        };
+        $$('input[name="dept"]', form).forEach(r => r.addEventListener('change', renderPos));
+        const curDept = member && form.querySelector(`input[name="dept"][value="${member.department}"]`);
+        if (curDept) { curDept.checked = true; renderPos(); } else if (depts.length === 1) { form.dept.checked = true; renderPos(); }
+      },
+      onSubmit: async (form, setMsg) => {
+        const pos = form.querySelector('input[name="pos"]:checked')?.value;
+        if (!pos) { setMsg('เลือกตำแหน่ง', 'err'); return false; }
+        const r = await api('/api/staff/members', { method: 'POST', body: JSON.stringify({ department: form.querySelector('input[name="dept"]:checked').value, position: pos, user: form.user.value, title: form.title.value }) });
         await reloadMembers(); renderMemberList();
-      } catch (err) { m.className = 'msg err'; m.textContent = err.message; }
-    });
+        toast(`แต่งตั้ง ${r.member.name} เป็น${r.member.positionTh}แล้ว`);
+      } });
   }
+  async function reloadMembers() { members = (await api('/api/staff/members')).members; }
 
-  function renderMemberList() {
-    const groups = [...me.departments.map(d => [d.id, d.th]), [null, 'ไม่มีแผนก']];
-    $('#mList').innerHTML = groups.map(([id, th]) => {
-      const list = members.filter(m => (m.department || null) === id);
-      return list.length ? `<div class="mgroup">${esc(th)}</div>` + list.map(m => `<div class="mrow">${avatar(m.name, m.avatarUrl)}
-        <div class="who"><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div>
-        ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : `<button class="btn" data-remove="${m.userId}" data-name="${esc(m.name)}">ปลดออก</button>`}
-      </div>`).join('') : '';
-    }).join('') || '<p class="note">ยังไม่มีพนักงาน เริ่มจากแต่งตั้งประธานบริษัท</p>';
-    document.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {
-      if (!confirm(`ปลด ${b.dataset.name} ออกจากตำแหน่งพนักงาน?`)) return;
-      try { await api(`/api/staff/members/${b.dataset.remove}`, { method: 'DELETE' }); await reloadMembers(); renderMemberList(); }
-      catch (err) { alert(err.message); }
-    }));
+  // ---------- command palette (Ctrl K) ----------
+  function destinations() {
+    return [
+      { label: 'ภาพรวม', icon: 'home', go: '#home' },
+      { label: 'เข้างาน / ออกงาน', icon: 'clock', go: '#attend' },
+      { label: 'ส่งงาน', icon: 'upload', go: '#submit' },
+      { label: 'ส่งงานใหม่', icon: 'plus', run: newSubmission },
+      ...(me.canManage ? [{ label: 'จัดการตำแหน่ง', icon: 'users', go: '#manage' }, { label: 'แต่งตั้งพนักงาน', icon: 'plus', run: () => { location.hash = '#manage'; setTimeout(() => appoint(), 50); } }] : []),
+      ...me.channels.map(c => ({ label: '# ' + c.th, hint: 'ห้องแชท', icon: 'hash', go: '#chat/' + c.id })),
+      ...me.voiceRooms.map(v => ({ label: v.th, hint: 'เข้าห้องเสียง', icon: 'volume', run: () => joinVoice(v.id) })),
+      { label: 'แผนผังองค์กร', icon: 'tree', href: '/team' },
+      { label: 'ร้านค้า', icon: 'store', href: '/shop' }
+    ];
   }
-
-  async function reloadMembers() { members = (await api('/api/staff/members')).members; renderPeople(); }
+  function openPalette() {
+    const all = destinations(); let sel = 0, shown = all;
+    openModal({ title: 'ไปที่…', submit: 'ไป', body: `<label class="search big">${ic('search')}<input id="palQ" autofocus placeholder="พิมพ์เพื่อค้นหา เช่น แชท, ส่งงาน, ห้องเสียง" autocomplete="off"></label><div class="pal-list" id="palList" role="listbox"></div>`,
+      onOpen: () => {
+        modal.classList.add('palette');
+        const render = () => {
+          const q = $('#palQ').value.trim().toLowerCase();
+          shown = all.filter(d => !q || `${d.label} ${d.hint || ''}`.toLowerCase().includes(q)); sel = Math.min(sel, Math.max(0, shown.length - 1));
+          $('#palList').innerHTML = shown.map((d, i) => `<button type="button" class="pal-item ${i === sel ? 'on' : ''}" data-i="${i}" role="option">${ic(d.icon)}<span>${esc(d.label)}</span>${d.hint ? `<small>${esc(d.hint)}</small>` : ''}</button>`).join('') || '<div class="dd-empty">ไม่พบ</div>';
+          $$('.pal-item').forEach(b => b.addEventListener('click', () => { sel = Number(b.dataset.i); $('#modalForm').requestSubmit(); }));
+        };
+        $('#palQ').addEventListener('input', () => { sel = 0; render(); });
+        $('#palQ').addEventListener('keydown', e => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % Math.max(1, shown.length); render(); $('.pal-item.on')?.scrollIntoView({ block: 'nearest' }); }
+        });
+        render();
+      },
+      onSubmit: () => {
+        const d = shown[sel]; if (!d) return false;
+        setTimeout(() => { if (d.go) location.hash = d.go; else if (d.href) location.href = d.href; else d.run(); }, 0);
+      } });
+  }
+  document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && me) { e.preventDefault(); if (!modal.open) openPalette(); } });
 
   // ---------- voice rooms (WebRTC, peer to peer; the API only relays offers/answers) ----------
   const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
   const voice = { room: null, self: null, stream: null, pcs: new Map(), after: 0, timer: null, muted: false, peers: [], ctx: null, levels: new Map(), polling: false, again: false };
+  let occupancy = {};
   // Instant nudges: whoever changes something in a room (join, leave, offer, answer) pokes the room over
   // Supabase Realtime, and everyone polls the API right away. The poke carries no data; offers and
   // answers still only go through the API, which checks who may be in each room.
@@ -457,9 +724,10 @@
   async function joinVoice(room) {
     if (voice.room === room) return;
     if (voice.room) await leaveVoice();
-    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return alert('เบราว์เซอร์นี้ใช้ห้องเสียงไม่ได้');
+    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return toast('เบราว์เซอร์นี้ใช้ห้องเสียงไม่ได้');
+    const btn = $(`[data-voice="${room}"]`); btn?.classList.add('joining');
     try { voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch (e) { return alert('เปิดไมโครโฟนไม่ได้ — อนุญาตการใช้ไมค์ในเบราว์เซอร์ก่อน'); }
+    catch (e) { btn?.classList.remove('joining'); return toast('เปิดไมโครโฟนไม่ได้ — อนุญาตการใช้ไมค์ในเบราว์เซอร์ก่อน'); }
     try {
       const r = await api(`/api/staff/voice/${room}/join`, { method: 'POST' });
       voice.room = room; voice.self = r.self; voice.after = 0; voice.muted = false;
@@ -470,9 +738,9 @@
       voice.timer = setInterval(voicePoll, 1000);
       poke(room);
       renderVoiceBar(); loadVoiceRooms(true);
-    } catch (e) { stopLocal(); alert(e.message); }
+    } catch (e) { stopLocal(); toast(e.message); }
+    finally { btn?.classList.remove('joining'); }
   }
-
   function stopLocal() {
     clearInterval(voice.timer); voice.timer = null;
     for (const id of [...voice.pcs.keys()]) dropPc(id);
@@ -487,7 +755,6 @@
     poke(room);
     if (!silent) loadVoiceRooms(true);
   }
-
   function dropPc(id) {
     const e = voice.pcs.get(id); if (!e) return;
     voice.pcs.delete(id); voice.levels.delete(id);
@@ -511,7 +778,6 @@
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
   });
   const signal = async (to, kind, sdp) => { const room = voice.room; await api(`/api/staff/voice/${room}/signal`, { method: 'POST', body: JSON.stringify({ to, kind, sdp }) }); poke(room); };
-
   async function offerTo(p) {
     const e = makePc(p.userId, p.joinedAt);
     await e.pc.setLocalDescription(await e.pc.createOffer());
@@ -577,36 +843,54 @@
   };
   setInterval(() => {
     if (!voice.room) return;
-    document.querySelectorAll('[data-vpeer]').forEach(el => el.classList.toggle('speaking', !(el.dataset.vpeer === voice.self && voice.muted) && speaking(el.dataset.vpeer)));
+    $$('[data-vpeer]').forEach(el => el.classList.toggle('speaking', !(el.dataset.vpeer === voice.self && voice.muted) && speaking(el.dataset.vpeer)));
   }, 150);
-
   function renderVoiceBar() {
     const bar = $('#voiceBar'); if (!bar) return;
-    document.querySelectorAll('[data-voice]').forEach(b => b.classList.toggle('active', b.dataset.voice === voice.room));
-    if (!voice.room) { bar.hidden = true; bar.innerHTML = ''; return; }
+    $$('[data-voice]').forEach(b => b.classList.toggle('active', b.dataset.voice === voice.room));
+    if (!voice.room) { bar.hidden = true; bar.innerHTML = ''; renderVoiceLists(); return; }
     const room = me.voiceRooms.find(v => v.id === voice.room);
-    const state = id => { if (id === voice.self) return ''; const s = voice.pcs.get(id)?.pc.connectionState; return s === 'connected' ? '' : ' · กำลังเชื่อมต่อ'; };
+    const connecting = voice.peers.some(p => p.userId !== voice.self && voice.pcs.get(p.userId)?.pc.connectionState !== 'connected');
     bar.hidden = false;
     bar.innerHTML = `
-      <div class="vb-head"><span class="dot on"></span><b>🔊 ${esc(room?.th || '')}</b></div>
-      <div class="vb-peers">${voice.peers.map(p => `<div class="vb-peer" data-vpeer="${esc(p.userId)}">${avatar(p.name, byId(p.userId)?.avatarUrl)}<span>${esc(p.name)}${p.userId === voice.self ? ' (คุณ)' : ''}<small class="muted">${state(p.userId)}</small></span></div>`).join('')}</div>
-      <div class="vb-actions"><button class="btn" id="vMute" type="button">${voice.muted ? 'เปิดไมค์' : 'ปิดไมค์'}</button><button class="btn btn-white" id="vLeave" type="button">ออกจากห้อง</button></div>`;
+      <div class="vb-head"><span class="live-dot ${connecting ? 'wait' : ''}"></span><div class="grow"><b>${connecting ? 'กำลังเชื่อมต่อ…' : 'เชื่อมต่อเสียงแล้ว'}</b><small>${esc(room?.th || '')} · ${voice.peers.length} คน</small></div></div>
+      <div class="vb-peers">${voice.peers.map(p => `<span class="vb-peer" data-vpeer="${esc(p.userId)}" title="${esc(p.name)}${p.userId === voice.self ? ' (คุณ)' : ''}">${avatar(p.name, byId(p.userId)?.avatarUrl, 'sm')}</span>`).join('')}</div>
+      <div class="vb-actions">
+        <button class="vb-btn ${voice.muted ? 'off' : ''}" id="vMute" type="button" aria-pressed="${voice.muted}">${ic(voice.muted ? 'micOff' : 'mic')}${voice.muted ? 'เปิดไมค์' : 'ปิดไมค์'}</button>
+        <button class="vb-btn leave" id="vLeave" type="button">${ic('leave')}ออก</button>
+      </div>`;
     $('#vMute').addEventListener('click', () => { voice.muted = !voice.muted; voice.stream?.getAudioTracks().forEach(t => { t.enabled = !voice.muted; }); renderVoiceBar(); });
     $('#vLeave').addEventListener('click', () => leaveVoice());
+    renderVoiceLists();
   }
-  // Who is in each room (sidebar). One request at a time; a call made meanwhile runs once more after it.
+  // Occupants in the sidebar and on the overview page.
+  function renderVoiceLists() {
+    for (const v of me?.voiceRooms || []) {
+      const peers = occupancy[v.id] || [];
+      const occ = $(`[data-occ="${v.id}"]`); if (occ) occ.innerHTML = peers.map(p => `<div class="vocc-p">${avatar(p.name, byId(p.userId)?.avatarUrl, 'xs')}<span>${esc(p.name)}</span></div>`).join('');
+      const cnt = $(`[data-vcount="${v.id}"]`); if (cnt) cnt.textContent = peers.length || '';
+    }
+    const home = $('#homeVoice');
+    if (home) {
+      home.innerHTML = me.voiceRooms.map(v => { const peers = occupancy[v.id] || []; const inIt = voice.room === v.id;
+        return `<div class="list-row">${ic('volume')}<div class="grow"><b>${esc(v.th)}</b><small>${peers.length ? peers.map(p => esc(p.name)).join(', ') : 'ว่าง'}</small></div>
+          <div class="av-stack">${peers.slice(0, 4).map(p => avatar(p.name, byId(p.userId)?.avatarUrl, 'xs')).join('')}</div>
+          <button class="btn btn-sm ${inIt ? '' : 'btn-white'}" data-hvoice="${v.id}" ${inIt ? 'disabled' : ''}>${inIt ? 'อยู่ในห้อง' : 'เข้าร่วม'}</button></div>`; }).join('');
+      $$('[data-hvoice]').forEach(b => b.addEventListener('click', () => joinVoice(b.dataset.hvoice)));
+    }
+  }
+  // Who is in each room. One request at a time; a call made meanwhile runs once more after it.
   let roomsBusy = false, roomsAgain = false;
   async function loadVoiceRooms(force) {
     if (!me.voiceRooms.length || (document.hidden && !force)) return;
     if (roomsBusy) { roomsAgain = true; return; }
     roomsBusy = true; roomsAgain = false;
-    try {
-      const { rooms } = await api('/api/staff/voice');
-      for (const r of rooms) { const el = document.querySelector(`[data-occ="${r.id}"]`); if (el) el.innerHTML = r.peers.map(p => `<div class="v-occ-p">${esc(p.name)}</div>`).join(''); }
-    } catch (e) {}
+    try { const { rooms } = await api('/api/staff/voice'); occupancy = Object.fromEntries(rooms.map(r => [r.id, r.peers])); renderVoiceLists(); }
+    catch (e) {}
     finally { roomsBusy = false; if (roomsAgain) loadVoiceRooms(true); }
   }
   window.addEventListener('pagehide', () => { if (voice.room) leaveVoice(true); });
+  window.addEventListener('beforeunload', e => { if (voice.room) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---------- start ----------
   (async () => {
@@ -615,19 +899,20 @@
     if (!data.session) return location.replace('/login?next=%2Fstaff');
     token = data.session.access_token;
     try { me = await storeApi('/api/staff/me'); }
-    catch (e) { $('#app').innerHTML = `<div class="center-msg">${esc(e.message)}</div>`; return; }
-    if (!me.staff) { $('#app').innerHTML = '<div class="center-msg"><div><h2 style="color:var(--text)">เฉพาะพนักงาน</h2><p>บัญชีนี้ยังไม่มีตำแหน่งในบริษัท ติดต่อฝ่ายทรัพยากรบุคคลเพื่อขอสิทธิ์</p><a class="btn" href="/">กลับหน้าแรก</a></div></div>'; return; }
+    catch (e) { $('#app').innerHTML = `<div class="boot">${esc(e.message)}</div>`; return; }
+    if (!me.staff) { $('#app').innerHTML = `<div class="boot"><div class="boot-card">${ICONS.logo}<h2>เฉพาะพนักงาน</h2><p>บัญชีนี้ยังไม่มีตำแหน่งในบริษัท ติดต่อแผนกทรัพยากรบุคคลเพื่อขอสิทธิ์</p><a class="btn" href="/">กลับหน้าแรก</a></div></div>`; return; }
     layout();
     try { await reloadMembers(); } catch (e) {}
-    const start = new URLSearchParams(location.search).get('tab');
-    if (['attend', 'submit', 'manage'].includes(start) && document.querySelector(`[data-tab="${start}"]`)) setTab(start); else setTab('chat');
+    const legacy = new URLSearchParams(location.search).get('tab');
+    if (legacy && !location.hash) history.replaceState(null, '', '/staff#' + legacy);
+    route();
     loadSubs().catch(() => {});
+    loadAtt().catch(() => {});
     loadVoiceRooms();
-    setInterval(poll, 3000);
     setInterval(pollSubs, 10000);
     setInterval(loadVoiceRooms, 4000);
     setupRealtime();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); pollSubs(); loadVoiceRooms(); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollChat(); pollSubs(); loadVoiceRooms(); } });
   })();
 })();
 </script>
