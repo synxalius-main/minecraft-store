@@ -673,3 +673,47 @@ html[data-theme="light"] .aurora i{opacity:.12}
 .hero > :not(.aurora){position:relative;z-index:1}
 @media (max-width:768px){.aurora i{width:34vmax;height:34vmax}.aurora i:nth-child(3){display:none}}
 @media (prefers-reduced-motion:reduce){.grad-text,.aurora i{animation:none!important}}
+
+/* ---------- org chart: pan / zoom canvas ---------- */
+.org-map{position:relative;margin-top:44px;height:clamp(460px,74vh,880px);border:1px solid var(--line);background-color:var(--s1,var(--panel));background-image:radial-gradient(circle,color-mix(in srgb,var(--muted) 34%,transparent) 1px,transparent 1.3px);background-size:24px 24px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;outline:none;overscroll-behavior:contain}
+.org-map:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.org-map.grabbing{cursor:grabbing}
+.org-map.is-full{position:fixed;inset:0;z-index:300;height:auto;margin:0;border:0}
+html.om-lock,html.om-lock body{overflow:hidden}
+.org-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.org-stage.smooth{transition:transform .32s cubic-bezier(.2,.7,.2,1)}
+.org-map .org{position:relative;margin:0;width:1280px;padding:40px 48px 56px;box-sizing:border-box}
+.org-map:not(.on) .org{width:auto}
+.org-links{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:0;animation:omIn .8s .45s ease backwards}
+.org-map .org > *{position:relative;z-index:1}
+/* fixed desktop layout inside the canvas, whatever the screen size; lines come from the SVG */
+.org-map .org-line{height:64px;background:none}
+.org-map .seat{width:280px}
+.org-map .seat.top{width:320px}
+.org-map .org-level.board .seat{width:240px}
+.org-map .exec-block{max-width:none;width:100%}
+.org-map .wings{grid-template-columns:repeat(3,minmax(0,1fr))!important;max-width:none;padding-top:72px}
+.org-map .wing::before,.org-map .wing::after,.org-map .dept-card::before{display:none!important}
+.org-map .wing + .wing{margin-top:0}
+.org-map .wing-depts{border-left:0;margin-left:0;padding:22px 0 0 40px;gap:16px}
+.org-map .wing-h{background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 22%,var(--panel)),color-mix(in srgb,var(--accent-2) 18%,var(--panel)));color:var(--text);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line))}
+.org-map .seat.top{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent),0 18px 50px -20px color-mix(in srgb,var(--accent) 45%,transparent)}
+.org-map .seat,.org-map .dept-card,.org-map .exec-block{transition:border-color .2s,box-shadow .2s}
+.org-map .seat:hover,.org-map .dept-card:hover{border-color:color-mix(in srgb,var(--accent) 60%,var(--line))}
+.l-base{fill:none;stroke:var(--line-2);stroke-width:1.5}
+.l-flow{fill:none;stroke:var(--c);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:18 170;stroke-dashoffset:188;animation:omFlow 2.6s linear infinite;animation-delay:var(--d,0s);filter:drop-shadow(0 0 4px var(--c))}
+@keyframes omFlow{from{stroke-dashoffset:188}to{stroke-dashoffset:0}}
+@keyframes omIn{from{opacity:0}}
+.om-ctl{position:absolute;right:14px;bottom:14px;z-index:5;display:flex;align-items:center;gap:2px;padding:4px;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line-2);box-shadow:0 10px 30px -12px rgba(0,0,0,.45);cursor:default}
+.om-ctl button{display:grid;place-items:center;min-width:38px;height:38px;padding:0 8px;background:none;border:0;color:var(--text);cursor:pointer;font:inherit;font-size:.8rem;font-family:var(--mono)}
+.om-ctl button:hover{background:var(--panel-2);color:var(--accent)}
+.om-ctl button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.om-ctl svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.om-ctl .om-pct{min-width:58px;color:var(--muted)}
+.om-ctl i{width:1px;height:22px;background:var(--line-2);margin:0 4px}
+.om-ctl .i-close,.org-map.is-full .om-ctl .i-open{display:none}
+.org-map.is-full .om-ctl .i-close{display:inline}
+.om-hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:4;padding:8px 14px;font-size:.8rem;color:var(--muted);background:color-mix(in srgb,var(--panel) 85%,transparent);border:1px solid var(--line);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);pointer-events:none;white-space:nowrap;transition:opacity .4s,transform .4s}
+.om-hint.gone{opacity:0;transform:translate(-50%,8px)}
+@media (max-width:640px){.org-map{height:calc(100svh - 190px);min-height:420px;margin-left:calc(clamp(20px,4vw,48px) * -1);margin-right:calc(clamp(20px,4vw,48px) * -1);border-left:0;border-right:0}.om-hint{font-size:.74rem;bottom:12px}.om-ctl{right:10px;top:10px;bottom:auto}.om-ctl button{min-width:36px;height:36px}.om-ctl .om-pct{min-width:48px}}
+@media (prefers-reduced-motion:reduce){.l-flow{animation:none;stroke-dasharray:none;opacity:.35;filter:none}.org-stage.smooth{transition:none}}
