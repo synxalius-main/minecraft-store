@@ -34,18 +34,84 @@
 </header>
 
 <main>
-  <section class="hero">
+  <!-- Signed in: a personal hub with balances and shortcuts -->
+  <section class="hub" data-member>
+    <div class="wrap">
+      <div class="hub-head">
+        <div class="avatar" id="hAvatar"></div>
+        <div>
+          <h1 id="hHello">สวัสดี</h1>
+          <div class="sub" id="hSub">ยินดีต้อนรับกลับ</div>
+        </div>
+        <div class="actions">
+          <a class="btn btn-white" href="/shop" data-icon="bag">ไปที่ร้านค้า</a>
+          <a class="btn" href="/account" data-icon="user">บัญชีของฉัน</a>
+        </div>
+      </div>
+
+      <div class="hub-stats">
+        <a class="hub-stat" href="/shop#wallet"><small data-icon="wallet">MC Wallet</small><b id="sWallet"><span class="skel"></span></b><em>แตะเพื่อเติมเงิน</em></a>
+        <a class="hub-stat" href="/shop#library"><small data-icon="book">คลังของฉัน</small><b id="sLib"><span class="skel"></span></b><em>แอดออนที่ซื้อแล้ว</em></a>
+        <a class="hub-stat" href="/shop#receipts"><small data-icon="receipt">ใบเสร็จ</small><b id="sRc"><span class="skel"></span></b><em>ดูประวัติการซื้อ</em></a>
+        <a class="hub-stat" href="/shop#voice"><small data-icon="mic">ProxVoice</small><b class="sm" id="sVoice"><span class="skel"></span></b><em>คุยเสียงในเกม</em></a>
+      </div>
+
+      <div class="staff-strip" data-staff>
+        <span class="ico" data-icon="brief"></span>
+        <div><b>พื้นที่พนักงาน</b><small id="sPos">แชท ส่งงาน เข้างาน และห้องคุยเสียง</small></div>
+        <a class="btn btn-white" href="/staff" data-icon="arrow">เข้าพื้นที่พนักงาน</a>
+      </div>
+
+      <p class="sec-title">ทางลัด</p>
+      <div class="actions-grid">
+        <a class="act primary" href="/shop"><span class="ico" data-icon="bag"></span><span><b>ร้านค้า</b><small>เลือกซื้อแอดออนใหม่</small></span></a>
+        <a class="act" href="/shop#library"><span class="ico" data-icon="book"></span><span><b>คลังของฉัน</b><small>ดาวน์โหลดไฟล์ที่ซื้อ</small></span></a>
+        <a class="act" href="/shop#wallet"><span class="ico" data-icon="wallet"></span><span><b>เติมเงิน</b><small>เติม MC Wallet</small></span></a>
+        <a class="act" href="/shop#voice"><span class="ico" data-icon="mic"></span><span><b>ProxVoice</b><small>ระบบเสียงในเกม</small></span></a>
+        <a class="act" href="/shop#receipts"><span class="ico" data-icon="receipt"></span><span><b>ใบเสร็จ</b><small>ประวัติการสั่งซื้อ</small></span></a>
+        <a class="act" href="/account"><span class="ico" data-icon="user"></span><span><b>บัญชีของฉัน</b><small>ชื่อ การเชื่อมบัญชี</small></span></a>
+        <a class="act" href="/team"><span class="ico" data-icon="tree"></span><span><b>แผนผังองค์กร</b><small>ทีมงาน Worlex</small></span></a>
+        <a class="act" data-discord-invite href="#" target="_blank" rel="noopener"><span class="ico" data-icon="discord"></span><span><b>Discord</b><small>เข้าร่วมชุมชน</small></span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="hero" data-guest>
     <div class="hero-copy">
       <p class="eyebrow">Minecraft Bedrock Studio</p>
       <h1>เราสร้าง<br>โลก <em>ให้ผู้เล่น</em></h1>
       <p class="lead">แอดออน แมพ และเครื่องมือสำหรับ Minecraft Bedrock ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด พร้อมระบบเสียงในเกมที่ใช้บัญชีเดียวกันทั้งหมด</p>
       <div class="hero-cta">
         <a class="btn btn-white" data-store-link="/shop" data-icon="arrow">ไปที่ร้านค้า</a>
-        <a class="btn" href="/login" data-icon="discord" data-guest>เข้าสู่ระบบด้วย Discord</a>
-        <a class="btn" href="/account" data-icon="user" data-member>บัญชีของฉัน</a>
+        <a class="btn" href="/login" data-icon="discord">เข้าสู่ระบบด้วย Discord</a>
       </div>
     </div>
     <div class="hero-art"><canvas data-scene="columns" data-cell="5" data-seed="11" aria-hidden="true"></canvas></div>
+  </section>
+
+  <!-- Guests: what you can do here, one tap each -->
+  <section class="quick" data-guest>
+    <div class="wrap">
+      <p class="sec-title">เริ่มต้นใช้งาน</p>
+      <div class="actions-grid">
+        <a class="act primary" href="/shop"><span class="ico" data-icon="bag"></span><span><b>เลือกซื้อแอดออน</b><small>ดูสินค้าทั้งหมดในร้าน</small></span></a>
+        <a class="act" href="/shop#voice"><span class="ico" data-icon="mic"></span><span><b>ProxVoice</b><small>คุยเสียงตามระยะในเกม</small></span></a>
+        <a class="act" href="/login"><span class="ico" data-icon="user"></span><span><b>เข้าสู่ระบบ</b><small>Discord หรือ Google</small></span></a>
+        <a class="act" href="/team"><span class="ico" data-icon="tree"></span><span><b>แผนผังองค์กร</b><small>รู้จักทีมงาน</small></span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="products-sec">
+    <div class="wrap">
+      <p class="sec-title">มาใหม่ในร้าน <a href="/shop">ดูทั้งหมด →</a></p>
+      <div class="prod-row" id="newest">
+        <div class="prod skel-card"><div class="pimg"></div><div class="pbody"></div></div>
+        <div class="prod skel-card"><div class="pimg"></div><div class="pbody"></div></div>
+        <div class="prod skel-card"><div class="pimg"></div><div class="pbody"></div></div>
+        <div class="prod skel-card"><div class="pimg"></div><div class="pbody"></div></div>
+      </div>
+    </div>
   </section>
 
   <section class="section" id="products">
@@ -110,5 +176,46 @@
 <script src="/assets/config.js"></script>
 <script src="/assets/app.js"></script>
 <script src="/assets/art.js"></script>
+<script>
+(function () {
+  const { sb, $, esc, storeApi } = App;
+  const baht = n => '฿' + Number(n || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const set = (id, html) => { const el = $('#' + id); if (el) el.innerHTML = html; };
+
+  // Newest products (public, cached by the API).
+  fetch('/api/products?limit=4&sort=new').then(r => r.json()).then(d => {
+    const items = d.items || [];
+    $('#newest').innerHTML = items.length ? items.map(p => `
+      <a class="prod" href="/shop?product=${encodeURIComponent(p.id)}">
+        <div class="pimg">${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="" loading="lazy">` : ''}</div>
+        <div class="pbody"><b>${esc(p.name)}</b><span><span>${esc(p.category || '')}</span><span class="price">${Number(p.price) > 0 ? '฿' + Number(p.price).toLocaleString('th-TH') : 'ฟรี'}</span></span></div>
+      </a>`).join('') : '<p class="muted">ยังไม่มีสินค้า</p>';
+  }).catch(() => { $('.products-sec').hidden = true; });
+
+  async function hub() {
+    if (!sb) return;
+    const { data } = await sb.auth.getSession();
+    const u = data.session?.user; if (!u) return;
+    const m = u.user_metadata || {};
+    const name = m.username || m.custom_claims?.global_name || m.full_name || m.name || (u.email || '').split('@')[0] || 'ผู้ใช้';
+    const pic = m.avatar_url || m.picture;
+    const hr = new Date().getHours();
+    $('#hHello').textContent = `${hr < 12 ? 'สวัสดีตอนเช้า' : hr < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'}, ${name}`;
+    $('#hAvatar').innerHTML = pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase());
+    const [wallet, lib, rc, voice, staff] = await Promise.allSettled([
+      storeApi('/api/wallet'), storeApi('/api/user/library'), storeApi('/api/receipts'), storeApi('/api/voice/me'), storeApi('/api/staff/me')
+    ]);
+    set('sWallet', wallet.status === 'fulfilled' ? baht(wallet.value.balance) : '–');
+    set('sLib', lib.status === 'fulfilled' ? lib.value.length + ' ชิ้น' : '–');
+    set('sRc', rc.status === 'fulfilled' ? rc.value.length + ' ใบ' : '–');
+    set('sVoice', voice.status === 'fulfilled' ? (voice.value.premium ? 'Premium' : 'ฟรี') : '–');
+    const st = staff.status === 'fulfilled' ? staff.value.staff : null;
+    document.documentElement.classList.toggle('is-staff', !!st);
+    if (st) { set('sPos', esc(st.positionTh) + ' · แชท ส่งงาน เข้างาน'); $('#hSub').textContent = st.positionTh; }
+  }
+  document.addEventListener('DOMContentLoaded', hub);
+  sb?.auth.onAuthStateChange((e) => { if (e === 'SIGNED_IN') hub(); });
+})();
+</script>
 </body>
 </html>

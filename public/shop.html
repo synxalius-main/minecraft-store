@@ -4212,6 +4212,9 @@ async function initAuth() {
       history.replaceState(null, '', location.pathname + location.search);
       which === '#privacy' ? openPrivacyModal() : openTermsModal();
     }
+    // Shortcuts from the company home page.
+    const jump = { '#library': () => tabGo('profile'), '#account': () => tabGo('account'), '#receipts': () => currentUser ? openReceipts() : openAuthModal(), '#wallet': () => currentUser ? openWalletModal() : openAuthModal() }[location.hash];
+    if (jump) { history.replaceState(null, '', location.pathname + location.search); jump(); }
   })();
   
   if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
