@@ -151,10 +151,11 @@
     box.innerHTML = `
       <div class="earn-h"><h2>ส่วนแบ่งรายได้ของฉัน</h2>${e.admin ? '<a class="btn btn-sm" href="/staff#revenue" data-icon="arrow">จัดการส่วนแบ่งทั้งหมด</a>' : ''}</div>
       <div class="stats earn-stats">
-        <div class="stat"><small>คงเหลือรอโอน</small><b id="eBal">${baht(e.balance)}</b></div>
+        <div class="stat"><small>รอยืนยันรับเงิน</small><b id="eBal">${baht(e.balance)}</b></div>
         <div class="stat"><small>รับทั้งหมด</small><b>${baht(e.earned)}</b></div>
-        <div class="stat"><small>โอนเข้าบัญชีแล้ว</small><b>${baht(e.paid)}</b></div>
+        <div class="stat"><small>ยืนยันแล้ว</small><b>${baht(e.paid)}</b></div>
       </div>
+      ${e.balance > 0 ? `<div class="earn-confirm"><span>เงินจากลูกค้าเข้าบัญชีร้านโดยตรงอยู่แล้ว กดยืนยันเมื่อเห็นยอดเข้าบัญชี</span><button class="btn btn-white btn-sm" id="confirmBtn" data-icon="check">ยืนยันรับเงินแล้ว ${baht(e.balance)}</button></div><p class="msg" id="confMsg" style="text-align:left"></p>` : ''}
       <div class="earn-grid">
         <div>
           <h3>บัญชีรับเงิน</h3>
@@ -165,20 +166,32 @@
             <button class="btn btn-white">${a ? 'อัปเดตบัญชี' : 'บันทึกบัญชี'}</button>
           </form>
           <p class="msg" id="accMsg" style="text-align:left"></p>
-          <p class="note">ส่วนแบ่งจากยอดขายเข้ากระเป๋านี้อัตโนมัติ เจ้าของเว็บหรือประธานจะโอนเข้าบัญชีนี้ และคุณจะได้รับแจ้งเตือนเมื่อโอนแล้ว</p>
+          <p class="note">ส่วนแบ่งจากยอดขายเข้ากระเป๋านี้อัตโนมัติ ส่วนของคุณกดยืนยันรับเงินได้เลย ส่วนของบริษัทให้โอนเข้าบัญชีบริษัทแล้วแนบสลิปในพื้นที่พนักงาน</p>
           <h3>แอดออนของฉัน</h3>
           ${e.products.length ? `<div class="rows">${e.products.map(p => `<div class="row"><span>${esc(p.name)}</span><b class="mono">${p.pct}% · ${baht(p.price * p.pct / 100)}/ชิ้น</b></div>`).join('')}</div>` : '<p class="note">ยังไม่มีแอดออนที่เป็นเจ้าของ</p>'}
         </div>
         <div>
           <h3>รายการล่าสุด</h3>
           ${[...e.ledger.map(l => ({ at: l.at, t: esc(l.product || 'สินค้า'), s: `${l.pct}% ของ ${baht(l.sale)}`, v: '+' + baht(l.amount), pos: true })),
-             ...e.payouts.map(p => ({ at: p.at, t: 'โอนเข้าบัญชี', s: `${esc(p.bank || '')} ${esc(p.accountNo || '')}${p.reference ? ' · อ้างอิง ' + esc(p.reference) : ''}`, v: '−' + baht(p.amount) }))]
+             ...e.payouts.map(p => ({ at: p.at, t: p.kind === 'confirm' ? 'ยืนยันรับเงินแล้ว' : 'โอนเข้าบัญชี', s: p.kind === 'confirm' ? esc(p.note || '') : `${esc(p.bank || '')} ${esc(p.accountNo || '')}${p.reference ? ' · อ้างอิง ' + esc(p.reference) : ''}`, v: '−' + baht(p.amount) }))]
             .sort((x, y) => new Date(y.at) - new Date(x.at)).slice(0, 30)
             .map(r => `<div class="earn-row"><div><b>${r.t}</b><small>${r.s} · ${when(r.at)}</small></div><b class="mono${r.pos ? ' pos' : ''}">${r.v}</b></div>`).join('') || '<p class="note">ยังไม่มียอดขาย</p>'}
         </div>
       </div>`;
     fillIcons(box);
     if (location.hash === '#earnings') box.scrollIntoView({ behavior: 'smooth' });
+    $('#confirmBtn')?.addEventListener('click', async ev => {
+      const btn = ev.currentTarget, m = $('#confMsg');
+      if (!confirm(`ยืนยันว่าได้รับเงิน ${baht(e.balance)} เข้าบัญชีแล้ว?`)) return;
+      btn.disabled = true;
+      try {
+        const { data } = await sb.auth.getSession();
+        const res = await fetch(S.STORE_URL + '/api/revenue/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` }, body: '{}' });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || body.success === false) throw new Error(body.message || 'ยืนยันไม่สำเร็จ');
+        await loadEarnings();
+      } catch (x) { m.className = 'msg err'; m.textContent = x.message; btn.disabled = false; }
+    });
     $('#accForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       const f = ev.target, m = $('#accMsg'), btn = f.querySelector('button');

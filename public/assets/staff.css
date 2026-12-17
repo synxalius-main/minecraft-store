@@ -539,3 +539,7 @@ a.card:hover,.meet-card:hover,.vroom:hover{transform:translateY(-2px);box-shadow
   .ws-top-r{gap:4px}
   .ws-top-r .theme-toggle{width:32px;height:32px}
 }
+.wallet-how{display:flex;gap:6px;align-items:flex-start;margin:0;font-size:.76rem;line-height:1.5}
+.wallet-how .ic{flex:none;margin-top:2px}
+.rev-row b .pill{margin-left:6px;font-weight:400;font-size:.62rem;padding:1px 6px;vertical-align:middle}
+.rev-row b .pill.kind-slip{border-color:var(--ok);color:var(--ok)}

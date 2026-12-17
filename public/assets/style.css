@@ -595,3 +595,4 @@ header.nav{view-transition-name:site-nav}
 .pf-grid input:focus{border-color:var(--white)}
 .pf-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 @media (max-width:600px){.pf-grid{grid-template-columns:1fr}.pf-actions .btn{flex:1}}
+.earn-confirm{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0 4px;padding:12px 14px;border:1px solid var(--line-2);background:var(--panel-2);font-size:.84rem;color:var(--muted)}

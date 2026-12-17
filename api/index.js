@@ -251,15 +251,15 @@ function maskedNumberMatches(masked, full) {
   });
 }
 
-function receiverMatches(receiver) {
+function receiverMatches(receiver, accounts = RECEIVER_ACCOUNTS, names = RECEIVER_NAMES) {
   if (!receiver) return false;
   const numbers = [receiver.account?.value, receiver.proxy?.value].filter(Boolean);
-  const numberOk = numbers.some(n => RECEIVER_ACCOUNTS.some(acc => maskedNumberMatches(n, acc)));
+  const numberOk = numbers.some(n => accounts.some(acc => maskedNumberMatches(n, acc)));
   if (!numberOk) return false;
-  if (!RECEIVER_NAMES.length) return true;
-  const names = [receiver.name, receiver.displayName]
+  if (!names.length) return true;
+  const got = [receiver.name, receiver.displayName]
     .filter(Boolean).map(s => String(s).toLowerCase().replace(/\s+/g, ' '));
-  return names.some(n => RECEIVER_NAMES.some(want => n.includes(want) || want.includes(n)));
+  return got.some(n => names.some(want => n.includes(want) || want.includes(n)));
 }
 
 // ==========================================
@@ -402,17 +402,17 @@ class HttpError extends Error {
 }
 
 // Verifies a slip image with SlipOK and returns { transRef, amount }. Throws HttpError on any failure.
-async function verifySlip(file, expectedAmount) {
+// Read a slip with SlipOK. With expectedAmount, SlipOK also checks the amount. Returns SlipOK's data.
+async function readSlip(file, expectedAmount = null) {
   // Trimmed: a key pasted on a phone often carries a trailing space or newline.
   const branchId = String(process.env.SLIPOK_BRANCH_ID || '').trim(), apiKey = String(process.env.SLIPOK_API_KEY || '').trim();
   if (!branchId || !apiKey) throw new HttpError(503, 'PromptPay verification is not configured.');
-  if (!RECEIVER_ACCOUNTS.length) throw new HttpError(503, 'Receiving account is not configured (SLIP_RECEIVER_ACCOUNTS).');
   if (!file?.mimetype?.startsWith('image/')) throw new HttpError(400, 'Slip must be an image.');
 
   const formData = new FormData();
   formData.append('files', new Blob([file.buffer], { type: file.mimetype }), 'slip.jpg');
   formData.append('log', 'true');
-  formData.append('amount', expectedAmount.toFixed(2));
+  if (expectedAmount != null) formData.append('amount', expectedAmount.toFixed(2));
 
   const response = await fetch(`https://api.slipok.com/api/line/apikey/${branchId}`, {
     method: 'POST', headers: { 'x-authorization': apiKey }, body: formData
@@ -425,8 +425,12 @@ async function verifySlip(file, expectedAmount) {
     }
     throw new HttpError(400, result?.message || 'Slip verification failed.');
   }
+  return result.data;
+}
 
-  const data = result.data;
+async function verifySlip(file, expectedAmount) {
+  if (!RECEIVER_ACCOUNTS.length) throw new HttpError(503, 'Receiving account is not configured (SLIP_RECEIVER_ACCOUNTS).');
+  const data = await readSlip(file, expectedAmount);
   if (toSatang(data.amount) !== toSatang(expectedAmount)) {
     throw new HttpError(400, `ยอดในสลิปไม่ตรง (ต้องโอน ฿${expectedAmount.toFixed(2)})`);
   }
@@ -2834,7 +2838,7 @@ const holderName = (h, names) => h === COMPANY_HOLDER ? 'บริษัท Worl
 const maskAcc = (no) => no ? no.replace(/\d(?=[\d-]{4})/g, '•') : '';
 const accountOut = (a, full) => a ? { bank: a.bank, accountNo: full ? a.account_no : maskAcc(a.account_no), accountName: a.account_name, updatedAt: a.updated_at } : null;
 const ledgerOut = (l) => ({ id: l.id, at: l.created_at, product: l.product_name, buyer: l.buyer_name, sale: money(l.sale_amount), pct: Number(l.pct), amount: money(l.amount), kind: l.kind, holder: l.holder });
-const payoutOut = (p) => ({ id: p.id, at: p.created_at, holder: p.holder, amount: money(p.amount), bank: p.bank, accountNo: p.account_no, accountName: p.account_name, reference: p.reference, note: p.note, by: p.paid_by_name });
+const payoutOut = (p) => ({ id: p.id, at: p.created_at, holder: p.holder, kind: p.kind || 'manual', amount: money(p.amount), bank: p.bank, accountNo: p.account_no, accountName: p.account_name, reference: p.reference, note: p.note, by: p.paid_by_name });
 async function balanceOf(holder) {
   const { data, error } = await supabase.rpc('revenue_balances');
   if (error) throw error;
@@ -2967,19 +2971,11 @@ app.post('/api/revenue/payouts', requireAuth, requireRevenueAdmin, async (req, r
     let reference = String(req.body?.reference || '').trim().slice(0, 100);
     const note = String(req.body?.note || '').trim().slice(0, 300);
     const viaOmise = req.body?.via === 'omise';
+    if (holder === COMPANY_HOLDER && !viaOmise) throw new HttpError(400, 'ส่วนแบ่งบริษัทต้องยืนยันด้วยสลิปการโอนเข้าบัญชีบริษัท');
     let recipient = null;
     if (viaOmise && toSatang(amount) < OMISE_MIN_SATANG) throw new HttpError(400, `โอนผ่าน Omise ได้ขั้นต่ำ ฿${OMISE_MIN_SATANG / 100}`);
     if (viaOmise) recipient = await omiseRecipientFor(holder);
-    const { data, error } = await supabase.rpc('revenue_payout', {
-      p_holder: holder, p_amount: amount, p_reference: reference, p_note: note, p_paid_by: req.user.id, p_paid_by_name: nameFromUser(req.user)
-    });
-    if (error) {
-      const m = String(error.message || '');
-      if (m.includes('INSUFFICIENT')) throw new HttpError(409, 'ยอดในกระเป๋าไม่พอ');
-      if (m.includes('NO_ACCOUNT')) throw new HttpError(409, 'กระเป๋านี้ยังไม่มีเลขบัญชีรับเงิน');
-      if (m.includes('BAD_AMOUNT')) throw new HttpError(400, 'จำนวนเงินไม่ถูกต้อง');
-      throw error;
-    }
+    const data = await settleWallet(holder, amount, viaOmise ? 'omise' : 'manual', reference, note, req.user);
     if (viaOmise) {
       // The payout row reserves the money first; it is removed again if Omise refuses the transfer.
       try {
@@ -2996,6 +2992,76 @@ app.post('/api/revenue/payouts', requireAuth, requireRevenueAdmin, async (req, r
     }
     res.json({ success: true, ...data, reference: reference || null, via: viaOmise ? 'omise' : 'manual' });
   } catch (error) { sendError(res, error, 'Could not record the payout.'); }
+});
+
+// Take money out of a wallet's balance (one row in revenue_payouts). kind: manual | omise | confirm | slip.
+async function settleWallet(holder, amount, kind, reference, note, user) {
+  const { data, error } = await supabase.rpc('revenue_settle', {
+    p_holder: holder, p_amount: amount, p_kind: kind, p_reference: reference || '', p_note: note || '', p_paid_by: user.id, p_paid_by_name: nameFromUser(user)
+  });
+  if (error) {
+    const m = String(error.message || '');
+    if (m.includes('INSUFFICIENT')) throw new HttpError(409, 'ยอดในกระเป๋าไม่พอ');
+    if (m.includes('NO_ACCOUNT')) throw new HttpError(409, 'กระเป๋านี้ยังไม่มีเลขบัญชีรับเงิน');
+    if (m.includes('BAD_AMOUNT')) throw new HttpError(400, 'จำนวนเงินไม่ถูกต้อง');
+    throw error;
+  }
+  return data;
+}
+
+// An add-on owner's share: sale money already lands in the shop owner's own account, so the owner of the wallet
+// (or the owner/president for them) only confirms they have it. No transfer, no bank account needed.
+app.post('/api/revenue/confirm', requireAuth, async (req, res) => {
+  try {
+    const holder = String(req.body?.holder || req.user.id);
+    if (holder === COMPANY_HOLDER) throw new HttpError(400, 'ส่วนแบ่งบริษัทต้องยืนยันด้วยสลิปการโอนเข้าบัญชีบริษัท');
+    if (!UUID_RE.test(holder)) throw new HttpError(400, 'กระเป๋าไม่ถูกต้อง');
+    if (holder !== req.user.id && !(await isRevenueAdmin(req.user.id))) throw new HttpError(403, 'ยืนยันได้เฉพาะกระเป๋าของตัวเอง');
+    const bal = await balanceOf(holder);
+    const amount = req.body?.amount == null || req.body.amount === '' ? bal.balance : money(req.body.amount);
+    if (!(amount > 0)) throw new HttpError(409, 'ไม่มียอดค้างให้ยืนยัน');
+    const note = String(req.body?.note || '').trim().slice(0, 300) || 'ยืนยันว่าได้รับเงินแล้ว';
+    const data = await settleWallet(holder, amount, 'confirm', '', note, req.user);
+    res.json({ success: true, ...data, amount });
+  } catch (error) { sendError(res, error, 'Could not confirm the payment.'); }
+});
+
+// The company's share: the add-on owner transfers it to the company account, then the company side uploads the
+// slip. SlipOK reads it; the receiver must be the company's payout account (or COMPANY_SLIP_ACCOUNTS), and the
+// amount comes off the company wallet. A slip can be used only once.
+const COMPANY_SLIP_ACCOUNTS = String(process.env.COMPANY_SLIP_ACCOUNTS || '').split(',').map(x => x.replace(/\D/g, '')).filter(x => x.length >= 4);
+async function companyReceiverAccounts() {
+  const { data, error } = await supabase.from('payout_accounts').select('account_no, account_name').eq('holder', COMPANY_HOLDER).maybeSingle();
+  if (error) throw error;
+  const nums = [...COMPANY_SLIP_ACCOUNTS];
+  const own = String(data?.account_no || '').replace(/\D/g, '');
+  if (own.length >= 4) nums.push(own);
+  return [...new Set(nums.flatMap(accountVariants))];
+}
+app.post('/api/revenue/company-slip', requireAuth, requireRevenueAdmin, upload.single('slip'), async (req, res) => {
+  try {
+    if (!req.file) throw new HttpError(400, 'แนบรูปสลิปการโอน');
+    const accounts = await companyReceiverAccounts();
+    if (!accounts.length) throw new HttpError(409, 'ใส่เลขบัญชีรับเงินของบริษัทก่อน (กระเป๋าบริษัท → ใส่เลขบัญชี)');
+    const slip = await readSlip(req.file);
+    if (!receiverMatches(slip.receiver, accounts, [])) throw new HttpError(400, 'บัญชีผู้รับในสลิปไม่ใช่บัญชีของบริษัท');
+    const transRef = String(slip.transRef || '').trim();
+    if (!transRef) throw new HttpError(400, 'อ่านเลขอ้างอิงในสลิปไม่ได้ ลองรูปอื่น');
+    const amount = money(slip.amount);
+    if (!(amount > 0)) throw new HttpError(400, 'อ่านยอดเงินในสลิปไม่ได้');
+    const bal = await balanceOf(COMPANY_HOLDER);
+    if (amount > bal.balance) throw new HttpError(409, `ยอดในสลิป ฿${amount.toFixed(2)} มากกว่ายอดที่บริษัทรอรับ ฿${bal.balance.toFixed(2)}`);
+    await claimSlip(transRef, req.user.id, 'company_share', amount);
+    const sender = String(slip.sender?.displayName || slip.sender?.name || '').slice(0, 80);
+    const note = [sender && `โอนโดย ${sender}`, String(req.body?.note || '').trim().slice(0, 200)].filter(Boolean).join(' · ') || 'ยืนยันด้วยสลิป';
+    let data;
+    try { data = await settleWallet(COMPANY_HOLDER, amount, 'slip', transRef, note, req.user); }
+    catch (e) { await releaseSlip(transRef); throw e; }
+    if (OWNER_USER_ID && OWNER_USER_ID !== req.user.id) {
+      sendPush(OWNER_USER_ID, { title: 'บริษัทยืนยันรับส่วนแบ่งแล้ว', body: `฿${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} ตรวจสลิปผ่านแล้ว`, url: '/staff#revenue', tag: 'revenue-company' }).catch(() => {});
+    }
+    res.json({ success: true, ...data, amount, reference: transRef, sender: sender || null });
+  } catch (error) { sendError(res, error, 'Could not verify the slip.'); }
 });
 
 // ---------- Site settings (edited from the staff portal, no database table needed) ----------

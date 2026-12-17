@@ -35,7 +35,7 @@
   async function api(path, opts = {}) {
     const { data } = await sb.auth.getSession();
     token = data.session?.access_token || token;
-    const res = await fetch(path, { ...opts, cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+    const res = await fetch(path, { ...opts, cache: 'no-store', headers: { ...(opts.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || body.success === false) { const e = new Error(body.message || `HTTP ${res.status}`); e.status = res.status; throw e; }
     return body;
@@ -944,7 +944,7 @@
   let rev = null;
   async function showRevenue() {
     view = 'revenue'; markNav('revenue');
-    setHead('ส่วนแบ่งรายได้', 'ยอดขายแบ่งอัตโนมัติทุกครั้ง · เจ้าของเว็บ 70% · บริษัท 30%');
+    setHead('ส่วนแบ่งรายได้', 'ยอดขายแบ่งอัตโนมัติ · เจ้าของแอดออนกดยืนยันรับเงิน · ส่วนของบริษัทยืนยันด้วยสลิปการโอน');
     $('#vBody').innerHTML = `<div class="rev-stats">${'<div class="skel" style="height:96px"></div>'.repeat(3)}</div><div class="skel" style="height:220px"></div>`;
     try { rev = await api('/api/revenue/admin'); }
     catch (e) { $('#vBody').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
@@ -955,11 +955,16 @@
     return `<article class="card wallet-card${w.company ? ' company' : ''}">
       <div class="wallet-top">${w.company ? `<span class="av sys-av">${ic('store', 'xs')}</span>` : avatar(w.name)}<div class="grow"><b>${esc(w.name)}</b><small class="muted">${w.company ? 'กระเป๋าบริษัท' : 'กระเป๋าเจ้าของเว็บ'} · ${w.sales} รายการ</small></div></div>
       <div class="wallet-bal"><small>คงเหลือ</small><b class="mono">${baht(w.balance)}</b></div>
-      <div class="wallet-sub"><span>รับทั้งหมด <b class="mono">${baht(w.earned)}</b></span><span>โอนแล้ว <b class="mono">${baht(w.paid)}</b></span></div>
+      <div class="wallet-sub"><span>รับทั้งหมด <b class="mono">${baht(w.earned)}</b></span><span>ยืนยันแล้ว <b class="mono">${baht(w.paid)}</b></span></div>
       <div class="wallet-acc">${a ? `${ic('wallet', 'xs')}<span><b>${esc(a.bank)}</b> · <span class="mono">${esc(a.accountNo)}</span><br><small class="muted">${esc(a.accountName)}</small></span>` : `${ic('wallet', 'xs')}<span class="muted">ยังไม่มีเลขบัญชีรับเงิน</span>`}</div>
+      ${w.company ? `<p class="wallet-how muted">${ic('bell', 'xs')} เจ้าของแอดออนโอนส่วนนี้เข้าบัญชีบริษัท แล้วแนบสลิปเพื่อยืนยัน ระบบตรวจสลิปกับ SlipOK ให้</p>`
+        : `<p class="wallet-how muted">${ic('bell', 'xs')} เงินขายเข้าบัญชีร้านอยู่แล้ว แค่กดยืนยันว่าได้รับ</p>`}
       <div class="wallet-acts">
         <button class="btn btn-sm" data-wacc="${esc(w.holder)}">${ic('pencil', 'xs')}${a ? 'แก้เลขบัญชี' : 'ใส่เลขบัญชี'}</button>
-        <button class="btn btn-sm btn-white" data-wpay="${esc(w.holder)}" ${!a || w.balance <= 0 ? 'disabled' : ''}>${ic('check', 'xs')}บันทึกการโอน</button>
+        ${w.company
+          ? `<button class="btn btn-sm btn-white" data-wslip ${w.balance <= 0 ? 'disabled' : ''} ${a ? '' : 'disabled title="ใส่เลขบัญชีบริษัทก่อน"'}>${ic('upload', 'xs')}แนบสลิปยืนยัน</button>`
+          : `<button class="btn btn-sm btn-white" data-wconf="${esc(w.holder)}" ${w.balance <= 0 ? 'disabled' : ''}>${ic('check', 'xs')}ยืนยันรับเงินแล้ว</button>`}
+        ${rev.omise && a && w.balance > 0 ? `<button class="btn btn-sm" data-wpay="${esc(w.holder)}">${ic('wallet', 'xs')}โอนผ่าน Omise</button>` : ''}
       </div></article>`;
   }
   function renderRevenue() {
@@ -967,8 +972,8 @@
     $('#vBody').innerHTML = `
       <div class="rev-stats">
         <div class="card rev-stat"><small>ยอดขายที่แบ่งแล้วทั้งหมด</small><b class="mono">${baht(t.earned)}</b></div>
-        <div class="card rev-stat"><small>โอนออกแล้ว</small><b class="mono">${baht(t.paid)}</b></div>
-        <div class="card rev-stat on"><small>คงเหลือรอโอน (ทุกกระเป๋า)</small><b class="mono">${baht(t.balance)}</b></div>
+        <div class="card rev-stat"><small>ยืนยันรับแล้ว</small><b class="mono">${baht(t.paid)}</b></div>
+        <div class="card rev-stat on"><small>รอยืนยัน (ทุกกระเป๋า)</small><b class="mono">${baht(t.balance)}</b></div>
       </div>
       <div class="sec-h"><h2>กระเป๋าเงิน</h2><small class="muted">แยกตามเลขบัญชีรับเงินของแต่ละคน</small></div>
       <div class="wallet-grid">${rev.wallets.map(walletCard).join('')}</div>
@@ -984,13 +989,15 @@
           ${rev.ledger.length ? `<div class="rev-list">${rev.ledger.slice(0, 30).map(l => `<div class="rev-row"><div class="grow"><b>${esc(l.product || 'สินค้า')}</b><small class="muted">${esc(l.holderName)} · ${l.pct}% ของ ${baht(l.sale)} · ${shortDate(l.at)}</small></div><b class="mono pos">+${baht(l.amount)}</b></div>`).join('')}</div>`
             : `<div class="empty">${ic('wallet')}<b>ยังไม่มียอดขาย</b><small>ยอดขายใหม่จะแบ่งเข้ากระเป๋าอัตโนมัติ</small></div>`}
         </section>
-        <section class="card"><div class="card-h"><h2>ประวัติการโอน</h2></div>
-          ${rev.payouts.length ? `<div class="rev-list">${rev.payouts.map(p => `<div class="rev-row"><div class="grow"><b>${esc(p.holderName)}</b><small class="muted">${esc(p.bank || '')} ${esc(p.accountNo || '')} · ${shortDate(p.at)} · โดย ${esc(p.by || '-')}${p.reference ? ` · อ้างอิง ${esc(p.reference)}` : ''}</small>${p.note ? `<small>${esc(p.note)}</small>` : ''}</div><b class="mono">−${baht(p.amount)}</b></div>`).join('')}</div>`
-            : `<div class="empty">${ic('check')}<b>ยังไม่มีการโอน</b><small>กด "บันทึกการโอน" หลังโอนเงินเข้าบัญชีแล้ว</small></div>`}
+        <section class="card"><div class="card-h"><h2>ประวัติการยืนยัน</h2></div>
+          ${rev.payouts.length ? `<div class="rev-list">${rev.payouts.map(p => `<div class="rev-row"><div class="grow"><b>${esc(p.holderName)} <span class="pill kind-${esc(p.kind)}">${PAY_KIND[p.kind] || 'โอน'}</span></b><small class="muted">${p.kind === 'confirm' ? '' : `${esc(p.bank || '')} ${esc(p.accountNo || '')} · `}${shortDate(p.at)} · โดย ${esc(p.by || '-')}${p.reference ? ` · อ้างอิง ${esc(p.reference)}` : ''}</small>${p.note ? `<small>${esc(p.note)}</small>` : ''}</div><b class="mono">−${baht(p.amount)}</b></div>`).join('')}</div>`
+            : `<div class="empty">${ic('check')}<b>ยังไม่มีการยืนยัน</b><small>กด "ยืนยันรับเงินแล้ว" หรือแนบสลิปของบริษัท</small></div>`}
         </section>
       </div>`;
     $$('[data-wacc]').forEach(b => b.addEventListener('click', () => editAccount(rev.wallets.find(w => w.holder === b.dataset.wacc))));
     $$('[data-wpay]').forEach(b => b.addEventListener('click', () => recordPayout(rev.wallets.find(w => w.holder === b.dataset.wpay))));
+    $$('[data-wconf]').forEach(b => b.addEventListener('click', () => confirmShare(rev.wallets.find(w => w.holder === b.dataset.wconf))));
+    $$('[data-wslip]').forEach(b => b.addEventListener('click', () => companySlip(rev.wallets.find(w => w.company))));
     $$('[data-pedit]').forEach(b => b.addEventListener('click', () => editShare(rev.products.find(p => String(p.id) === b.dataset.pedit))));
   }
   function editAccount(w) {
@@ -1018,6 +1025,30 @@
         const via = f.viaOmise?.checked ? 'omise' : 'manual';
         const r = await api('/api/revenue/payouts', { method: 'POST', body: JSON.stringify({ holder: w.holder, amount: Number(f.amount.value), reference: via === 'omise' ? '' : f.reference.value, note: f.note.value, via }) });
         toast(`${via === 'omise' ? 'โอนผ่าน Omise' : 'บันทึกการโอน'} ${baht(f.amount.value)} แล้ว · คงเหลือ ${baht(r.balance)}`); await showRevenue();
+      } });
+  }
+  const PAY_KIND = { confirm: 'ยืนยันรับเงิน', slip: 'สลิปผ่านแล้ว', omise: 'Omise', manual: 'บันทึกการโอน' };
+  function confirmShare(w) {
+    openModal({ title: `ยืนยันรับเงิน · ${w.name}`, submit: 'ยืนยันว่าได้รับแล้ว',
+      body: `<div class="pay-to">${ic('check')}<div><b>ส่วนแบ่งเจ้าของแอดออน</b><br><small class="muted">เงินจากลูกค้าเข้าบัญชีร้านโดยตรงอยู่แล้ว ไม่ต้องโอน</small></div><div class="pay-bal"><small>ค้างยืนยัน</small><b class="mono">${baht(w.balance)}</b></div></div>
+        <label class="field"><span>จำนวนเงิน (บาท)</span><input name="amount" type="number" required min="0.01" max="${w.balance}" step="0.01" value="${w.balance.toFixed(2)}" class="mono"></label>
+        <label class="field"><span>หมายเหตุ</span><input name="note" maxlength="300" placeholder="เช่น ยอดเดือนธันวาคม"></label>`,
+      onSubmit: async f => {
+        const r = await api('/api/revenue/confirm', { method: 'POST', body: JSON.stringify({ holder: w.holder, amount: Number(f.amount.value), note: f.note.value }) });
+        toast(`ยืนยันรับ ${baht(r.amount)} แล้ว · ค้าง ${baht(r.balance)}`); await showRevenue();
+      } });
+  }
+  function companySlip(w) {
+    const a = w.account;
+    openModal({ title: 'ยืนยันส่วนแบ่งบริษัทด้วยสลิป', submit: 'ตรวจสลิป',
+      body: `<div class="pay-to">${ic('store')}<div><b>${esc(a.bank)}</b> · <span class="mono">${esc(a.accountNo)}</span><br><small class="muted">${esc(a.accountName)}</small></div><div class="pay-bal"><small>บริษัทรอรับ</small><b class="mono">${baht(w.balance)}</b></div></div>
+        <label class="field"><span>รูปสลิปการโอนเข้าบัญชีบริษัท <i>*</i></span><input name="slip" type="file" accept="image/*" required></label>
+        <label class="field"><span>หมายเหตุ</span><input name="note" maxlength="200" placeholder="เช่น ส่วนแบ่งเดือนธันวาคม"></label>
+        <p class="muted small" style="margin:0">${ic('bell', 'xs')} ระบบอ่านยอดเงินจากสลิปเอง ผู้รับต้องเป็นบัญชีบริษัทด้านบน และสลิปหนึ่งใบใช้ได้ครั้งเดียว</p>`,
+      onSubmit: async f => {
+        const fd = new FormData(); fd.append('slip', f.slip.files[0]); fd.append('note', f.note.value);
+        const r = await api('/api/revenue/company-slip', { method: 'POST', body: fd });
+        toast(`สลิปผ่าน · บริษัทได้รับ ${baht(r.amount)}${r.sender ? ' จาก ' + r.sender : ''} · ค้าง ${baht(r.balance)}`); await showRevenue();
       } });
   }
   function editShare(p) {
