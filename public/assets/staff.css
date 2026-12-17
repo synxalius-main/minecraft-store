@@ -388,3 +388,9 @@ a.list-row:hover{background:var(--panel-2)}
 .app-facts dt{font-size:.7rem;color:var(--muted);margin-bottom:2px}
 .app-facts dd{margin:0;font-size:.88rem;word-break:break-word}
 .app-q > b{display:block;font-size:.74rem;color:var(--muted);font-weight:500;margin-bottom:4px}
+
+.apps-strip{display:flex;flex-direction:row;min-height:0;text-align:left;align-items:center;gap:14px;margin-top:16px;padding:16px 20px;text-decoration:none;color:inherit;transition:border-color .15s}
+.apps-strip:hover{border-color:#5a5a5a}
+.apps-strip > .ic{width:20px;height:20px;flex:none}
+.apps-strip b{display:block;font-weight:600}
+.update-bar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 16px;background:#181818;border:1px solid var(--line-2);box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:.88rem}

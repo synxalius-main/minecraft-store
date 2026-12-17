@@ -264,6 +264,7 @@
           <div class="card-foot"><a class="btn" href="${attOverview ? '#attend' : '/team'}">${attOverview ? 'ดูเวลาทำงาน' : 'แผนผังองค์กร'}</a></div>
         </section>
       </div>
+      ${me.canReviewApps ? `<a class="card apps-strip" href="#apps">${ic('file')}<div class="grow"><b>ใบสมัครงาน</b><small class="muted" id="hApps">${appsLoaded ? appsSummary() : 'กำลังโหลด...'}</small></div><span class="btn btn-sm">ดูใบสมัคร</span></a>` : ''}
       <div class="dash-2">
         <section class="card">
           <div class="card-h"><h2>งานล่าสุด</h2><a class="link" href="#submit">ทั้งหมด</a></div>
@@ -593,6 +594,31 @@
       } });
   }
 
+  // ---------- new version ----------
+  // The portal is a single page that stays open for hours; when a new version is deployed, offer a reload.
+  async function pageTag() {
+    try { const r = await fetch('/staff', { method: 'HEAD', cache: 'no-store' }); return r.headers.get('etag') || r.headers.get('last-modified'); }
+    catch (e) { return null; }
+  }
+  async function watchVersion() {
+    const first = await pageTag(); if (!first) return;
+    let shown = false;
+    const check = async () => {
+      if (shown || document.hidden) return;
+      const now = await pageTag();
+      if (now && now !== first) {
+        shown = true;
+        const bar = document.createElement('div');
+        bar.className = 'update-bar';
+        bar.innerHTML = `<span>มีอัปเดตใหม่ของพื้นที่พนักงาน</span><button class="btn btn-sm btn-white" type="button">รีเฟรช</button>`;
+        bar.querySelector('button').addEventListener('click', () => location.reload());
+        document.body.appendChild(bar);
+      }
+    };
+    setInterval(check, 120000);
+    document.addEventListener('visibilitychange', check);
+  }
+
   // ---------- job applications ----------
   const APP_ST = { pending: ['รอพิจารณา', ''], interview: ['นัดสัมภาษณ์', 'pill-white'], accepted: ['รับเข้าทำงาน', 'pill-dim'], rejected: ['ไม่ผ่าน', 'pill-warn'], withdrawn: ['ถอนใบสมัคร', 'pill-dim'] };
   let apps = [], appsLoaded = false, appFilter = 'open', appQuery = '';
@@ -601,6 +627,11 @@
     const n = apps.filter(a => a.status === 'pending').length, b = $('#appBadge');
     if (b) { b.hidden = !n; b.textContent = n; }
     if (view === 'apps') renderAppList();
+    const h = $('#hApps'); if (h) h.textContent = appsSummary();
+  }
+  function appsSummary() {
+    const p = apps.filter(a => a.status === 'pending').length, i = apps.filter(a => a.status === 'interview').length;
+    return p || i ? `รอพิจารณา ${p} ใบ${i ? ` · นัดสัมภาษณ์ ${i} ใบ` : ''}` : 'ไม่มีใบสมัครค้าง';
   }
   async function showApps() {
     view = 'apps'; markNav('apps');
@@ -1036,6 +1067,7 @@
     setInterval(pollSubs, 10000);
     setInterval(loadVoiceRooms, 4000);
     setupRealtime();
+    watchVersion();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollChat(); pollSubs(); loadVoiceRooms(); } });
   })();
 })();
