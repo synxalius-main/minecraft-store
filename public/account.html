@@ -316,7 +316,18 @@
   });
   (async () => {
     const err = new URLSearchParams(location.search).get('error_description');
-    if (err) { $('#loading').innerHTML = `${esc(err)}<br><br><a class="btn" href="/login">กลับไปหน้าเข้าสู่ระบบ</a>`; return; }
+    if (err) {
+      const known = [
+        [/user email from external provider/i, 'Discord ไม่ได้ส่งอีเมลมาให้ ต้องมีอีเมลที่ยืนยันแล้วในบัญชี Discord ก่อน<br><small>เปิด Discord → การตั้งค่าผู้ใช้ → บัญชีของฉัน → เพิ่มหรือยืนยันอีเมล แล้วลองเข้าสู่ระบบใหม่</small>'],
+        [/already linked|identity is already/i, 'บัญชี Discord นี้ผูกกับบัญชีอื่นในเว็บอยู่แล้ว'],
+        [/access_denied|denied/i, 'ยกเลิกการเข้าสู่ระบบ']
+      ];
+      const th = known.find(([re]) => re.test(err));
+      const { data: cur } = await sb.auth.getSession();
+      history.replaceState(null, '', location.pathname);
+      $('#loading').innerHTML = `${th ? th[1] : esc(err)}<br><br>${cur.session ? '<a class="btn" href="/account">กลับไปหน้าบัญชี</a> ' : ''}<a class="btn" href="/login">กลับไปหน้าเข้าสู่ระบบ</a>`;
+      return;
+    }
     const { data } = await sb.auth.getSession();
     if (!data.session) return location.replace('/login');
     const dest = App.nextPath('');
