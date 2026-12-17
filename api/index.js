@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import webpush from 'web-push';
 
 dotenv.config();
 
@@ -2247,6 +2248,87 @@ app.put('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) 
   } catch (error) { sendError(res, error, 'Could not save site settings.'); }
 });
 
+// ---------- push notifications (Web Push) ----------
+// VAPID keys are generated once and kept in the private staff bucket (or VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY env).
+// Each user's browser subscriptions live in _push/<userId>.json. A send never blocks or fails the request that caused it.
+const VAPID_PATH = '_site/vapid.json';
+const PUSH_SUBJECT = 'https://worlex-group.vercel.app';
+let vapidKeys = null;
+async function readJson(objectPath) {
+  const { data, error } = await supabase.storage.from(STAFF_BUCKET).download(objectPath);
+  if (error || !data) return null;
+  try { return JSON.parse(await data.text()); } catch (e) { return null; }
+}
+async function writeJson(objectPath, value) {
+  await ensureStaffBucket();
+  const { error } = await supabase.storage.from(STAFF_BUCKET).upload(objectPath, Buffer.from(JSON.stringify(value)), { contentType: 'application/json', upsert: true });
+  if (error) throw error;
+}
+async function getVapid() {
+  if (vapidKeys) return vapidKeys;
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+    vapidKeys = { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
+  } else {
+    await ensureStaffBucket();
+    vapidKeys = await readJson(VAPID_PATH);
+    if (!vapidKeys?.publicKey || !vapidKeys?.privateKey) {
+      vapidKeys = webpush.generateVAPIDKeys();
+      await writeJson(VAPID_PATH, vapidKeys);
+      // Another instance may have written first: always use what is stored.
+      vapidKeys = (await readJson(VAPID_PATH)) || vapidKeys;
+    }
+  }
+  webpush.setVapidDetails(PUSH_SUBJECT, vapidKeys.publicKey, vapidKeys.privateKey);
+  return vapidKeys;
+}
+const pushPath = (userId) => `_push/${userId}.json`;
+const PUSH_ENDPOINT_RE = /^https:\/\/[a-z0-9.-]+(:\d+)?\//i;
+
+async function sendPush(userId, payload) {
+  try {
+    const subs = (await readJson(pushPath(userId))) || [];
+    if (!subs.length) return 0;
+    await getVapid();
+    const body = JSON.stringify(payload);
+    const keep = [];
+    let sent = 0;
+    await Promise.all(subs.map(async sub => {
+      try { await webpush.sendNotification(sub, body, { TTL: 86400, urgency: 'high' }); sent++; keep.push(sub); }
+      catch (e) { if (e.statusCode !== 404 && e.statusCode !== 410) keep.push(sub); else console.log('push: dropped expired subscription'); }
+    }));
+    if (keep.length !== subs.length) await writeJson(pushPath(userId), keep);
+    return sent;
+  } catch (e) { console.error('push:', e.message); return 0; }
+}
+
+app.get('/api/push/key', async (req, res) => {
+  try { res.set('Cache-Control', 'public, max-age=300'); res.json({ publicKey: (await getVapid()).publicKey }); }
+  catch (error) { sendError(res, error, 'Push is not available.'); }
+});
+
+app.post('/api/push/subscribe', requireAuth, async (req, res) => {
+  try {
+    const sub = req.body?.subscription;
+    const endpoint = String(sub?.endpoint || '');
+    if (!PUSH_ENDPOINT_RE.test(endpoint) || endpoint.length > 1000 || typeof sub?.keys?.p256dh !== 'string' || typeof sub?.keys?.auth !== 'string')
+      throw new HttpError(400, 'ข้อมูลการแจ้งเตือนไม่ถูกต้อง');
+    const clean = { endpoint, keys: { p256dh: sub.keys.p256dh.slice(0, 200), auth: sub.keys.auth.slice(0, 100) }, at: new Date().toISOString() };
+    const subs = ((await readJson(pushPath(req.user.id))) || []).filter(s => s.endpoint !== endpoint);
+    subs.unshift(clean);
+    await writeJson(pushPath(req.user.id), subs.slice(0, 5)); // up to 5 devices per person
+    res.json({ success: true, devices: Math.min(subs.length, 5) });
+  } catch (error) { sendError(res, error, 'Could not turn on notifications.'); }
+});
+
+app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
+  try {
+    const endpoint = String(req.body?.endpoint || '');
+    const subs = ((await readJson(pushPath(req.user.id))) || []).filter(s => s.endpoint !== endpoint);
+    await writeJson(pushPath(req.user.id), subs);
+    res.json({ success: true });
+  } catch (error) { sendError(res, error, 'Could not turn off notifications.'); }
+});
+
 // ---------- staff applications ----------
 // Anyone signed in applies to a department (as staff); managers review: the president, VP and head of HR
 // see every application, the head of add-on & server systems sees their own department's.
@@ -2366,6 +2448,15 @@ app.post('/api/staff/applications/:id/review', requireAuth, requireStaff, async 
     }).eq('id', app0.id).select(APP_COLS).single();
     if (error) throw error;
     if (status === 'accepted') await notifyHr(`✅ รับ ${app0.full_name} (${app0.display_name}) เข้า${DEPARTMENTS[app0.department].th} แล้ว โดย ${reviewer}`);
+    const dept = DEPARTMENTS[app0.department].th;
+    await sendPush(app0.user_id, {
+      title: { accepted: '🎉 ยินดีด้วย! คุณผ่านการคัดเลือก', interview: '📅 นัดสัมภาษณ์งาน', rejected: 'ผลการสมัครงาน' }[status],
+      body: (status === 'accepted' ? `คุณได้รับเข้าทำงานใน${dept}แล้ว` : status === 'interview' ? `ใบสมัคร${dept}ของคุณได้รับนัดสัมภาษณ์` : `ใบสมัคร${dept}ของคุณไม่ผ่านการพิจารณา`)
+        + (note ? `
+${note}` : ''),
+      url: status === 'accepted' ? '/staff' : '/apply',
+      tag: 'application-' + app0.id
+    });
     res.json({ success: true, application: publicApp(data) });
   } catch (error) { sendError(res, error, 'Could not review the application.'); }
 });

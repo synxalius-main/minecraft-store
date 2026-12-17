@@ -1,8 +1,8 @@
 {
-  "name": "Worlex Group — Shop",
-  "short_name": "Worlex Shop",
-  "description": "ร้านแอดออน Minecraft Bedrock และระบบไมค์คุยเสียงตามระยะ ProxVoice",
-  "start_url": "/shop",
+  "name": "Worlex Group",
+  "short_name": "Worlex",
+  "description": "Worlex Group: ร้านแอดออน Minecraft Bedrock ProxVoice สมัครงาน และพื้นที่พนักงาน",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

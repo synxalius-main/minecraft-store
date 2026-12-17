@@ -6,6 +6,9 @@
 <title>สมัครงาน — Worlex Group</title>
 <meta name="description" content="ร่วมงานกับ Worlex Group สมัครเป็นพนักงานแผนกบริหาร แผนกทรัพยากรบุคคล หรือแผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ">
 <link rel="icon" href="/favicon.png" type="image/png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Worlex">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#0a0a0a">
 <script>try { if (localStorage.getItem('sb-czuqcewdobkobohavbwo-auth-token')) document.documentElement.classList.add('signed-in'); } catch (e) {}</script>
@@ -78,6 +81,7 @@
         </div>
         ${closed ? '' : `<ol class="steps">${['ส่งใบสมัคร', 'นัดสัมภาษณ์', 'รับเข้าทำงาน'].map((t, i) => `<li class="${i < done ? 'done' : ''}">${t}</li>`).join('')}</ol>`}
         ${a.note ? `<p class="app-note"><b>ข้อความจากผู้พิจารณา${a.reviewer ? ` (${esc(a.reviewer)})` : ''}:</b> ${esc(a.note)}</p>` : ''}
+        ${a.status === 'pending' || a.status === 'interview' ? '<div class="push-box" id="pushBox"></div>' : ''}
         <p class="note">ส่งเมื่อ ${when(a.createdAt)}${a.reviewedAt ? ` · อัปเดตล่าสุด ${when(a.reviewedAt)}` : ''}</p>
         <div class="hero-cta" style="margin-top:18px">
           ${a.status === 'accepted' ? '<a class="btn btn-white" href="/staff" data-icon="arrow">เข้าพื้นที่พนักงาน</a>' : ''}
@@ -139,7 +143,53 @@
     bind();
   }
 
+  // ---------- push notifications ----------
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const b64 = k => { const p = '='.repeat((4 - k.length % 4) % 4); const raw = atob((k + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map(c => c.charCodeAt(0))); };
+  async function currentSub() {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+  async function pushState() {
+    if (!pushSupported) return isIOS && !standalone ? 'ios' : 'unsupported';
+    if (Notification.permission === 'denied') return 'denied';
+    return Notification.permission === 'granted' && await currentSub() ? 'on' : 'off';
+  }
+  async function enablePush() {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error(perm === 'denied' ? 'denied' : 'ยังไม่ได้อนุญาตการแจ้งเตือน');
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    const { publicKey } = await (await fetch('/api/push/key')).json();
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
+    await call('/api/push/subscribe', { subscription: sub.toJSON() });
+  }
+  async function renderPush() {
+    const box = $('#pushBox'); if (!box) return;
+    const st = await pushState();
+    const html = {
+      on: `<span class="push-ic on">🔔</span><div><b>เปิดการแจ้งเตือนแล้ว</b><small>เราจะแจ้งเตือนบนเครื่องนี้เมื่อมีนัดสัมภาษณ์หรือผลการสมัคร</small></div>`,
+      off: `<span class="push-ic">🔕</span><div><b>รับแจ้งเตือนผลการสมัคร</b><small>แจ้งเตือนบนโทรศัพท์หรือคอมทันทีเมื่อได้รับนัดสัมภาษณ์หรือผ่านการคัดเลือก แม้ปิดเว็บอยู่</small></div><button class="btn btn-white" id="pushOn" type="button">เปิดการแจ้งเตือน</button>`,
+      denied: `<span class="push-ic">🔕</span><div><b>การแจ้งเตือนถูกปิดกั้น</b><small>เปิดได้ที่การตั้งค่าเบราว์เซอร์ (ไอคอนแม่กุญแจข้างแถบที่อยู่ → การแจ้งเตือน → อนุญาต) แล้วรีเฟรชหน้านี้</small></div>`,
+      ios: `<span class="push-ic">📲</span><div><b>รับแจ้งเตือนบน iPhone / iPad</b><small>กดปุ่มแชร์ (สี่เหลี่ยมมีลูกศรชี้ขึ้น) ใน Safari → <b>เพิ่มไปยังหน้าจอโฮม</b> แล้วเปิด Worlex จากไอคอนบนหน้าจอโฮม เข้าหน้าสมัครงาน แล้วกดเปิดการแจ้งเตือน (iOS 16.4 ขึ้นไป)</small></div>`,
+      unsupported: `<span class="push-ic">🔕</span><div><b>เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน</b><small>ลองเปิดหน้านี้ด้วย Chrome, Edge, Firefox หรือ Safari เวอร์ชันล่าสุด</small></div>`
+    }[st];
+    box.className = 'push-box ' + st;
+    box.innerHTML = html;
+    if (st === 'on') { const sub = await currentSub(); if (sub) call('/api/push/subscribe', { subscription: sub.toJSON() }).catch(() => {}); }
+    $('#pushOn')?.addEventListener('click', async e => {
+      e.target.disabled = true; e.target.textContent = 'กำลังเปิด...';
+      try { await enablePush(); }
+      catch (err) { if (err.message !== 'denied') alert('เปิดการแจ้งเตือนไม่สำเร็จ ลองใหม่อีกครั้ง หรือใช้ Chrome / Edge / Safari เวอร์ชันล่าสุด\n(' + err.message + ')'); }
+      renderPush();
+    });
+  }
+  navigator.serviceWorker?.addEventListener('message', ev => { if (ev.data?.type === 'refresh') load().catch(() => {}); });
+
   function bind() {
+    renderPush();
     $('#withdraw')?.addEventListener('click', async e => {
       if (!confirm('ถอนใบสมัครนี้? สมัครใหม่ได้ภายหลัง')) return;
       e.target.disabled = true;
