@@ -1615,36 +1615,42 @@ app.get('/api/owner/customers/lookup', requireOwner, async (req, res) => {
 });
 
 // ==========================================
-// STAFF: positions and internal chat
+// STAFF: departments, positions, chat, attendance, work submissions, voice
 // ==========================================
 // Positions from the top. rank: smaller = higher. One person per executive seat (DB unique index).
 const POSITIONS = {
-  president:      { rank: 1, th: 'ประธานบริษัท',                         en: 'President' },
-  vice_president: { rank: 2, th: 'รองประธานบริษัท',                      en: 'Vice President' },
-  head_hr:        { rank: 3, th: 'หัวหน้าแผนกทรัพยากรบุคคล',             en: 'Head of Human Resources' },
-  head_game_dev:  { rank: 3, th: 'หัวหน้าแผนกพัฒนาระบบเกมและส่วนเสริม', en: 'Head of Game Systems & Add-ons' },
-  staff:          { rank: 9, th: 'พนักงาน',                              en: 'Staff' }
+  president:      { rank: 1, th: 'ประธานบริษัท',    en: 'President' },
+  vice_president: { rank: 2, th: 'รองประธานบริษัท', en: 'Vice President' },
+  head_hr:        { rank: 3, th: 'หัวหน้าแผนกทรัพยากรบุคคล', en: 'Head of Human Resources' },
+  head_game_dev:  { rank: 3, th: 'หัวหน้าแผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ', en: 'Head of Add-on & Server Systems' },
+  staff:          { rank: 9, th: 'พนักงาน', en: 'Staff' }
 };
 const EXEC_ORDER = ['president', 'vice_president', 'head_hr', 'head_game_dev'];
-// Departments. A head belongs to the department of their seat; staff are placed in one.
+// Departments, in display order, with the positions that belong to each.
 const DEPARTMENTS = {
-  hr:       { th: 'แผนกทรัพยากรบุคคล',             en: 'Human Resources',      head: 'head_hr' },
-  game_dev: { th: 'แผนกพัฒนาระบบเกมและส่วนเสริม', en: 'Game Systems & Add-ons', head: 'head_game_dev' }
+  exec:     { th: 'แผนกบริหาร', en: 'Executive Office', positions: ['president', 'vice_president', 'staff'] },
+  hr:       { th: 'แผนกทรัพยากรบุคคล', en: 'Human Resources', head: 'head_hr', positions: ['head_hr', 'staff'] },
+  game_dev: { th: 'แผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ', en: 'Add-on & Server Systems', head: 'head_game_dev', positions: ['head_game_dev', 'staff'] }
 };
-const HEAD_DEPT = Object.fromEntries(Object.entries(DEPARTMENTS).map(([id, d]) => [d.head, id]));
+const DEPT_ORDER = Object.keys(DEPARTMENTS);
+const POS_DEPT = { president: 'exec', vice_president: 'exec', head_hr: 'hr', head_game_dev: 'game_dev' };
 // Who may read/write each chat channel: by rank (maxRank) or by department (dept; president, VP and owner see all).
 const CHANNELS = {
-  general:    { th: 'ทั่วไป',    en: 'General',    maxRank: 9 },
-  executives: { th: 'ผู้บริหาร', en: 'Executives', maxRank: 3 },
+  general:    { th: 'ทั่วไป', en: 'General', maxRank: 9 },
+  executives: { th: 'ผู้บริหาร', en: 'Leadership', maxRank: 3 },
+  exec:       { th: 'แผนกบริหาร', en: 'Executive Office', dept: 'exec' },
   hr:         { th: 'ทรัพยากรบุคคล', en: 'Human Resources', dept: 'hr' },
-  game_dev:   { th: 'พัฒนาระบบเกมและส่วนเสริม', en: 'Game Systems & Add-ons', dept: 'game_dev' }
+  game_dev:   { th: 'ผู้พัฒนาส่วนเสริมและระบบเซิฟ', en: 'Add-on & Server Systems', dept: 'game_dev' }
 };
+const VOICE_ROOMS = ['exec', 'hr', 'game_dev']; // one voice room per department; same access as its chat room
 const MANAGER_POSITIONS = ['president', 'vice_president', 'head_hr', 'head_game_dev'];
 const STAFF_COLS = 'user_id, position, department, display_name, avatar_url, title, created_at';
-const deptOf = (row) => HEAD_DEPT[row?.position] || (row?.position === 'staff' ? row.department || null : null);
+const STAFF_WEBHOOK_URL = String(process.env.STAFF_WEBHOOK_URL || '').trim();
 
 const rankOf = (pos) => POSITIONS[pos]?.rank ?? 99;
 const isOwnerId = (id) => !!OWNER_USER_ID && String(id) === OWNER_USER_ID;
+const deptOf = (row) => POS_DEPT[row?.position] || (row?.position === 'staff' ? row.department || null : null);
+const positionTh = (row) => row.position === 'staff' && DEPARTMENTS[deptOf(row)] ? 'พนักงาน' + DEPARTMENTS[deptOf(row)].th : POSITIONS[row.position]?.th;
 const nameFromUser = (u) => {
   const m = u?.user_metadata || {};
   return String(m.username || m.custom_claims?.global_name || m.full_name || m.name || (u?.email || '').split('@')[0] || 'ผู้ใช้').slice(0, 40);
@@ -1654,15 +1660,23 @@ const avatarFromUser = (u) => {
   return a && /^https:\/\//.test(a) ? String(a).slice(0, 500) : null;
 };
 const publicMember = (m) => ({
-  userId: m.user_id, position: m.position, positionTh: POSITIONS[m.position]?.th, positionEn: POSITIONS[m.position]?.en,
+  userId: m.user_id, position: m.position, positionTh: positionTh(m), positionEn: POSITIONS[m.position]?.en,
   department: deptOf(m), departmentTh: DEPARTMENTS[deptOf(m)]?.th || null,
   name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null, since: m.created_at
 });
+const sortMembers = (list) => list.sort((a, b) => rankOf(a.position) - rankOf(b.position)
+  || EXEC_ORDER.indexOf(a.position) - EXEC_ORDER.indexOf(b.position)
+  || DEPT_ORDER.indexOf(a.department) - DEPT_ORDER.indexOf(b.department) || a.name.localeCompare(b.name));
 
 async function staffRowOf(userId) {
   const { data, error } = await supabase.from('staff_members').select(STAFF_COLS).eq('user_id', userId).maybeSingle();
   if (error) throw error;
   return data;
+}
+async function allStaff() {
+  const { data, error } = await supabase.from('staff_members').select(STAFF_COLS);
+  if (error) throw error;
+  return data || [];
 }
 
 // req.staff = the caller's staff row (or a virtual top-rank row for the store owner, who runs the company account).
@@ -1675,27 +1689,35 @@ async function requireStaff(req, res, next) {
     next();
   } catch (error) { sendError(res, error, 'Could not check staff access.'); }
 }
-// Head of game dev manages only their department's staff; head of HR manages all staff.
+// Head of add-on & server systems manages only their department's staff; head of HR manages all staff.
 const ownDeptOnly = (req) => req.staff?.position === 'head_game_dev' ? 'game_dev' : null;
 const canManage = (req) => isOwnerId(req.user.id) || MANAGER_POSITIONS.includes(req.staff?.position);
 const mayUseChannel = (rank, row, c) => c.dept ? (rank <= 2 || deptOf(row) === c.dept) : rank <= c.maxRank;
 const channelsFor = (rank, row) => Object.entries(CHANNELS).filter(([, c]) => mayUseChannel(rank, row, c))
   .map(([id, c]) => ({ id, th: c.th, en: c.en, department: c.dept || null }));
+// The executive department reviews work and is notified of every submission.
+const isReviewer = (rank, row) => rank <= 2 || deptOf(row) === 'exec';
+// Whose submissions a caller sees: 'all', one department (heads), or null (only their own).
+const submissionScope = (rank, row) => isReviewer(rank, row) ? 'all' : (POSITIONS[row?.position]?.rank === 3 ? deptOf(row) : null);
+// Whose attendance a caller sees: executives and HR see everyone; the other head sees their department.
+const attendanceScope = (rank, row) => (isReviewer(rank, row) || row?.position === 'head_hr') ? 'all' : (row?.position === 'head_game_dev' ? 'game_dev' : null);
 
-// Public: executives in order, empty seats included.
+// Public: org tree. Executive seats (empty included), then each department with its head and staff.
 app.get('/api/team', async (req, res) => {
   try {
-    const { data, error } = await supabase.from('staff_members').select(STAFF_COLS).in('position', EXEC_ORDER);
-    if (error) throw error;
-    const bySeat = new Map((data || []).map(m => [m.position, m]));
+    const rows = await allStaff();
+    const bySeat = new Map(rows.filter(m => m.position !== 'staff').map(m => [m.position, m]));
+    const card = (m) => m && { name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null };
+    const seat = (pos) => ({ position: pos, positionTh: POSITIONS[pos].th, positionEn: POSITIONS[pos].en, rank: POSITIONS[pos].rank, member: card(bySeat.get(pos)) });
     res.set('Cache-Control', 'public, max-age=30, s-maxage=30');
     res.json({
-      executives: EXEC_ORDER.map(pos => {
-        const m = bySeat.get(pos);
-        const pub = m ? publicMember(m) : null;
-        return { position: pos, positionTh: POSITIONS[pos].th, positionEn: POSITIONS[pos].en, rank: POSITIONS[pos].rank,
-          member: pub && { name: pub.name, avatarUrl: pub.avatarUrl, title: pub.title } };
-      })
+      executives: EXEC_ORDER.map(seat),
+      departments: DEPT_ORDER.map(id => ({
+        id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en,
+        head: DEPARTMENTS[id].head ? seat(DEPARTMENTS[id].head) : null,
+        staffTh: 'พนักงาน' + DEPARTMENTS[id].th,
+        staff: rows.filter(m => m.position === 'staff' && m.department === id).map(card).sort((a, b) => a.name.localeCompare(b.name))
+      }))
     });
   } catch (error) { sendError(res, error, 'Could not load the team.'); }
 });
@@ -1707,27 +1729,28 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
     const owner = isOwnerId(req.user.id);
     if (!row && !owner) return res.json({ staff: null });
     const rank = owner ? 0 : rankOf(row.position);
+    const accessible = (c) => mayUseChannel(rank, row, c);
     res.set('Cache-Control', 'no-store');
     res.json({
-      staff: row ? publicMember(row) : { userId: req.user.id, position: null, positionTh: 'เจ้าของระบบ', positionEn: 'System owner', name: nameFromUser(req.user) },
+      staff: row ? publicMember(row) : { userId: req.user.id, position: null, positionTh: 'เจ้าของระบบ', positionEn: 'System owner', department: null, name: nameFromUser(req.user) },
       owner, canManage: owner || MANAGER_POSITIONS.includes(row?.position),
+      canReview: isReviewer(rank, row),
+      submissionScope: submissionScope(rank, row),
+      attendanceScope: attendanceScope(rank, row),
       channels: channelsFor(rank, row),
+      voiceRooms: VOICE_ROOMS.filter(id => accessible(CHANNELS[id])).map(id => ({ id, th: CHANNELS[id].th })),
       positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, rank: p.rank })),
-      departments: Object.entries(DEPARTMENTS).map(([id, d]) => ({ id, th: d.th, en: d.en })),
-      // A department head manages only staff of their own department (head of HR: every department).
-      manageDepartment: row?.position === 'head_game_dev' ? 'game_dev' : null
+      departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, positions: DEPARTMENTS[id].positions })),
+      // A department head may manage only staff of their own department (head of HR: every department).
+      manageDepartment: ownDeptOnly({ staff: row })
     });
   } catch (error) { sendError(res, error, 'Could not load staff status.'); }
 });
 
 app.get('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
   try {
-    const { data, error } = await supabase.from('staff_members').select(STAFF_COLS);
-    if (error) throw error;
-    const list = (data || []).map(publicMember)
-      .sort((a, b) => rankOf(a.position) - rankOf(b.position) || EXEC_ORDER.indexOf(a.position) - EXEC_ORDER.indexOf(b.position) || a.name.localeCompare(b.name));
     res.set('Cache-Control', 'no-store');
-    res.json({ members: list });
+    res.json({ members: sortMembers((await allStaff()).map(publicMember)) });
   } catch (error) { sendError(res, error, 'Could not load staff.'); }
 });
 
@@ -1739,19 +1762,16 @@ async function resolveUserRef(ref) {
   throw new HttpError(400, 'ใส่อีเมล รหัสลูกค้า (C-XXXXXXXX) หรือ UUID ของผู้ใช้');
 }
 
-// Appoint or change a position. Managers may only touch people and seats below their own rank;
-// the president (and the store owner) may assign any seat.
+// Appoint or change a position: department first, then a position of that department.
+// Managers may only touch people and seats below their own rank; the president (and the store owner) may assign any seat.
 app.post('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
   try {
     if (!canManage(req)) throw new HttpError(403, 'ไม่มีสิทธิ์จัดการตำแหน่ง');
+    const department = String(req.body.department || '');
+    if (!DEPARTMENTS[department]) throw new HttpError(400, 'เลือกแผนกก่อน');
     const position = String(req.body.position || '');
-    if (!POSITIONS[position]) throw new HttpError(400, 'ตำแหน่งไม่ถูกต้อง');
+    if (!DEPARTMENTS[department].positions.includes(position)) throw new HttpError(400, 'ตำแหน่งนี้ไม่อยู่ในแผนกที่เลือก');
     const title = String(req.body.title || '').trim().slice(0, 60) || null;
-    let department = null;
-    if (position === 'staff') {
-      department = String(req.body.department || '');
-      if (!DEPARTMENTS[department]) throw new HttpError(400, 'เลือกแผนกของพนักงาน');
-    }
     const userId = await resolveUserRef(req.body.user);
     if (!userId) throw new HttpError(404, 'ไม่พบผู้ใช้นี้ (ต้องสมัครสมาชิกก่อน)');
 
@@ -1796,10 +1816,12 @@ app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, 
     if (own && deptOf(current) !== own) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
     const { error } = await supabase.from('staff_members').delete().eq('user_id', userId);
     if (error) throw error;
+    await supabase.from('staff_voice_peers').delete().eq('user_id', userId);
     res.json({ success: true });
   } catch (error) { sendError(res, error, 'Could not remove the member.'); }
 });
 
+// ---------- chat ----------
 function channelAccess(req) {
   const ch = String(req.params.channel || '');
   const c = CHANNELS[ch];
@@ -1820,7 +1842,7 @@ app.get('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res) 
     if (error) throw error;
     const rows = after > 0 ? data : (data || []).reverse();
     res.set('Cache-Control', 'no-store');
-    res.json({ messages: rows.map(m => ({ id: m.id, userId: m.user_id, name: m.sender_name, body: m.body, at: m.created_at, mine: m.user_id === req.user.id })) });
+    res.json({ messages: rows.map(m => ({ id: m.id, userId: m.user_id, name: m.sender_name, body: m.body, at: m.created_at, mine: !!m.user_id && m.user_id === req.user.id, system: !m.user_id })) });
   } catch (error) { sendError(res, error, 'Could not load messages.'); }
 });
 
@@ -1836,6 +1858,233 @@ app.post('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res)
     if (error) throw error;
     res.json({ success: true, message: { id: data.id, userId: req.user.id, name: sender, body, at: data.created_at, mine: true } });
   } catch (error) { sendError(res, error, 'Could not send the message.'); }
+});
+
+// ---------- attendance (clock in / clock out; times are the server's) ----------
+const shiftOut = (r, names) => ({ id: r.id, userId: r.user_id, name: names?.get(r.user_id)?.display_name, department: names ? deptOf(names.get(r.user_id)) : undefined,
+  clockIn: r.clock_in, clockOut: r.clock_out, note: r.note || null,
+  seconds: Math.max(0, Math.round(((r.clock_out ? new Date(r.clock_out) : new Date()) - new Date(r.clock_in)) / 1000)) });
+
+app.get('/api/staff/attendance/me', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
+    const { data, error } = await supabase.from('staff_attendance').select('id, user_id, clock_in, clock_out, note')
+      .eq('user_id', req.user.id).order('clock_in', { ascending: false }).limit(60);
+    if (error) throw error;
+    const shifts = (data || []).map(r => shiftOut(r));
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      open: shifts.find(s => !s.clockOut) || null,
+      recent: shifts.slice(0, 20),
+      monthSeconds: shifts.filter(s => new Date(s.clockIn) >= monthStart).reduce((t, s) => t + s.seconds, 0),
+      now: new Date().toISOString()
+    });
+  } catch (error) { sendError(res, error, 'Could not load attendance.'); }
+});
+
+app.post('/api/staff/attendance/clock', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const action = String(req.body.action || '');
+    const note = String(req.body.note || '').trim().slice(0, 200) || null;
+    const { data: open, error: e1 } = await supabase.from('staff_attendance').select('id, user_id, clock_in, clock_out, note')
+      .eq('user_id', req.user.id).is('clock_out', null).maybeSingle();
+    if (e1) throw e1;
+    if (action === 'in') {
+      if (open) throw new HttpError(409, 'คุณเข้างานอยู่แล้ว');
+      const { data, error } = await supabase.from('staff_attendance').insert([{ user_id: req.user.id, note }]).select('id, user_id, clock_in, clock_out, note').single();
+      if (error) { if (error.code === '23505') throw new HttpError(409, 'คุณเข้างานอยู่แล้ว'); throw error; }
+      return res.json({ success: true, shift: shiftOut(data) });
+    }
+    if (action === 'out') {
+      if (!open) throw new HttpError(409, 'คุณยังไม่ได้เข้างาน');
+      const patch = { clock_out: new Date().toISOString() };
+      if (note) patch.note = open.note ? `${open.note} · ${note}`.slice(0, 200) : note;
+      const { data, error } = await supabase.from('staff_attendance').update(patch).eq('id', open.id).select('id, user_id, clock_in, clock_out, note').single();
+      if (error) throw error;
+      return res.json({ success: true, shift: shiftOut(data) });
+    }
+    throw new HttpError(400, 'action ต้องเป็น in หรือ out');
+  } catch (error) { sendError(res, error, 'Could not record attendance.'); }
+});
+
+// Overview for executives, HR and department heads: who is on duty now and recent shifts.
+app.get('/api/staff/attendance', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const scope = attendanceScope(req.staffRank, req.staff);
+    if (!scope) throw new HttpError(403, 'ดูเวลาเข้างานของคนอื่นได้เฉพาะผู้บริหาร ฝ่ายบุคคล และหัวหน้าแผนก');
+    const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 31);
+    const since = new Date(Date.now() - days * 86400e3).toISOString();
+    const [staffRows, recent, open] = await Promise.all([
+      allStaff(),
+      supabase.from('staff_attendance').select('id, user_id, clock_in, clock_out, note').gte('clock_in', since).order('clock_in', { ascending: false }).limit(300),
+      supabase.from('staff_attendance').select('id, user_id, clock_in, clock_out, note').is('clock_out', null)
+    ]);
+    if (recent.error) throw recent.error;
+    if (open.error) throw open.error;
+    const names = new Map(staffRows.map(m => [m.user_id, m]));
+    const visible = (r) => names.has(r.user_id) && (scope === 'all' || deptOf(names.get(r.user_id)) === scope);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      scope,
+      onDuty: (open.data || []).filter(visible).map(r => shiftOut(r, names)).sort((a, b) => a.clockIn.localeCompare(b.clockIn)),
+      records: (recent.data || []).filter(visible).map(r => shiftOut(r, names))
+    });
+  } catch (error) { sendError(res, error, 'Could not load attendance.'); }
+});
+
+// ---------- work submissions (the executive department is notified at once) ----------
+const SUB_STATUS = { submitted: 'ส่งแล้ว', reviewed: 'รับทราบแล้ว', approved: 'อนุมัติ', revise: 'ให้แก้ไข' };
+const subOut = (s, me) => ({ id: s.id, userId: s.user_id, name: s.sender_name, department: s.department, departmentTh: DEPARTMENTS[s.department]?.th || null,
+  title: s.title, body: s.body, link: s.link, status: s.status, statusTh: SUB_STATUS[s.status], reviewNote: s.review_note,
+  reviewedAt: s.reviewed_at, at: s.created_at, mine: s.user_id === me });
+const SUB_COLS = 'id, user_id, sender_name, department, title, body, link, status, review_note, reviewed_at, created_at';
+
+async function notifyExecutives(sub) {
+  const text = `📥 ส่งงานใหม่ #${sub.id}: ${sub.title}\nจาก ${sub.sender_name}${DEPARTMENTS[sub.department] ? ` (${DEPARTMENTS[sub.department].th})` : ''}`;
+  const { error } = await supabase.from('staff_messages').insert([{ channel: 'exec', user_id: null, sender_name: 'ระบบส่งงาน', body: text.slice(0, 2000) }]);
+  if (error) console.error('notify exec room:', error.message);
+  // Optional: also post to a Discord channel of the executive department.
+  if (/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(STAFF_WEBHOOK_URL)) {
+    try {
+      await fetch(STAFF_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(4000),
+        body: JSON.stringify({ username: 'Worlex Group', allowed_mentions: { parse: [] }, content: (text + (sub.link ? `\n${sub.link}` : '')).slice(0, 1900) }) });
+    } catch (e) { console.error('staff webhook:', e.message); }
+  }
+}
+
+// ?after=<id>: only newer ones (used by executives to get notified).
+app.get('/api/staff/submissions', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const scope = submissionScope(req.staffRank, req.staff);
+    const after = Number(req.query.after || 0);
+    let q = supabase.from('staff_submissions').select(SUB_COLS);
+    if (!scope) q = q.eq('user_id', req.user.id);
+    else if (scope !== 'all') q = q.eq('department', scope);
+    q = after > 0 ? q.gt('id', after).order('id', { ascending: true }).limit(50) : q.order('id', { ascending: false }).limit(100);
+    const { data, error } = await q;
+    if (error) throw error;
+    res.set('Cache-Control', 'no-store');
+    res.json({ scope: scope || 'mine', canReview: isReviewer(req.staffRank, req.staff), submissions: (data || []).map(s => subOut(s, req.user.id)) });
+  } catch (error) { sendError(res, error, 'Could not load submissions.'); }
+});
+
+app.post('/api/staff/submissions', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const title = String(req.body.title || '').trim();
+    const body = String(req.body.body || '').replace(/\r\n/g, '\n').trim();
+    const link = String(req.body.link || '').trim();
+    if (!title) throw new HttpError(400, 'ใส่หัวข้องาน');
+    if (title.length > 120) throw new HttpError(400, 'หัวข้อยาวเกิน 120 ตัวอักษร');
+    if (body.length > 4000) throw new HttpError(400, 'รายละเอียดยาวเกิน 4000 ตัวอักษร');
+    if (link && (!/^https?:\/\/\S+$/i.test(link) || link.length > 500)) throw new HttpError(400, 'ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://');
+    if (!body && !link) throw new HttpError(400, 'ใส่รายละเอียดหรือลิงก์งานอย่างน้อยหนึ่งอย่าง');
+    const row = { user_id: req.user.id, sender_name: req.staff.display_name || nameFromUser(req.user), department: deptOf(req.staff), title, body, link: link || null };
+    const { data, error } = await supabase.from('staff_submissions').insert([row]).select(SUB_COLS).single();
+    if (error) throw error;
+    await notifyExecutives(data);
+    res.json({ success: true, submission: subOut(data, req.user.id) });
+  } catch (error) { sendError(res, error, 'Could not submit the work.'); }
+});
+
+app.post('/api/staff/submissions/:id/review', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!isReviewer(req.staffRank, req.staff)) throw new HttpError(403, 'ตรวจงานได้เฉพาะแผนกบริหาร');
+    const id = Number(req.params.id);
+    const status = String(req.body.status || '');
+    if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'รหัสงานไม่ถูกต้อง');
+    if (!['reviewed', 'approved', 'revise'].includes(status)) throw new HttpError(400, 'สถานะไม่ถูกต้อง');
+    const note = String(req.body.note || '').trim().slice(0, 1000) || null;
+    const { data, error } = await supabase.from('staff_submissions')
+      .update({ status, review_note: note, reviewed_by: req.user.id, reviewed_at: new Date().toISOString() })
+      .eq('id', id).select(SUB_COLS).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new HttpError(404, 'ไม่พบงานนี้');
+    res.json({ success: true, submission: subOut(data, req.user.id) });
+  } catch (error) { sendError(res, error, 'Could not review the work.'); }
+});
+
+// ---------- voice rooms (WebRTC peer-to-peer; this API only passes offers/answers between members) ----------
+const VOICE_STALE_MS = 15000;
+function voiceRoomAccess(req) {
+  const room = String(req.params.room || '');
+  if (!VOICE_ROOMS.includes(room)) throw new HttpError(404, 'ไม่พบห้องเสียงนี้');
+  if (!mayUseChannel(req.staffRank, req.staff, CHANNELS[room])) throw new HttpError(403, `ห้องเสียงนี้สำหรับ${DEPARTMENTS[room].th}เท่านั้น`);
+  return room;
+}
+async function voicePeers(room) {
+  const { data, error } = await supabase.from('staff_voice_peers').select('user_id, name, joined_at')
+    .eq('room', room).gt('last_seen', new Date(Date.now() - VOICE_STALE_MS).toISOString()).order('joined_at');
+  if (error) throw error;
+  return (data || []).map(p => ({ userId: p.user_id, name: p.name, joinedAt: p.joined_at }));
+}
+
+// Who is in each voice room the caller may join (for the sidebar).
+app.get('/api/staff/voice', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const rooms = VOICE_ROOMS.filter(id => mayUseChannel(req.staffRank, req.staff, CHANNELS[id]));
+    const { data, error } = await supabase.from('staff_voice_peers').select('room, user_id, name')
+      .in('room', rooms).gt('last_seen', new Date(Date.now() - VOICE_STALE_MS).toISOString());
+    if (error) throw error;
+    res.set('Cache-Control', 'no-store');
+    res.json({ rooms: rooms.map(id => ({ id, th: CHANNELS[id].th, peers: (data || []).filter(p => p.room === id).map(p => ({ userId: p.user_id, name: p.name })) })) });
+  } catch (error) { sendError(res, error, 'Could not load voice rooms.'); }
+});
+
+app.post('/api/staff/voice/:room/join', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const room = voiceRoomAccess(req);
+    const now = new Date().toISOString();
+    // One voice room at a time: leave any other room first.
+    await supabase.from('staff_voice_peers').delete().eq('user_id', req.user.id).neq('room', room);
+    await supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id);
+    const { error } = await supabase.from('staff_voice_peers')
+      .upsert({ room, user_id: req.user.id, name: req.staff.display_name || nameFromUser(req.user), joined_at: now, last_seen: now }, { onConflict: 'room,user_id' });
+    if (error) throw error;
+    res.json({ success: true, self: req.user.id, peers: await voicePeers(room) });
+  } catch (error) { sendError(res, error, 'Could not join the voice room.'); }
+});
+
+// Heartbeat + peers + signals addressed to the caller after <after>.
+app.get('/api/staff/voice/:room/poll', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const room = voiceRoomAccess(req);
+    const after = Number(req.query.after || 0);
+    const { data: hb, error: hbErr } = await supabase.from('staff_voice_peers').update({ last_seen: new Date().toISOString() })
+      .eq('room', room).eq('user_id', req.user.id).select('user_id');
+    if (hbErr) throw hbErr;
+    if (!hb?.length) throw new HttpError(410, 'หลุดจากห้องเสียงแล้ว');
+    if (after > 0) await supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id).lte('id', after);
+    const { data, error } = await supabase.from('staff_voice_signals').select('id, from_user, kind, payload')
+      .eq('room', room).eq('to_user', req.user.id).gt('id', after).order('id', { ascending: true }).limit(50);
+    if (error) throw error;
+    res.set('Cache-Control', 'no-store');
+    res.json({ peers: await voicePeers(room), signals: (data || []).map(s => ({ id: s.id, from: s.from_user, kind: s.kind, sdp: s.payload })) });
+  } catch (error) { sendError(res, error, 'Could not reach the voice room.'); }
+});
+
+app.post('/api/staff/voice/:room/signal', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const room = voiceRoomAccess(req);
+    const to = String(req.body.to || '');
+    const kind = String(req.body.kind || '');
+    const sdp = String(req.body.sdp || '');
+    if (!UUID_RE.test(to) || !['offer', 'answer'].includes(kind) || !sdp || sdp.length > 20000) throw new HttpError(400, 'ข้อมูลไม่ถูกต้อง');
+    const peers = await voicePeers(room);
+    if (!peers.some(p => p.userId === req.user.id)) throw new HttpError(410, 'หลุดจากห้องเสียงแล้ว');
+    if (!peers.some(p => p.userId === to)) throw new HttpError(404, 'อีกฝ่ายออกจากห้องแล้ว');
+    const { error } = await supabase.from('staff_voice_signals').insert([{ room, from_user: req.user.id, to_user: to, kind, payload: sdp }]);
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) { sendError(res, error, 'Could not send the signal.'); }
+});
+
+app.post('/api/staff/voice/:room/leave', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const room = voiceRoomAccess(req);
+    await supabase.from('staff_voice_peers').delete().eq('room', room).eq('user_id', req.user.id);
+    await supabase.from('staff_voice_signals').delete().eq('to_user', req.user.id);
+    res.json({ success: true });
+  } catch (error) { sendError(res, error, 'Could not leave the voice room.'); }
 });
 
 // Unknown API routes: answer in JSON so the page shows a real message instead of "Failed".

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ผู้บริหาร — Worlex Group</title>
-<meta name="description" content="คณะผู้บริหาร Worlex Group ตั้งแต่ประธานบริษัทลงมา">
+<title>แผนผังองค์กร — Worlex Group</title>
+<meta name="description" content="แผนผังองค์กร Worlex Group ตั้งแต่ประธานบริษัทจนถึงพนักงานทุกแผนก">
 <meta name="theme-color" content="#0a0a0a">
 <script>try { if (localStorage.getItem('sb-czuqcewdobkobohavbwo-auth-token')) document.documentElement.classList.add('signed-in'); } catch (e) {}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,7 +16,7 @@
   <a class="logo" href="/" data-icon="logo"><span data-brand>WORLEX GROUP</span></a>
   <nav class="nav-links">
     <a href="/">หน้าแรก</a>
-    <a href="/team" aria-current="page" style="color:var(--white)">ผู้บริหาร</a>
+    <a href="/team" aria-current="page" style="color:var(--white)">แผนผังองค์กร</a>
     <a href="/shop">ร้านค้า</a>
     <a href="/staff" data-staff>พนักงาน</a>
     <a class="btn btn-white" href="/login" data-guest>เข้าสู่ระบบ</a>
@@ -27,9 +27,9 @@
 <main class="section" style="border-bottom:0">
   <div class="wrap">
     <div class="section-head" style="justify-content:center;text-align:center;flex-direction:column;align-items:center;margin-bottom:0">
-      <p class="eyebrow" style="margin:0">Leadership</p>
-      <h2>คณะผู้บริหาร</h2>
-      <p>โครงสร้างการบริหารงานของ <span data-brand>WORLEX GROUP</span> เรียงจากประธานบริษัทลงมา</p>
+      <p class="eyebrow" style="margin:0">Organization</p>
+      <h2>แผนผังองค์กร</h2>
+      <p>โครงสร้างการบริหารงานของ <span data-brand>WORLEX GROUP</span> ตั้งแต่ประธานบริษัทจนถึงพนักงานในแต่ละแผนก</p>
     </div>
     <div class="org" id="org"><p class="muted">กำลังโหลด...</p></div>
   </div>
@@ -38,7 +38,7 @@
 <footer class="foot">
   <div class="wrap">
     <span>© <span data-year></span> <span data-brand>WORLEX GROUP</span></span>
-    <span><a href="/shop">ร้านค้า</a><a href="/team">ผู้บริหาร</a><a href="/account">บัญชี</a></span>
+    <span><a href="/shop">ร้านค้า</a><a href="/team">แผนผังองค์กร</a><a href="/account">บัญชี</a></span>
   </div>
 </footer>
 
@@ -59,16 +59,27 @@
       ${m?.title ? `<div class="t">${esc(m.title)}</div>` : ''}
     </article>`;
   }
-  fetch('/api/team').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(({ executives }) => {
+  const leaf = m => `<li class="leaf"><div class="avatar">${m.avatarUrl ? `<img src="${esc(m.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : esc(m.name.slice(0, 1).toUpperCase())}</div><div><b>${esc(m.name)}</b>${m.title ? `<small>${esc(m.title)}</small>` : ''}</div></li>`;
+  function dept(d) {
+    return `<div class="dept">
+      <div class="dept-name"><span class="mono">${esc(d.en)}</span>${esc(d.th)}</div>
+      ${d.head ? `<div class="dept-line"></div>${seat(d.head)}` : ''}
+      <div class="dept-line"></div>
+      <div class="dept-staff">
+        <div class="dept-staff-h">${esc(d.staffTh)} · ${d.staff.length} คน</div>
+        ${d.staff.length ? `<ul>${d.staff.map(leaf).join('')}</ul>` : '<p class="muted" style="margin:0;font-size:.82rem">ยังไม่มีพนักงาน</p>'}
+      </div>
+    </div>`;
+  }
+  fetch('/api/team').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(({ executives, departments }) => {
     const by = Object.fromEntries(executives.map(e => [e.position, e]));
-    const heads = executives.filter(e => e.rank === 3);
     $('#org').innerHTML = `
       <div class="org-level">${seat(by.president, true)}</div>
       <div class="org-line"></div>
       <div class="org-level">${seat(by.vice_president)}</div>
       <div class="org-line"></div>
-      <div class="org-branch">${heads.map(h => seat(h)).join('')}</div>`;
-  }).catch(() => { $('#org').innerHTML = '<p class="muted">โหลดข้อมูลผู้บริหารไม่ได้ ลองใหม่ภายหลัง</p>'; });
+      <div class="org-tree">${(departments || []).map(dept).join('')}</div>`;
+  }).catch(() => { $('#org').innerHTML = '<p class="muted">โหลดแผนผังองค์กรไม่ได้ ลองใหม่ภายหลัง</p>'; });
 })();
 </script>
 </body>
