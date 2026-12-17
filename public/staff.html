@@ -169,6 +169,7 @@
           <a class="nav-item" href="#submit" data-nav="submit">${ic('upload')}<span>ส่งงาน</span><span class="badge" id="subBadge" hidden></span></a>
           <a class="nav-item" href="#leave" data-nav="leave">${ic('cal')}<span>ลางาน</span><span class="badge" id="leaveBadge" hidden></span></a>
           <a class="nav-item" href="#meetings" data-nav="meetings">${ic('cal')}<span>ประชุม</span><span class="live-pill" id="meetLive" hidden>LIVE</span><span class="badge" id="meetBadge" hidden></span></a>
+          <a class="nav-item" href="#minutes" data-nav="minutes">${ic('file')}<span>สรุปประชุม</span><span class="badge" id="minBadge" hidden></span></a>
           ${me.canReviewApps ? `<a class="nav-item" href="#apps" data-nav="apps">${ic('file')}<span>ใบสมัครงาน</span><span class="badge" id="appBadge" hidden></span></a>` : ''}
           ${me.canManage || me.canPromote ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
           ${me.canManageRevenue ? `<a class="nav-item" href="#revenue" data-nav="revenue">${ic('wallet')}<span>ส่วนแบ่งรายได้</span></a>` : ''}
@@ -218,6 +219,7 @@
     if (v === 'apps' && me.canReviewApps) return showApps();
     if (v === 'meetings') return showMeetings();
     if (v === 'leave') return showLeave();
+    if (v === 'minutes') return showMinutes(arg);
     return showHome();
   }
   window.addEventListener('hashchange', route);
@@ -970,6 +972,126 @@
   async function reloadMembers() { members = (await api('/api/staff/members')).members; }
 
 
+  // ---------- meeting minutes ----------
+  let minutesData = null, minQuery = '', minOpen = new Set();
+  const mDate = iso => new Date(iso);
+  async function loadMinutes() {
+    minutesData = await api('/api/staff/minutes');
+    const mine = myOpenActions().length;
+    const b = $('#minBadge'); if (b) { b.hidden = !mine; b.textContent = mine; }
+    return minutesData;
+  }
+  const myOpenActions = () => (minutesData?.minutes || []).flatMap(m => m.actions.filter(a => a.ownerId === me.staff.userId && !a.done).map(a => ({ ...a, m })));
+  async function showMinutes(arg) {
+    view = 'minutes'; markNav('minutes');
+    if (arg && /^\d+$/.test(arg)) minOpen.add(Number(arg));
+    setHead('สรุปประชุม', 'บันทึกสรุป มติ และงานที่ต้องทำ ของการประชุมที่ผ่านมา', `<span id="minHeadBtn"></span>`);
+    if (!minutesData) $('#vBody').innerHTML = '<div class="skel" style="height:160px"></div>'; else renderMinutes();
+    try { await loadMinutes(); renderMinutes(); }
+    catch (e) { if (view === 'minutes') $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; return; }
+    if (arg && /^\d+$/.test(arg)) $(`[data-min="${arg}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function renderMinutes() {
+    if (view !== 'minutes' || !minutesData) return;
+    const { minutes, canWrite, meetings } = minutesData;
+    const free = meetings.filter(m => !m.hasMinutes);
+    $('#minHeadBtn').innerHTML = canWrite ? `<button class="btn btn-white" id="newMin">${ic('plus')}เขียนสรุปประชุม</button>` : '';
+    $('#newMin')?.addEventListener('click', () => editMinutes());
+    const q = minQuery.trim().toLowerCase();
+    const list = minutes.filter(m => !q || `${m.meeting?.title} ${m.summary} ${m.decisions} ${m.actions.map(a => a.text + ' ' + (a.ownerName || '')).join(' ')}`.toLowerCase().includes(q));
+    const mine = myOpenActions();
+    $('#vBody').innerHTML = `
+      ${mine.length ? `<section class="card min-mine"><div class="card-k">${ic('check')}งานของฉันจากการประชุม (${mine.length})</div>
+        ${mine.map(a => `<label class="min-act"><input type="checkbox" class="chk" data-mtick="${a.m.id}:${a.index}"><span class="grow">${esc(a.text)}<small class="muted">${esc(a.m.meeting?.title || '')}${a.due ? ` · กำหนด ${thDay(a.due)}` : ''}</small></span></label>`).join('')}</section>` : ''}
+      ${canWrite && free.length ? `<button type="button" class="card apps-strip min-todo" id="minTodo">${ic('file')}<div class="grow"><b>ยังไม่มีสรุป ${free.length} การประชุม</b><small class="muted">ล่าสุด: ${esc(free[0].title)} · ${fmtMeet(free[0].startsAt)}</small></div><span class="btn btn-sm">เขียนสรุป</span></button>` : ''}
+      <div class="toolbar"><label class="search">${ic('search')}<input id="minQ" placeholder="ค้นหาหัวข้อ สรุป มติ หรืองาน" value="${esc(minQuery)}"></label></div>
+      <div id="minList">${list.length ? list.map(minutesCard).join('')
+        : emptyState('file', minutes.length ? 'ไม่พบสรุปที่ตรงกับคำค้นหา' : 'ยังไม่มีสรุปประชุม', minutes.length ? '' : canWrite ? 'กด "เขียนสรุปประชุม" แล้วเลือกการประชุมจากประวัติ' : 'แผนกบริหารจะบันทึกสรุปหลังการประชุม')}</div>`;
+    $('#minQ').addEventListener('input', e => { minQuery = e.target.value; const pos = e.target.selectionStart; renderMinutes(); const i = $('#minQ'); i.focus(); i.setSelectionRange(pos, pos); });
+    $('#minTodo')?.addEventListener('click', () => editMinutes(null, free[0].id));
+    $$('[data-mtoggle]').forEach(b => b.addEventListener('click', () => { const id = Number(b.dataset.mtoggle); minOpen.has(id) ? minOpen.delete(id) : minOpen.add(id); renderMinutes(); }));
+    $$('[data-mtick]').forEach(c => c.addEventListener('change', async () => {
+      const [id, i] = c.dataset.mtick.split(':').map(Number); c.disabled = true;
+      try { const r = await api(`/api/staff/minutes/${id}/actions/${i}`, { method: 'POST', body: JSON.stringify({ done: c.checked }) });
+        minutesData.minutes = minutesData.minutes.map(m => m.id === id ? r.minutes : m); await loadMinutes(); renderMinutes(); if (c.checked) toast('ทำเสร็จแล้ว ✓'); }
+      catch (e) { toast(e.message); c.checked = !c.checked; c.disabled = false; }
+    }));
+    $$('[data-medit]').forEach(b => b.addEventListener('click', () => editMinutes(minutesData.minutes.find(m => m.id === Number(b.dataset.medit)))));
+    $$('[data-mdel]').forEach(b => b.addEventListener('click', async () => {
+      const m = minutesData.minutes.find(x => x.id === Number(b.dataset.mdel));
+      if (!await confirmModal('ลบสรุปประชุม', `ลบสรุปของ "${m.meeting?.title || ''}"? ลบแล้วกู้คืนไม่ได้`, 'ลบ')) return;
+      try { await api(`/api/staff/minutes/${m.id}`, { method: 'DELETE' }); toast('ลบสรุปแล้ว'); await loadMinutes(); renderMinutes(); } catch (e) { toast(e.message); }
+    }));
+  }
+  function minutesCard(m) {
+    const mt = m.meeting || { title: 'การประชุม', startsAt: m.createdAt, host: '' };
+    const open = minOpen.has(m.id), done = m.actions.filter(a => a.done).length;
+    const d = mDate(mt.startsAt);
+    return `<article class="card min-card ${open ? 'open' : ''}" data-min="${m.id}">
+      <button type="button" class="min-head" data-mtoggle="${m.id}" aria-expanded="${open}">
+        <div class="meet-when"><span class="meet-day">${d.toLocaleDateString('th-TH', { day: 'numeric' })}</span><span class="meet-mon">${d.toLocaleDateString('th-TH', { month: 'short', year: '2-digit' })}</span><span class="mono small">${time(mt.startsAt)}</span></div>
+        <div class="grow"><h3>${esc(mt.title)}</h3>
+          <small class="muted">${mt.host ? `ประธานการประชุม ${esc(mt.host)} · ` : ''}บันทึกโดย ${esc(m.author)}${m.updatedBy ? ` · แก้ไขล่าสุดโดย ${esc(m.updatedBy)}` : ''}</small>
+          <div class="min-meta">${m.attendees.length ? `<span class="pill pill-dim">${ic('users', 'xs')}${m.attendees.length} คน</span>` : ''}${m.actions.length ? `<span class="pill ${done === m.actions.length ? 'pill-white' : ''}">${ic('check', 'xs')}งาน ${done}/${m.actions.length}</span>` : ''}${m.decisions ? '<span class="pill pill-dim">มีมติ</span>' : ''}</div>
+          ${open ? '' : `<p class="min-peek">${esc(m.summary.slice(0, 180))}${m.summary.length > 180 ? '…' : ''}</p>`}
+        </div>${ic('chevron', 'chev')}
+      </button>
+      ${open ? `<div class="min-body">
+        <section><h4>สรุปการประชุม</h4><div class="sub-body">${esc(m.summary)}</div></section>
+        ${m.decisions ? `<section><h4>มติที่ประชุม</h4><div class="sub-body">${esc(m.decisions)}</div></section>` : ''}
+        ${m.actions.length ? `<section><h4>งานที่ต้องทำ</h4><div class="min-acts">${m.actions.map(a => `<label class="min-act ${a.done ? 'done' : ''}"><input type="checkbox" class="chk" data-mtick="${m.id}:${a.index}" ${a.done ? 'checked' : ''} ${a.canToggle ? '' : 'disabled'}><span class="grow">${esc(a.text)}<small class="muted">${a.ownerName ? esc(a.ownerName) : 'ยังไม่มอบหมาย'}${a.due ? ` · กำหนด ${thDay(a.due)}` : ''}</small></span>${a.ownerId ? avatar(a.ownerName, byId(a.ownerId)?.avatarUrl, 'xs') : ''}</label>`).join('')}</div></section>` : ''}
+        ${m.attendees.length ? `<section><h4>ผู้เข้าร่วม (${m.attendees.length})</h4><div class="min-people">${m.attendees.map(p => `<span class="min-person">${avatar(p.name, byId(p.id)?.avatarUrl, 'xs')}${esc(p.name)}</span>`).join('')}</div></section>` : ''}
+        ${mt.agenda ? `<details class="min-agenda"><summary>วาระการประชุมที่นัดไว้</summary><div class="sub-body">${esc(mt.agenda)}</div></details>` : ''}
+        ${m.canEdit ? `<footer class="sub-actions"><button class="btn btn-sm" data-medit="${m.id}">${ic('pencil', 'xs')}แก้ไข</button><button class="btn btn-sm" data-mdel="${m.id}">ลบ</button></footer>` : ''}
+      </div>` : ''}
+    </article>`;
+  }
+  function editMinutes(cur, meetingId) {
+    const meetings = minutesData?.meetings || [];
+    const people = members.slice().sort((a, b) => a.name.localeCompare(b.name, 'th'));
+    let acts = cur ? cur.actions.map(a => ({ text: a.text, ownerId: a.ownerId || '', due: a.due || '' })) : [{ text: '', ownerId: '', due: '' }];
+    const chosen = new Set(cur ? cur.attendees.map(a => a.id) : []);
+    const opt = m => `<option value="${m.id}" ${m.hasMinutes ? 'disabled' : ''} ${meetingId === m.id ? 'selected' : ''}>${esc(m.title)} — ${fmtMeet(m.startsAt)} · ${esc(m.statusTh)}${m.hasMinutes ? ' (มีสรุปแล้ว)' : ''}</option>`;
+    openModal({ title: cur ? 'แก้ไขสรุปประชุม' : 'เขียนสรุปประชุม', submit: cur ? 'บันทึก' : 'บันทึกสรุป', wide: true,
+      body: `
+        ${cur ? `<div class="field"><span>การประชุม</span><div class="min-fixed">${esc(cur.meeting?.title || '')} — ${cur.meeting ? fmtMeet(cur.meeting.startsAt) : ''}</div></div>`
+          : meetings.some(m => !m.hasMinutes) ? `<label class="field"><span>ประชุมเมื่อไร <i>*</i></span><select name="meeting" required><option value="">— เลือกการประชุมจากประวัติ —</option>${meetings.map(opt).join('')}</select><small id="minAgenda"></small></label>`
+          : `<p class="form-msg err" style="margin:0">ยังไม่มีการประชุมในประวัติที่รอสรุป — เปิดหรือนัดประชุมที่เมนู "ประชุม" ก่อน</p>`}
+        <label class="field"><span>สรุปการประชุม <i>*</i></span><textarea name="summary" rows="6" maxlength="8000" required placeholder="ประเด็นที่คุยกัน ข้อมูลที่แจ้ง ความคืบหน้า">${esc(cur?.summary || '')}</textarea></label>
+        <label class="field"><span>มติที่ประชุม</span><textarea name="decisions" rows="3" maxlength="4000" placeholder="สิ่งที่ตกลงกัน (ไม่บังคับ)">${esc(cur?.decisions || '')}</textarea></label>
+        <div class="field"><span>งานที่ต้องทำ</span><div id="actRows" class="act-rows"></div><button type="button" class="btn btn-sm" id="addAct" style="justify-self:start">${ic('plus', 'xs')}เพิ่มงาน</button></div>
+        <div class="field"><span>ผู้เข้าร่วม <button type="button" class="link small" id="pickAll">เลือกทั้งหมด</button></span>
+          <div class="min-pick">${people.map(p => `<label><input type="checkbox" name="att" value="${esc(p.userId)}" ${chosen.has(p.userId) ? 'checked' : ''}><span>${avatar(p.name, p.avatarUrl, 'xs')}${esc(p.name)}</span></label>`).join('')}</div></div>`,
+      onOpen: form => {
+        const ownerOpts = sel => `<option value="">ผู้รับผิดชอบ</option>${people.map(p => `<option value="${esc(p.userId)}" ${sel === p.userId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}`;
+        const draw = () => {
+          $('#actRows').innerHTML = acts.map((a, i) => `<div class="act-row">
+            <input data-a="${i}" data-k="text" value="${esc(a.text)}" maxlength="200" placeholder="งาน เช่น ทำแบนเนอร์โปรปีใหม่">
+            <select data-a="${i}" data-k="ownerId">${ownerOpts(a.ownerId)}</select>
+            <input type="date" data-a="${i}" data-k="due" value="${esc(a.due)}" title="กำหนดส่ง">
+            <button type="button" class="icon-btn sm" data-rm="${i}" aria-label="ลบงานนี้">${ic('x')}</button></div>`).join('');
+          $$('#actRows [data-a]').forEach(el => el.addEventListener('input', () => { acts[Number(el.dataset.a)][el.dataset.k] = el.value; }));
+          $$('#actRows [data-rm]').forEach(b => b.addEventListener('click', () => { acts.splice(Number(b.dataset.rm), 1); draw(); }));
+        };
+        draw();
+        $('#addAct').addEventListener('click', () => { if (acts.length >= 30) return; acts.push({ text: '', ownerId: '', due: '' }); draw(); $$('#actRows [data-k="text"]').pop()?.focus(); });
+        $('#pickAll').addEventListener('click', () => { const boxes = $$('[name="att"]', form); const all = boxes.every(b => b.checked); boxes.forEach(b => { b.checked = !all; }); });
+        const sel = form.meeting;
+        const showAgenda = () => { const m = meetings.find(x => x.id === Number(sel.value)); $('#minAgenda').textContent = m ? `วาระ: ${m.agenda.slice(0, 160)}${m.agenda.length > 160 ? '…' : ''} · โดย ${m.host}` : ''; };
+        sel?.addEventListener('change', showAgenda); if (sel) showAgenda();
+      },
+      onSubmit: async (form, setMsg) => {
+        const body = { summary: form.summary.value.trim(), decisions: form.decisions.value.trim(),
+          attendees: $$('[name="att"]:checked', form).map(b => b.value), actions: acts.filter(a => a.text.trim()).map(a => ({ text: a.text.trim(), ownerId: a.ownerId || null, due: a.due || null })) };
+        if (!cur) { if (!form.meeting?.value) { setMsg('เลือกการประชุมจากประวัติ', 'err'); return false; } body.meetingId = Number(form.meeting.value); }
+        if (!body.summary) { setMsg('ใส่สรุปการประชุม', 'err'); return false; }
+        const r = await api(cur ? `/api/staff/minutes/${cur.id}` : '/api/staff/minutes', { method: cur ? 'PUT' : 'POST', body: JSON.stringify(body) });
+        toast(cur ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกสรุปประชุมแล้ว · แจ้งเตือนพนักงานแล้ว');
+        minOpen.add(r.minutes.id);
+        if (location.hash !== '#minutes') location.hash = '#minutes'; else { await loadMinutes(); renderMinutes(); }
+      } });
+  }
+
   // ---------- leave requests ----------
   let leaves = null, leaveTab = null;
   const LEAVE_ST = { pending: ['รออนุมัติ', '', 'st-submitted'], approved: ['อนุมัติแล้ว', 'pill-white', 'st-approved'], rejected: ['ไม่อนุมัติ', 'pill-warn', 'st-revise'], cancelled: ['ยกเลิกแล้ว', 'pill-dim', 'st-cancelled'] };
@@ -1145,6 +1267,7 @@
       ${live.length ? `<h2 class="sec-h">กำลังประชุม</h2><div class="meet-list">${live.map(meetCard).join('')}</div>` : ''}
       <h2 class="sec-h">นัดประชุมที่จะถึง</h2>
       ${next.length ? `<div class="meet-list">${next.map(meetCard).join('')}</div>` : emptyState('cal', 'ยังไม่มีนัดประชุม', me.canHostMeetings ? 'กด "เปิดประชุม" เพื่อเริ่มทันทีหรือนัดล่วงหน้า' : 'เมื่อแผนกบริหารนัดประชุม คุณจะได้รับแจ้งเตือน')}
+      <a class="card apps-strip" href="#minutes">${ic('file')}<div class="grow"><b>สรุปประชุม</b><small class="muted">บันทึกสรุป มติ และงานที่ต้องทำของการประชุมที่ผ่านมา</small></div><span class="btn btn-sm">เปิด</span></a>
       ${pastMeetings.length ? `<details class="past-meet"><summary>ประชุมที่ผ่านมา (${pastMeetings.length})</summary><div class="meet-list">${pastMeetings.map(meetCard).join('')}</div></details>` : ''}`;
     $$('[data-mact]').forEach(b => b.addEventListener('click', async () => {
       const m = meetings.find(x => x.id === Number(b.dataset.id)); const act = b.dataset.mact;
@@ -1227,6 +1350,7 @@
       { label: 'ส่งงาน', icon: 'upload', go: '#submit' },
       { label: 'ส่งงานใหม่', icon: 'plus', run: newSubmission },
       { label: 'ลางาน', hint: 'ใบลาและการอนุมัติ', icon: 'cal', go: '#leave' },
+      { label: 'สรุปประชุม', hint: 'บันทึกการประชุม มติ งานที่ต้องทำ', icon: 'file', go: '#minutes' },
       { label: 'ยื่นใบลา', hint: 'ลาป่วย ลากิจ ลาพักร้อน', icon: 'plus', run: newLeave },
       { label: 'ประชุม', hint: 'นัดประชุม', icon: 'cal', go: '#meetings' },
       ...(me.canHostMeetings ? [{ label: 'เปิดประชุม', hint: 'เริ่มทันทีหรือนัดล่วงหน้า', icon: 'plus', run: () => { location.hash = '#meetings'; setTimeout(newMeeting, 50); } }] : []),
@@ -1282,6 +1406,7 @@
     loadAtt().catch(() => {});
     loadMeetings().catch(() => {});
     loadLeaves().catch(() => {});
+    loadMinutes().catch(() => {});
     setInterval(() => { if (!document.hidden && view !== 'leave') loadLeaves().catch(() => {}); }, 60000);
     setInterval(() => { if (!document.hidden) loadMeetings().catch(() => {}); }, 30000);
     setInterval(pollSubs, 10000);

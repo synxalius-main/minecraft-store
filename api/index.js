@@ -2698,6 +2698,159 @@ app.post('/api/staff/meetings/:id/:action', requireAuth, requireStaff, async (re
   } catch (error) { sendError(res, error, 'Could not update the meeting.'); }
 });
 
+// ---------- meeting minutes (one per meeting; executive department writes, all staff read) ----------
+const MINUTES_COLS = 'id, meeting_id, summary, decisions, attendees, actions, author_id, author_name, updated_by_name, created_at, updated_at';
+const canWriteMinutes = (req) => isExecMember(req.staffRank, req.staff) && req.staff?.position !== 'intern';
+const minutesOut = (r, m, req) => ({
+  id: r.id, meetingId: r.meeting_id, meeting: m ? meetingOut(m) : null,
+  summary: r.summary, decisions: r.decisions || '',
+  attendees: Array.isArray(r.attendees) ? r.attendees : [], actions: (Array.isArray(r.actions) ? r.actions : []).map((a, i) => ({ ...a, index: i,
+    canToggle: canWriteMinutes(req) || (!!a.ownerId && a.ownerId === req.user.id) })),
+  author: r.author_name, authorId: r.author_id, updatedBy: r.updated_by_name || null, createdAt: r.created_at, updatedAt: r.updated_at,
+  canEdit: canWriteMinutes(req)
+});
+// Meetings that have happened (ended, live, or past their start time) can get minutes; cancelled ones can't.
+async function minutesMeeting(id) {
+  const { data, error } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new HttpError(404, 'ไม่พบการประชุมนี้ในประวัติ');
+  if (data.status === 'cancelled') throw new HttpError(400, 'การประชุมนี้ถูกยกเลิกไปแล้ว');
+  if (data.status === 'scheduled' && new Date(data.starts_at) > new Date()) throw new HttpError(400, 'การประชุมนี้ยังไม่ถึงเวลา');
+  return data;
+}
+// Validate the editable fields; attendees and action owners must be current staff (or the owner).
+async function cleanMinutes(body) {
+  const summary = String(body.summary || '').replace(/\r\n/g, '\n').trim();
+  const decisions = String(body.decisions || '').replace(/\r\n/g, '\n').trim();
+  if (!summary) throw new HttpError(400, 'ใส่สรุปการประชุม');
+  if (summary.length > 8000) throw new HttpError(400, 'สรุปยาวเกิน 8000 ตัวอักษร');
+  if (decisions.length > 4000) throw new HttpError(400, 'มติยาวเกิน 4000 ตัวอักษร');
+  const staff = await allStaff();
+  const people = new Map(staff.map(m => [m.user_id, m.display_name || 'พนักงาน']));
+  if (OWNER_USER_ID && !people.has(OWNER_USER_ID)) people.set(OWNER_USER_ID, 'เจ้าของระบบ');
+  const ids = [...new Set((Array.isArray(body.attendees) ? body.attendees : []).map(String))];
+  if (ids.length > 200) throw new HttpError(400, 'รายชื่อผู้เข้าร่วมมากเกินไป');
+  const attendees = ids.filter(id => people.has(id)).map(id => ({ id, name: people.get(id) }));
+  const raw = Array.isArray(body.actions) ? body.actions : [];
+  if (raw.length > 30) throw new HttpError(400, 'งานที่ต้องทำได้ไม่เกิน 30 รายการ');
+  const actions = [];
+  for (const a of raw) {
+    const text = String(a?.text || '').trim();
+    if (!text) continue;
+    if (text.length > 200) throw new HttpError(400, 'งานแต่ละรายการยาวไม่เกิน 200 ตัวอักษร');
+    const ownerId = a?.ownerId ? String(a.ownerId) : null;
+    if (ownerId && !people.has(ownerId)) throw new HttpError(400, 'ผู้รับผิดชอบต้องเป็นพนักงานของบริษัท');
+    const due = a?.due ? String(a.due) : null;
+    if (due && !isDate(due)) throw new HttpError(400, 'กำหนดส่งไม่ถูกต้อง');
+    actions.push({ text, ownerId, ownerName: ownerId ? people.get(ownerId) : null, due, done: !!a?.done });
+  }
+  return { summary, decisions, attendees, actions };
+}
+async function notifyMinutes(row, meeting, kind, prevOwners = new Set()) {
+  try {
+    const owners = new Set(row.actions.filter(a => a.ownerId && !a.done).map(a => a.ownerId));
+    const fresh = [...owners].filter(id => !prevOwners.has(id));
+    const jobs = fresh.map(id => sendPush(id, { title: '📌 คุณได้รับมอบหมายงานจากการประชุม', body: `${meeting.title}\n${row.actions.filter(a => a.ownerId === id).map(a => '• ' + a.text).join('\n')}`.slice(0, 300), url: '/staff#minutes/' + row.id, tag: `minutes-${row.id}-${id}` }));
+    if (kind === 'new') {
+      const all = (await meetingAudience()).filter(id => id !== row.author_id && !fresh.includes(id));
+      jobs.push(...all.map(id => sendPush(id, { title: '📝 สรุปประชุมใหม่', body: `${meeting.title} · ${fmtThai(meeting.starts_at)}`, url: '/staff#minutes/' + row.id, tag: `minutes-${row.id}` })));
+    }
+    await Promise.allSettled(jobs);
+  } catch (e) { console.error('minutes push:', e.message); }
+}
+
+app.get('/api/staff/minutes', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const { data: rows, error } = await supabase.from('staff_meeting_minutes').select(MINUTES_COLS).order('created_at', { ascending: false }).limit(200);
+    if (error) throw error;
+    const ids = (rows || []).map(r => r.meeting_id);
+    const since = new Date(Date.now() - 365 * 864e5).toISOString();
+    const [linked, hist] = await Promise.all([
+      ids.length ? supabase.from('staff_meetings').select(MEETING_COLS).in('id', ids) : { data: [], error: null },
+      supabase.from('staff_meetings').select(MEETING_COLS).in('status', ['ended', 'live', 'scheduled']).lte('starts_at', new Date().toISOString())
+        .gte('starts_at', since).order('starts_at', { ascending: false }).limit(150)
+    ]);
+    if (linked.error) throw linked.error;
+    if (hist.error) throw hist.error;
+    const byId = new Map((linked.data || []).map(m => [m.id, m]));
+    const taken = new Set(ids);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      canWrite: canWriteMinutes(req),
+      minutes: (rows || []).map(r => minutesOut(r, byId.get(r.meeting_id), req)).sort((a, b) => (b.meeting?.startsAt || '').localeCompare(a.meeting?.startsAt || '')),
+      meetings: (hist.data || []).map(m => ({ ...meetingOut(m), hasMinutes: taken.has(m.id) }))
+    });
+  } catch (error) { sendError(res, error, 'Could not load meeting minutes.'); }
+});
+
+app.post('/api/staff/minutes', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canWriteMinutes(req)) throw new HttpError(403, 'เขียนสรุปประชุมได้เฉพาะแผนกบริหาร');
+    const meeting = await minutesMeeting(Number(req.body.meetingId));
+    const fields = await cleanMinutes(req.body);
+    const name = req.staff.display_name || nameFromUser(req.user);
+    const { data, error } = await supabase.from('staff_meeting_minutes')
+      .insert([{ meeting_id: meeting.id, ...fields, author_id: req.user.id, author_name: name }]).select(MINUTES_COLS).single();
+    if (error) {
+      if (error.code === '23505') throw new HttpError(409, 'การประชุมนี้มีสรุปแล้ว แก้ไขจากสรุปเดิมได้เลย');
+      if (error.code === '42P01' || error.code === 'PGRST205') throw new HttpError(503, 'ระบบสรุปประชุมยังไม่พร้อม (ฐานข้อมูลยังไม่อัปเดต)');
+      throw error;
+    }
+    notifyMinutes(data, meeting, 'new');
+    res.json({ success: true, minutes: minutesOut(data, meeting, req) });
+  } catch (error) { sendError(res, error, 'Could not save the minutes.'); }
+});
+
+async function minutesById(id) {
+  const { data, error } = await supabase.from('staff_meeting_minutes').select(MINUTES_COLS).eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new HttpError(404, 'ไม่พบสรุปประชุมนี้');
+  return data;
+}
+
+app.put('/api/staff/minutes/:id', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canWriteMinutes(req)) throw new HttpError(403, 'แก้ไขสรุปประชุมได้เฉพาะแผนกบริหาร');
+    const cur = await minutesById(Number(req.params.id));
+    const fields = await cleanMinutes(req.body);
+    // "Done" ticks belong to the checkbox endpoint: keep the saved state of items that are still there.
+    const before = Array.isArray(cur.actions) ? cur.actions : [];
+    fields.actions = fields.actions.map(a => ({ ...a, done: !!before.find(p => p.text === a.text && (p.ownerId || null) === a.ownerId)?.done }));
+    const { data, error } = await supabase.from('staff_meeting_minutes')
+      .update({ ...fields, updated_by_name: req.staff.display_name || nameFromUser(req.user), updated_at: new Date().toISOString() })
+      .eq('id', cur.id).select(MINUTES_COLS).maybeSingle();
+    if (error) throw error;
+    const { data: meeting } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('id', cur.meeting_id).maybeSingle();
+    notifyMinutes(data, meeting || { title: 'การประชุม', starts_at: cur.created_at }, 'edit', new Set((cur.actions || []).map(a => a.ownerId).filter(Boolean)));
+    res.json({ success: true, minutes: minutesOut(data, meeting, req) });
+  } catch (error) { sendError(res, error, 'Could not update the minutes.'); }
+});
+
+// Tick an action item done / not done: the person it's assigned to, or the executive department.
+app.post('/api/staff/minutes/:id/actions/:index', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const cur = await minutesById(Number(req.params.id));
+    const i = Number(req.params.index), list = Array.isArray(cur.actions) ? [...cur.actions] : [];
+    if (!Number.isInteger(i) || !list[i]) throw new HttpError(404, 'ไม่พบงานนี้');
+    if (!canWriteMinutes(req) && list[i].ownerId !== req.user.id) throw new HttpError(403, 'ติ๊กได้เฉพาะงานของคุณ');
+    list[i] = { ...list[i], done: !!req.body.done };
+    const { data, error } = await supabase.from('staff_meeting_minutes').update({ actions: list }).eq('id', cur.id).select(MINUTES_COLS).maybeSingle();
+    if (error) throw error;
+    const { data: meeting } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('id', cur.meeting_id).maybeSingle();
+    res.json({ success: true, minutes: minutesOut(data, meeting, req) });
+  } catch (error) { sendError(res, error, 'Could not update the action item.'); }
+});
+
+app.delete('/api/staff/minutes/:id', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const cur = await minutesById(Number(req.params.id));
+    if (!(req.staffRank <= 2 || cur.author_id === req.user.id)) throw new HttpError(403, 'ลบได้เฉพาะผู้เขียน ประธาน หรือรองประธาน');
+    const { error } = await supabase.from('staff_meeting_minutes').delete().eq('id', cur.id);
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) { sendError(res, error, 'Could not delete the minutes.'); }
+});
+
 // ---------- Revenue share ----------
 // Every paid sale is split by a DB trigger: owner_share_pct (default 70%) to the add-on's owner (the website owner who
 // listed it, products.creator_id), the rest to the company.
