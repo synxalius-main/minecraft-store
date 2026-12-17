@@ -559,3 +559,21 @@ html{font-size:clamp(16.5px,15.4px + .2vw,18px)}
   .ws-brand em{font-size:.62rem;padding:2px 5px}
 }
 @media (max-width:370px){.ws-brand em{display:none}}
+
+/* ---------- colour layer (see docs/design/color-motion-handoff.md) ---------- */
+.card-k{color:var(--accent-2)}
+.nav-item.active{color:var(--text);background:color-mix(in srgb,var(--accent) 10%,var(--s2))}
+.nav-item.active::before{background:linear-gradient(180deg,var(--accent),var(--accent-2),var(--accent-3));background-size:100% 200%;animation:gradSlide 6s linear infinite alternate}
+.nav-item.active .ic{color:var(--accent)}
+.badge{background:var(--accent);color:var(--accent-ink)}
+.ws-brand em{background:var(--grad);background-size:200% 100%;color:var(--accent-ink);font-weight:700;animation:gradSlide 8s linear infinite}
+.live-dot,.nav-duty{background:var(--accent)}
+.live-dot{animation:accPulse 1.8s infinite}
+.nav-duty{box-shadow:0 0 0 3px var(--accent-soft)}
+.view-head h1{background:linear-gradient(90deg,var(--text) 60%,var(--accent));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.chk input{accent-color:var(--accent)}
+.wallet-bal b,.rev-stat.on b{color:var(--accent)}
+.rev-stat.on{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+a.card:hover,.meet-card:hover,.vroom:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.ws-top .theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.ws-brand em,.nav-item.active::before{animation:none!important}}

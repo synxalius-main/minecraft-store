@@ -107,12 +107,15 @@
       if (v > t) dots.push([x * cell + cell / 2, y * cell + cell / 2, v]);
     }
     const draw = (progress) => {
+      ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, W, H);
       const ink = document.documentElement.dataset.theme === 'light' ? '17,17,17' : '255,255,255';
+      // data-ink="accent" tints the dots with a CSS colour variable (follows dark/light mode)
+      const tint = canvas.dataset.ink ? getComputedStyle(canvas).getPropertyValue('--' + canvas.dataset.ink).trim() : '';
       const limit = H * (1 - progress);
       for (const [x, y, v] of dots) {
         if (y < limit) continue;
-        ctx.fillStyle = `rgba(${ink},${.35 + v * .6})`;
+        if (tint) { ctx.fillStyle = tint; ctx.globalAlpha = .35 + v * .6; } else ctx.fillStyle = `rgba(${ink},${.35 + v * .6})`;
         const s = Math.max(1, cell * (.28 + v * .26));
         ctx.fillRect(x - s / 2, y - s / 2, s, s);
       }

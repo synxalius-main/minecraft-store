@@ -91,9 +91,10 @@
   </section>
 
   <section class="hero" data-guest>
+    <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="hero-copy">
       <p class="eyebrow">Minecraft Bedrock Studio</p>
-      <h1>เราสร้าง<br>โลก <em>ให้ผู้เล่น</em></h1>
+      <h1>เราสร้าง<br>โลก <em class="grad-text">ให้ผู้เล่น</em></h1>
       <p class="lead">แอดออน แมพ และเครื่องมือสำหรับ Minecraft Bedrock ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด พร้อมระบบเสียงในเกมที่ใช้บัญชีเดียวกันทั้งหมด</p>
       <div class="hero-cta">
         <a class="btn btn-white" data-store-link="/shop" data-icon="arrow">ไปที่ร้านค้า</a>
@@ -137,14 +138,14 @@
       <div class="grid-2 reveal">
         <article class="card">
           <span class="num">01 / STORE</span>
-          <canvas data-scene="cube" data-cell="4" data-seed="3" aria-hidden="true"></canvas>
+          <canvas data-scene="cube" data-cell="4" data-seed="3" data-ink="accent" aria-hidden="true"></canvas>
           <h3>MC Store</h3>
           <p>ร้านแอดออน Minecraft Bedrock จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ มีใบเสร็จทุกออเดอร์</p>
           <a class="go" data-store-link="/shop" data-icon="arrow">เปิดร้านค้า</a>
         </article>
         <article class="card">
           <span class="num">02 / VOICE</span>
-          <canvas data-scene="waves" data-cell="4" data-seed="5" aria-hidden="true"></canvas>
+          <canvas data-scene="waves" data-cell="4" data-seed="5" data-ink="accent-2" aria-hidden="true"></canvas>
           <h3>ProxVoice</h3>
           <p>คุยเสียงตามระยะในเกม ได้ยินเพื่อนใกล้ ๆ ชัด ไกลออกไปเบาลง เข้าใช้ด้วยบัญชีร้าน อัปเกรด Premium จาก Wallet ได้ทันที</p>
           <a class="go" data-store-link="/shop#voice" data-icon="arrow">ดู ProxVoice</a>
@@ -215,7 +216,7 @@
     const name = m.username || m.custom_claims?.global_name || m.full_name || m.name || (u.email || '').split('@')[0] || 'ผู้ใช้';
     const pic = m.custom_avatar || m.avatar_url || m.picture;
     const hr = new Date().getHours();
-    $('#hHello').textContent = `${hr < 12 ? 'สวัสดีตอนเช้า' : hr < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'}, ${name}`;
+    $('#hHello').innerHTML = `${hr < 12 ? 'สวัสดีตอนเช้า' : hr < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'}, <span class="grad-text">${esc(name)}</span>`;
     $('#hAvatar').innerHTML = pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase());
     const [wallet, lib, rc, voice, staff] = await Promise.allSettled([
       storeApi('/api/wallet'), storeApi('/api/user/library'), storeApi('/api/receipts'), storeApi('/api/voice/me'), storeApi('/api/staff/me')
