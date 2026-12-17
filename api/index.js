@@ -403,7 +403,8 @@ class HttpError extends Error {
 
 // Verifies a slip image with SlipOK and returns { transRef, amount }. Throws HttpError on any failure.
 async function verifySlip(file, expectedAmount) {
-  const branchId = process.env.SLIPOK_BRANCH_ID, apiKey = process.env.SLIPOK_API_KEY;
+  // Trimmed: a key pasted on a phone often carries a trailing space or newline.
+  const branchId = String(process.env.SLIPOK_BRANCH_ID || '').trim(), apiKey = String(process.env.SLIPOK_API_KEY || '').trim();
   if (!branchId || !apiKey) throw new HttpError(503, 'PromptPay verification is not configured.');
   if (!RECEIVER_ACCOUNTS.length) throw new HttpError(503, 'Receiving account is not configured (SLIP_RECEIVER_ACCOUNTS).');
   if (!file?.mimetype?.startsWith('image/')) throw new HttpError(400, 'Slip must be an image.');
@@ -418,6 +419,10 @@ async function verifySlip(file, expectedAmount) {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result?.success || !result.data) {
+    if (/authorization/i.test(result?.message || '')) {
+      console.error('SlipOK rejected the API key', response.status, result?.code, result?.message);
+      throw new HttpError(503, 'ระบบตรวจสลิปยังตั้งค่าไม่ถูกต้อง (คีย์ SlipOK ไม่ถูกต้อง) — ร้านกำลังแก้ไข ลองใหม่ภายหลัง');
+    }
     throw new HttpError(400, result?.message || 'Slip verification failed.');
   }
 
