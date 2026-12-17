@@ -235,7 +235,7 @@
   }
 
   // ---------- work submissions ----------
-  let subs = [], subMax = 0, pending = [], fileLimits = { maxFileMb: 200, maxFiles: 10 };
+  let subs = [], subMax = 0, pending = [], fileLimits = { maxFileMb: 50, maxFiles: 10 };
   const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
   const fileIcon = f => /^image\//.test(f.type) ? '🖼' : /^video\//.test(f.type) ? '🎬' : /^audio\//.test(f.type) ? '🎵' : '📄';
   const seenKey = () => 'worlex-sub-seen-' + me.staff.userId;
@@ -324,15 +324,9 @@
         for (const [i, f] of pending.entries()) {
           m.textContent = `กำลังอัปโหลด ${i + 1}/${pending.length}: ${f.name}`;
           const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
-          // Big files come back as several parts (storage takes at most 50 MB per object).
-          const multi = up.parts.length > 1;
-          for (const [k, part] of up.parts.entries()) {
-            if (multi) m.textContent = `กำลังอัปโหลด ${i + 1}/${pending.length}: ${f.name} — ส่วน ${k + 1}/${up.parts.length}`;
-            const blob = multi ? f.slice(k * up.partSize, (k + 1) * up.partSize) : f;
-            const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(part.path, part.token, blob, { contentType: multi ? 'application/octet-stream' : (f.type || 'application/octet-stream') });
-            if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
-          }
-          attachments.push({ path: up.path, name: f.name, parts: up.parts.length, type: f.type });
+          const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
+          if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
+          attachments.push({ path: up.path, name: f.name });
         }
         m.textContent = 'กำลังส่ง...';
         await api('/api/staff/submissions', { method: 'POST', body: JSON.stringify({ title: $('#sTitle').value, link: $('#sLink').value, body: $('#sBody').value, attachments }) });
@@ -351,46 +345,8 @@
       } catch (err) { alert(err.message); }
     }));
   }
-  // Files stored in parts: fetch every part, join them in the browser, then show or save the result.
-  const joined = new Map(), joinable = new Map();
-  async function joinParts(a, btn) {
-    if (joined.has(a.path)) return joined.get(a.path);
-    const chunks = [];
-    for (const [i, u] of a.partUrls.entries()) {
-      btn.textContent = `กำลังโหลด ${Math.round(i / a.partUrls.length * 100)}%`;
-      const r = await fetch(u);
-      if (!r.ok) throw new Error('โหลดไฟล์ไม่สำเร็จ ลองรีเฟรชหน้า');
-      chunks.push(await r.blob());
-    }
-    const url = URL.createObjectURL(new Blob(chunks, { type: a.type || 'application/octet-stream' }));
-    joined.set(a.path, url);
-    return url;
-  }
-  document.addEventListener('click', async e => {
-    const btn = e.target.closest('[data-join]'); if (!btn) return;
-    const a = joinable.get(btn.dataset.join); if (!a || btn.disabled) return;
-    const label = btn.textContent; btn.disabled = true;
-    try {
-      const url = await joinParts(a, btn);
-      if (btn.dataset.mode === 'open' && (a.kind === 'video' || a.kind === 'image' || a.kind === 'audio')) {
-        const row = btn.closest('.att-file');
-        const el = document.createElement(a.kind === 'image' ? 'img' : a.kind);
-        el.src = url; if (a.kind !== 'image') el.controls = true; el.className = 'att-joined';
-        row.after(el); btn.remove(); return;
-      }
-      const link = document.createElement('a'); link.href = url; link.download = a.name; document.body.appendChild(link); link.click(); link.remove();
-    } catch (err) { alert(err.message); }
-    if (btn.isConnected) { btn.disabled = false; btn.textContent = label; }
-  });
   function attachmentsHtml(list) {
     if (!list.length) return '';
-    const big = list.filter(a => a.partUrls);
-    big.forEach(a => joinable.set(a.path, a));
-    list = list.filter(a => !a.partUrls);
-    const bigHtml = big.map(a => `<div class="att-file">${fileIcon(a)} <span class="pname">${esc(a.name)}</span><small class="muted">${fmtSize(a.size || 0)}</small>
-      ${['video', 'image', 'audio'].includes(a.kind) ? `<button type="button" class="btn btn-white" data-join="${esc(a.path)}" data-mode="open">${a.kind === 'video' ? 'เล่นวิดีโอ' : a.kind === 'audio' ? 'เล่นเสียง' : 'เปิดรูป'}</button>` : ''}
-      <button type="button" class="btn" data-join="${esc(a.path)}" data-mode="save">ดาวน์โหลด</button></div>`).join('');
-    if (!list.length) return `<div class="att">${bigHtml}</div>`;
     const media = list.filter(a => a.url && (a.kind === 'image' || a.kind === 'video'));
     const others = list.filter(a => !media.includes(a));
     return `<div class="att">
@@ -400,7 +356,6 @@
       ${others.map(a => a.kind === 'audio' && a.url
         ? `<div class="att-file">🎵 <span class="pname">${esc(a.name)}</span><audio src="${esc(a.url)}" controls preload="none"></audio></div>`
         : `<div class="att-file">📄 ${a.url ? `<a class="pname" href="${esc(a.url)}" rel="noopener noreferrer">${esc(a.name)}</a>` : `<span class="pname">${esc(a.name)}</span>`}<small class="muted">${fmtSize(a.size || 0)}</small>${a.url ? `<a class="btn" href="${esc(a.url)}" rel="noopener noreferrer">ดาวน์โหลด</a>` : ''}</div>`).join('')}
-      ${bigHtml}
     </div>`;
   }
   function subCard(s) {
