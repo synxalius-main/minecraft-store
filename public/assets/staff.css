@@ -373,3 +373,8 @@ a.list-row:hover{background:var(--panel-2)}
   .ws-members{top:56px;width:min(300px,86vw)}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* site settings */
+.settings-card{max-width:640px;display:grid;gap:18px}
+.settings-card .card-h{margin-bottom:0}
+.settings-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

@@ -61,6 +61,7 @@
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="1"/><path d="M15 4.5v15"/>',
     logout: '<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 16.5 19.5 12 15 7.5M19.5 12H9"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M2.5 12h3M18.5 12h3M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'
   };
   const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
@@ -159,6 +160,7 @@
           <a class="nav-item" href="#attend" data-nav="attend">${ic('clock')}<span>เข้างาน / ออกงาน</span><span class="nav-duty" id="navDuty" hidden></span></a>
           <a class="nav-item" href="#submit" data-nav="submit">${ic('upload')}<span>ส่งงาน</span><span class="badge" id="subBadge" hidden></span></a>
           ${me.canManage ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
+          ${me.canEditSite ? `<a class="nav-item" href="#settings" data-nav="settings">${ic('gear')}<span>ตั้งค่าเว็บ</span></a>` : ''}
           ${grp('chat', 'ห้องแชท', general.map(room).join(''))}
           ${dept.length ? grp('dept', 'ห้องแผนก', dept.map(room).join('')) : ''}
           ${me.voiceRooms.length ? grp('voice', 'ห้องคุยเสียง', me.voiceRooms.map(v => `
@@ -204,6 +206,7 @@
     if (v === 'attend') return showAttend();
     if (v === 'submit') return showSubmit();
     if (v === 'manage' && me.canManage) return showManage();
+    if (v === 'settings' && me.canEditSite) return showSettings();
     return showHome();
   }
   window.addEventListener('hashchange', route);
@@ -588,6 +591,44 @@
       } });
   }
 
+  // ---------- site settings ----------
+  async function showSettings() {
+    view = 'settings'; markNav('settings');
+    setHead('ตั้งค่าเว็บ', 'ลิงก์และข้อมูลที่แสดงบนเว็บไซต์ของบริษัท');
+    $('#vBody').innerHTML = `<section class="card settings-card"><div class="skel" style="height:120px"></div></section>`;
+    let cur;
+    try { cur = await api('/api/staff/site-settings'); }
+    catch (e) { $('#vBody').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
+    if (view !== 'settings') return;
+    $('#vBody').innerHTML = `
+      <form class="card settings-card" id="siteForm">
+        <div class="card-h"><h2>Discord</h2></div>
+        <label class="field">
+          <span>ลิงก์เชิญเข้าเซิร์ฟเวอร์ Discord</span>
+          <input name="discordInvite" type="text" inputmode="url" spellcheck="false" placeholder="https://discord.gg/abc123" value="${esc(cur.discordInvite || '')}" autocomplete="off">
+          <small>แสดงเป็นปุ่ม Discord บนหน้าแรก (ทางลัด ส่วนท้ายหน้า และปุ่ม "เข้าร่วม Discord ของเรา") เว้นว่างเพื่อซ่อนปุ่ม · ตั้งลิงก์เชิญใน Discord ให้ไม่มีวันหมดอายุ</small>
+        </label>
+        <div class="settings-actions">
+          <button class="btn btn-white" id="siteSave">${ic('check')}บันทึก</button>
+          <a class="btn" id="siteTest" target="_blank" rel="noopener" ${cur.discordInvite ? `href="${esc(cur.discordInvite)}"` : 'hidden'}>${ic('link')}ทดลองเปิดลิงก์</a>
+          <span class="muted small" id="siteMsg"></span>
+        </div>
+      </form>`;
+    $('#siteForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = $('#siteSave'), msg = $('#siteMsg'), val = e.target.discordInvite.value.trim();
+      btn.disabled = true; msg.textContent = 'กำลังบันทึก...';
+      try {
+        const r = await api('/api/staff/site-settings', { method: 'PUT', body: JSON.stringify({ discordInvite: val }) });
+        e.target.discordInvite.value = r.discordInvite;
+        const t = $('#siteTest'); t.hidden = !r.discordInvite; if (r.discordInvite) t.href = r.discordInvite;
+        try { localStorage.setItem('wx-site', JSON.stringify({ discordInvite: r.discordInvite })); } catch (x) {}
+        msg.textContent = ''; toast(r.discordInvite ? 'บันทึกลิงก์ Discord แล้ว' : 'ซ่อนปุ่ม Discord แล้ว');
+      } catch (err) { msg.textContent = err.message; }
+      finally { btn.disabled = false; }
+    });
+  }
+
   // ---------- manage positions ----------
   let mQuery = '', mDept = '';
   const rankOf = id => (me.positions.find(p => p.id === id) || {}).rank ?? 99;
@@ -673,6 +714,7 @@
       { label: 'ส่งงาน', icon: 'upload', go: '#submit' },
       { label: 'ส่งงานใหม่', icon: 'plus', run: newSubmission },
       ...(me.canManage ? [{ label: 'จัดการตำแหน่ง', icon: 'users', go: '#manage' }, { label: 'แต่งตั้งพนักงาน', icon: 'plus', run: () => { location.hash = '#manage'; setTimeout(() => appoint(), 50); } }] : []),
+      ...(me.canEditSite ? [{ label: 'ตั้งค่าเว็บ', hint: 'ลิงก์ Discord', icon: 'gear', go: '#settings' }] : []),
       ...me.channels.map(c => ({ label: '# ' + c.th, hint: 'ห้องแชท', icon: 'hash', go: '#chat/' + c.id })),
       ...me.voiceRooms.map(v => ({ label: v.th, hint: 'เข้าห้องเสียง', icon: 'volume', run: () => joinVoice(v.id) })),
       { label: 'แผนผังองค์กร', icon: 'tree', href: '/team' },

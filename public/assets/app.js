@@ -30,7 +30,28 @@
     root.querySelectorAll('[data-icon]').forEach(el => { if (!el.dataset.done) { el.insertAdjacentHTML('afterbegin', ICONS[el.dataset.icon] || ''); el.dataset.done = '1'; } });
     root.querySelectorAll('[data-brand]').forEach(el => { el.textContent = S.COMPANY_NAME; });
     root.querySelectorAll('[data-store-link]').forEach(el => { el.href = el.dataset.storeLink || '/shop'; });
-    root.querySelectorAll('[data-discord-invite]').forEach(el => { if (S.DISCORD_INVITE) el.href = S.DISCORD_INVITE; else el.remove(); });
+    applySettings(root);
+  }
+
+  // Site settings (Discord invite...) are edited in the staff portal and served by the API.
+  // The last known value is kept in localStorage so links show without waiting.
+  let settings = null;
+  try { settings = JSON.parse(localStorage.getItem('wx-site') || 'null'); } catch (e) {}
+  function applySettings(root = document) {
+    const invite = settings?.discordInvite || S.DISCORD_INVITE || '';
+    root.querySelectorAll('[data-discord-invite]').forEach(el => {
+      el.hidden = !invite;
+      if (invite) el.href = invite;
+    });
+  }
+  async function loadSettings() {
+    try {
+      const r = await fetch(S.STORE_URL + '/api/site/settings');
+      if (!r.ok) return;
+      settings = await r.json();
+      localStorage.setItem('wx-site', JSON.stringify(settings));
+      applySettings();
+    } catch (e) {}
   }
 
   // Nav: "เข้าสู่ระบบ" becomes "บัญชีของฉัน" when signed in.
@@ -91,7 +112,7 @@
 
   window.App = { sb, S, $, esc, ICONS, storeApi, fillIcons, nextPath };
   document.addEventListener('DOMContentLoaded', () => {
-    tabbar(); fillIcons(); navState(); reveal();
+    tabbar(); fillIcons(); navState(); reveal(); if (document.querySelector('[data-discord-invite]')) loadSettings();
     const y = $('[data-year]'); if (y) y.textContent = new Date().getFullYear();
   });
 })();

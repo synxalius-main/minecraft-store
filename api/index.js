@@ -1735,6 +1735,7 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       staff: row ? publicMember(row) : { userId: req.user.id, position: null, positionTh: 'เจ้าของระบบ', positionEn: 'System owner', department: null, name: nameFromUser(req.user) },
       owner, canManage: owner || MANAGER_POSITIONS.includes(row?.position),
       canReview: isReviewer(rank, row),
+      canEditSite: owner || rank <= 2,
       submissionScope: submissionScope(rank, row),
       attendanceScope: attendanceScope(rank, row),
       channels: channelsFor(rank, row),
@@ -2191,6 +2192,58 @@ app.post('/api/staff/voice/:room/leave', voiceAuth, async (req, res) => {
     ]);
     res.json({ success: true });
   } catch (error) { sendError(res, error, 'Could not leave the voice room.'); }
+});
+
+// ---------- Site settings (edited from the staff portal, no database table needed) ----------
+// Stored as a small JSON file in the private staff bucket; read through the API and cached briefly.
+const SITE_SETTINGS_PATH = '_site/settings.json';
+const SITE_DEFAULTS = { discordInvite: '' };
+const DISCORD_INVITE_RE = /^https:\/\/(discord\.gg|(www\.)?discord\.com\/invite)\/[A-Za-z0-9-]{2,32}\/?$/;
+let siteSettingsCache = null;
+async function readSiteSettings(fresh = false) {
+  if (!fresh && siteSettingsCache && Date.now() - siteSettingsCache.at < 30_000) return siteSettingsCache.value;
+  let value = { ...SITE_DEFAULTS };
+  try {
+    const { data, error } = await supabase.storage.from(STAFF_BUCKET).download(SITE_SETTINGS_PATH);
+    if (!error && data) {
+      const saved = JSON.parse(await data.text());
+      if (typeof saved.discordInvite === 'string' && (saved.discordInvite === '' || DISCORD_INVITE_RE.test(saved.discordInvite))) value.discordInvite = saved.discordInvite;
+    }
+  } catch (e) { /* missing or unreadable: defaults */ }
+  siteSettingsCache = { at: Date.now(), value };
+  return value;
+}
+// President and vice president (and the system owner) may edit site settings.
+const canEditSite = (req) => isOwnerId(req.user.id) || req.staffRank <= 2;
+
+app.get('/api/site/settings', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+    res.json(await readSiteSettings());
+  } catch (error) { sendError(res, error, 'Could not load site settings.'); }
+});
+
+app.get('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canEditSite(req)) throw new HttpError(403, 'เฉพาะประธานและรองประธานเท่านั้น');
+    res.set('Cache-Control', 'no-store');
+    res.json(await readSiteSettings(true));
+  } catch (error) { sendError(res, error, 'Could not load site settings.'); }
+});
+
+app.put('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canEditSite(req)) throw new HttpError(403, 'เฉพาะประธานและรองประธานเท่านั้น');
+    const discordInvite = String(req.body?.discordInvite ?? '').trim().replace(/^(?:https?:\/\/)?(discord\.gg|(?:www\.)?discord\.com\/invite)\//i, 'https://$1/');
+    if (discordInvite && !DISCORD_INVITE_RE.test(discordInvite)) throw new HttpError(400, 'ลิงก์ต้องเป็นลิงก์เชิญ Discord เช่น https://discord.gg/abc123');
+    const value = { ...(await readSiteSettings(true)), discordInvite };
+    await ensureStaffBucket();
+    const body = Buffer.from(JSON.stringify({ ...value, updatedBy: req.user.id, updatedAt: new Date().toISOString() }));
+    const { error } = await supabase.storage.from(STAFF_BUCKET).upload(SITE_SETTINGS_PATH, body, { contentType: 'application/json', upsert: true });
+    if (error) throw error;
+    siteSettingsCache = { at: Date.now(), value };
+    res.json({ success: true, ...value });
+  } catch (error) { sendError(res, error, 'Could not save site settings.'); }
 });
 
 // Unknown API routes: answer in JSON so the page shows a real message instead of "Failed".
