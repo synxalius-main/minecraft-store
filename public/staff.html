@@ -1009,10 +1009,13 @@
         <label class="field"><span>จำนวนเงินที่โอน (บาท) <i>*</i></span><input name="amount" type="number" required min="0.01" max="${w.balance}" step="0.01" value="${w.balance.toFixed(2)}" class="mono"></label>
         <label class="field"><span>เลขอ้างอิงการโอน</span><input name="reference" maxlength="100" placeholder="จากสลิปธนาคาร (ไม่บังคับ)" class="mono"></label>
         <label class="field"><span>หมายเหตุ</span><input name="note" maxlength="300" placeholder="เช่น ส่วนแบ่งเดือนธันวาคม"></label>
-        <p class="muted small" style="margin:0">${ic('bell', 'xs')} โอนเงินจริงผ่านแอปธนาคารก่อน แล้วค่อยกดบันทึก ระบบจะหักยอดออกจากกระเป๋าและแจ้งเตือนเจ้าของกระเป๋า</p>`,
+        ${rev.omise ? `<label class="chk om-pay"><input type="checkbox" name="viaOmise" checked><span>โอนให้อัตโนมัติผ่าน Omise${rev.omise.test ? ' (โหมดทดสอบ)' : ''}</span></label>` : ''}
+        <p class="muted small" style="margin:0" id="payHint">${ic('bell', 'xs')} ${rev.omise ? 'ติ๊กโอนผ่าน Omise: ระบบโอนเงินจากยอดใน Omise เข้าบัญชีนี้ให้เลย · ไม่ติ๊ก: ' : ''}โอนเงินจริงผ่านแอปธนาคารก่อน แล้วค่อยกดบันทึก ระบบจะหักยอดออกจากกระเป๋าและแจ้งเตือนเจ้าของกระเป๋า</p>`,
+      onOpen: f => { if (f.viaOmise) { const sync = () => { f.reference.disabled = f.viaOmise.checked; f.reference.placeholder = f.viaOmise.checked ? 'ใช้เลขรายการของ Omise อัตโนมัติ' : 'จากสลิปธนาคาร (ไม่บังคับ)'; $('#modalOk').textContent = f.viaOmise.checked ? 'โอนผ่าน Omise' : 'บันทึกการโอน'; }; f.viaOmise.addEventListener('change', sync); sync(); } },
       onSubmit: async f => {
-        const r = await api('/api/revenue/payouts', { method: 'POST', body: JSON.stringify({ holder: w.holder, amount: Number(f.amount.value), reference: f.reference.value, note: f.note.value }) });
-        toast(`บันทึกการโอน ${baht(f.amount.value)} แล้ว · คงเหลือ ${baht(r.balance)}`); await showRevenue();
+        const via = f.viaOmise?.checked ? 'omise' : 'manual';
+        const r = await api('/api/revenue/payouts', { method: 'POST', body: JSON.stringify({ holder: w.holder, amount: Number(f.amount.value), reference: via === 'omise' ? '' : f.reference.value, note: f.note.value, via }) });
+        toast(`${via === 'omise' ? 'โอนผ่าน Omise' : 'บันทึกการโอน'} ${baht(f.amount.value)} แล้ว · คงเหลือ ${baht(r.balance)}`); await showRevenue();
       } });
   }
   function editShare(p) {

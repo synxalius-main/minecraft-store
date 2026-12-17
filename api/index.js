@@ -372,6 +372,8 @@ app.get('/api/payment-info', (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
   res.json({
     promptpay: PROMPTPAY_ID ? { masked: maskTail(PROMPTPAY_ID) } : null,
+    provider: OMISE_ON ? 'omise' : 'slip',
+    omise: OMISE_ON ? { test: OMISE_TEST, methods: OMISE_METHODS.map(id => ({ id, name: OMISE_METHOD_NAMES[id] || id })) } : null,
     bank: account ? {
       name: String(process.env.PAYMENT_BANK_NAME || '').slice(0, 60),
       account,
@@ -1211,6 +1213,182 @@ app.post('/api/verify-cart-payment', requireAuth, upload.single('slip'), async (
   } catch (error) {
     if (claimed && !error?.partial) await releaseSlip(claimed);
     sendError(res, error, 'Server verification error.');
+  }
+});
+
+// ========== OMISE (Opn Payments) ==========
+// Set OMISE_SECRET_KEY (skey_test_… or skey_live_…) on the Worker to switch checkout and wallet top-up from
+// slip upload to Omise: the buyer pays a QR or an app made by Omise and Omise tells us when the money is in.
+// OMISE_METHODS: comma-separated payment methods enabled on the Omise account (default: promptpay).
+// Webhook endpoint to register in the Omise dashboard: https://<site>/api/omise/webhook
+const OMISE_SKEY = String(process.env.OMISE_SECRET_KEY || '').trim();
+const OMISE_API = String(process.env.OMISE_API_URL || 'https://api.omise.co').replace(/\/+$/, '');
+const OMISE_ON = /^skey_/.test(OMISE_SKEY);
+const OMISE_TEST = /^skey_test_/.test(OMISE_SKEY);
+const OMISE_METHOD_NAMES = {
+  promptpay: 'PromptPay', truemoney_jumpapp: 'TrueMoney Wallet', mobile_banking_kbank: 'K PLUS', mobile_banking_scb: 'SCB EASY',
+  mobile_banking_bay: 'KMA (กรุงศรี)', mobile_banking_bbl: 'Bualuang mBanking', mobile_banking_ktb: 'Krungthai NEXT'
+};
+const OMISE_METHODS = String(process.env.OMISE_METHODS || 'promptpay').split(',').map(s => s.trim()).filter(m => OMISE_METHOD_NAMES[m]);
+const CHARGE_ID_RE = /^chrg_[A-Za-z0-9_]+$/;
+
+async function omise(method, path, body) {
+  if (!OMISE_ON) throw new HttpError(503, 'ยังไม่ได้เปิดใช้ Omise');
+  const res = await fetch(OMISE_API + path, {
+    method,
+    headers: { Authorization: 'Basic ' + Buffer.from(OMISE_SKEY + ':').toString('base64'), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || data.object === 'error') {
+    console.error('Omise', method, path, res.status, data?.code, data?.message);
+    throw new HttpError(res.status >= 500 || !data ? 502 : 400, data?.message ? `Omise: ${data.message}` : 'ติดต่อ Omise ไม่สำเร็จ ลองใหม่อีกครั้ง');
+  }
+  return data;
+}
+const chargeOut = (row, ch) => {
+  const sc = ch?.source?.scannable_code;
+  return {
+    chargeId: row.charge_id, purpose: row.purpose, method: row.method, amount: Number(row.amount),
+    status: row.fulfilled_at ? 'successful' : row.status,
+    qr: sc ? `/api/omise/charges/${row.charge_id}/qr` : null,
+    authorizeUri: ch?.authorize_uri || null, expiresAt: ch?.expires_at || null,
+    purchasedIds: row.purpose === 'cart' && row.fulfilled_at ? (row.items || []).map(i => String(i.id)) : undefined,
+    failure: row.failure || null, test: OMISE_TEST
+  };
+};
+
+// Gives the buyer what a successful charge paid for, exactly once.
+async function settleOmiseCharge(ch) {
+  const { data: row, error } = await supabase.from('omise_charges').select('*').eq('charge_id', ch.id).maybeSingle();
+  if (error) throw error;
+  if (!row || row.fulfilled_at) return row;
+  if (ch.status !== 'successful') {
+    const end = { failed: 'failed', expired: 'expired', reversed: 'failed' }[ch.status];
+    if (end && row.status === 'pending') {
+      const patch = { status: end, failure: ch.failure_message || ch.failure_code || null };
+      await supabase.from('omise_charges').update(patch).eq('charge_id', ch.id).eq('status', 'pending');
+      return { ...row, ...patch };
+    }
+    return row;
+  }
+  if (Number(ch.amount) !== toSatang(row.amount) || String(ch.currency || '').toLowerCase() !== 'thb') {
+    console.error('Omise amount mismatch', ch.id, ch.amount, ch.currency, row.amount);
+    await supabase.from('omise_charges').update({ status: 'mismatch', failure: 'ยอดที่ Omise แจ้งไม่ตรงกับยอดสั่งซื้อ' }).eq('charge_id', ch.id);
+    return { ...row, status: 'mismatch' };
+  }
+  const now = new Date().toISOString();
+  const { data: mine, error: claimErr } = await supabase.from('omise_charges')
+    .update({ status: 'successful', paid_at: ch.paid_at || now, fulfilled_at: now }).eq('charge_id', ch.id).is('fulfilled_at', null).select('*').maybeSingle();
+  if (claimErr) throw claimErr;
+  if (!mine) return (await supabase.from('omise_charges').select('*').eq('charge_id', ch.id).maybeSingle()).data;
+  try {
+    await supabase.from('payment_slips').insert([{ trans_ref: ch.id, user_id: row.user_id, purpose: row.purpose, amount: row.amount }]).then(() => {}, () => {});
+    if (row.purpose === 'topup') {
+      const { error: e } = await supabase.rpc('wallet_credit_topup', { p_user_id: row.user_id, p_amount: Number(row.amount), p_trans_ref: ch.id });
+      if (e && !String(e.message).includes('already used')) throw e;
+    } else {
+      await grantPurchases((row.items || []).map(i => ({ user_id: row.user_id, product_id: i.id, trans_ref: ch.id, amount_paid: i.pay })));
+      if (row.discount?.code) {
+        const { data: ok, error: e } = await supabase.rpc('redeem_discount', { p_code: row.discount.code, p_user_id: row.user_id, p_trans_ref: ch.id, p_amount_off: row.discount.amountOff });
+        if (e || !ok) console.warn('Discount redemption after Omise payment failed', row.discount.code, ch.id, e?.message);
+      }
+    }
+  } catch (e) {
+    // Let the next poll or webhook retry (purchases and top-ups ignore what was already recorded).
+    await supabase.from('omise_charges').update({ fulfilled_at: null, status: 'pending' }).eq('charge_id', ch.id);
+    throw e;
+  }
+  return mine;
+}
+
+// Body: { purpose: 'cart' | 'topup', method, productIds?, discountCode?, expectedTotal?, amount? }
+app.post('/api/omise/charge', requireAuth, async (req, res) => {
+  try {
+    if (!OMISE_ON) throw new HttpError(503, 'ยังไม่ได้เปิดใช้ Omise');
+    const purpose = req.body.purpose === 'topup' ? 'topup' : 'cart';
+    const method = String(req.body.method || 'promptpay');
+    if (!OMISE_METHODS.includes(method)) throw new HttpError(400, 'วิธีชำระเงินนี้ยังไม่เปิดใช้');
+    let amount, items = [], discount = null, description;
+    if (purpose === 'topup') {
+      amount = Math.round(Number(req.body.amount) * 100) / 100;
+      if (!Number.isFinite(amount) || amount < 1 || amount > 100000) throw new HttpError(400, 'จำนวนเงินไม่ถูกต้อง');
+      description = 'MC Wallet top-up';
+    } else {
+      const productIds = normalizeProductIds(req.body.productIds);
+      if (!productIds) throw new HttpError(400, 'Cart is empty.');
+      const quote = await quoteCart(req.user.id, productIds, req.body.discountCode);
+      if (quote.missing.length) return res.status(409).json({ success: false, message: 'Some items are no longer available. Please review your cart.', missing: quote.missing });
+      if (req.body.expectedTotal !== undefined && toSatang(req.body.expectedTotal) !== toSatang(quote.total)) {
+        return res.status(409).json({ success: false, message: `ยอดตะกร้าเปลี่ยนเป็น ฿${quote.total.toFixed(2)} กรุณาตรวจสอบอีกครั้ง`, total: quote.total });
+      }
+      await grantPurchases(freePurchaseRows(req.user.id, quote.free));
+      if (!quote.paid.length || toSatang(quote.total) === 0) throw new HttpError(409, 'ไม่มียอดที่ต้องจ่ายผ่าน Omise');
+      items = applyDiscountToItems(quote.paid, quote.discount?.amountOff || 0).map(i => ({ id: i.id, pay: i.pay }));
+      discount = quote.discount ? { code: quote.discount.code, amountOff: quote.discount.amountOff } : null;
+      amount = quote.total;
+      description = quote.paid.map(p => p.name).join(', ').slice(0, 250);
+    }
+    const back = `https://${req.get("host")}/shop?omise=1`;
+    const ch = await omise('POST', '/charges', {
+      amount: toSatang(amount), currency: 'thb', description,
+      source: { type: method }, return_uri: back,
+      metadata: { user_id: req.user.id, purpose }
+    });
+    const row = { charge_id: ch.id, user_id: req.user.id, purpose, method, amount, items, discount, status: 'pending' };
+    const { error } = await supabase.from('omise_charges').insert([row]);
+    if (error) throw error;
+    res.json({ success: true, charge: chargeOut({ ...row, status: 'pending' }, ch) });
+  } catch (error) { sendError(res, error, 'Could not start the payment.'); }
+});
+
+// The buyer's page polls this until the charge settles; it also settles the charge if the webhook is late.
+app.get('/api/omise/charges/:id', requireAuth, async (req, res) => {
+  try {
+    if (!CHARGE_ID_RE.test(req.params.id)) throw new HttpError(400, 'Bad charge id.');
+    const { data: row, error } = await supabase.from('omise_charges').select('*').eq('charge_id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    if (error) throw error;
+    if (!row) throw new HttpError(404, 'ไม่พบรายการชำระเงิน');
+    let out = row, ch = null;
+    if (!row.fulfilled_at && row.status === 'pending') { ch = await omise('GET', `/charges/${row.charge_id}`); out = (await settleOmiseCharge(ch)) || row; }
+    let balance;
+    if (out.purpose === 'topup' && out.fulfilled_at) {
+      const { data: w } = await supabase.from('wallet_accounts').select('balance').eq('user_id', req.user.id).maybeSingle();
+      balance = Number(w?.balance || 0);
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, charge: { ...chargeOut(out, ch), balance } });
+  } catch (error) { sendError(res, error, 'Could not check the payment.'); }
+});
+
+// The QR image Omise made for a PromptPay charge (Omise serves it only with our key).
+app.get('/api/omise/charges/:id/qr', requireAuth, async (req, res) => {
+  try {
+    if (!CHARGE_ID_RE.test(req.params.id)) throw new HttpError(400, 'Bad charge id.');
+    const { data: row } = await supabase.from('omise_charges').select('charge_id').eq('charge_id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    if (!row) throw new HttpError(404, 'ไม่พบรายการชำระเงิน');
+    const ch = await omise('GET', `/charges/${row.charge_id}`);
+    const uri = ch.source?.scannable_code?.image?.download_uri;
+    if (!uri || !uri.startsWith(OMISE_API + '/')) throw new HttpError(404, 'ไม่มี QR สำหรับรายการนี้');
+    const img = await fetch(uri, { headers: { Authorization: 'Basic ' + Buffer.from(OMISE_SKEY + ':').toString('base64') } });
+    if (!img.ok) throw new HttpError(502, 'โหลด QR ไม่สำเร็จ');
+    res.set('Content-Type', img.headers.get('content-type') || 'image/svg+xml');
+    res.set('Cache-Control', 'private, max-age=600');
+    res.send(Buffer.from(await img.arrayBuffer()));
+  } catch (error) { sendError(res, error, 'Could not load the QR.'); }
+});
+
+// Omise calls this on charge events. The body is only a hint: the charge is read back from Omise with our key.
+app.post('/api/omise/webhook', async (req, res) => {
+  try {
+    const id = req.body?.data?.id;
+    if (OMISE_ON && String(req.body?.key || '').startsWith('charge.') && CHARGE_ID_RE.test(String(id || ''))) {
+      await settleOmiseCharge(await omise('GET', `/charges/${id}`));
+    }
+    res.json({ received: true });
+  } catch (error) {
+    console.error('Omise webhook failed', error?.message);
+    res.status(500).json({ received: false }); // Omise retries
   }
 });
 
@@ -2687,7 +2865,7 @@ app.put('/api/revenue/account', requireAuth, async (req, res) => {
     if (!BANK_NO_RE.test(accountNo)) throw new HttpError(400, 'เลขบัญชีต้องเป็นตัวเลข 6–20 หลัก');
     if (!accountName) throw new HttpError(400, 'ใส่ชื่อบัญชี');
     const { data, error } = await supabase.from('payout_accounts')
-      .upsert({ holder, bank, account_no: accountNo, account_name: accountName, updated_by: req.user.id, updated_at: new Date().toISOString() }, { onConflict: 'holder' })
+      .upsert({ holder, bank, account_no: accountNo, account_name: accountName, omise_recipient_id: null, updated_by: req.user.id, updated_at: new Date().toISOString() }, { onConflict: 'holder' })
       .select('*').single();
     if (error) throw error;
     res.json({ success: true, account: accountOut(data, true) });
@@ -2716,7 +2894,7 @@ app.get('/api/revenue/admin', requireAuth, requireRevenueAdmin, async (req, res)
     const totals = wallets.reduce((t, w) => ({ earned: money(t.earned + w.earned), paid: money(t.paid + w.paid), balance: money(t.balance + w.balance) }), { earned: 0, paid: 0, balance: 0 });
     res.set('Cache-Control', 'no-store');
     res.json({
-      wallets, totals,
+      wallets, totals, omise: OMISE_ON ? { test: OMISE_TEST } : null,
       products: (prods.data || []).map(p => { const o = ownerOfProduct(p); return { id: p.id, name: p.name, price: money(p.price), ownerId: o, ownerName: o ? names.get(o) : null, pct: Number(p.owner_share_pct) }; }),
       ledger: (led.data || []).map(l => ({ ...ledgerOut(l), holderName: holderName(l.holder, names) })),
       payouts: (pay.data || []).map(p => ({ ...payoutOut(p), holderName: holderName(p.holder, names) }))
@@ -2739,14 +2917,46 @@ app.patch('/api/revenue/products/:id', requireAuth, requireRevenueAdmin, async (
 });
 
 // Record a bank transfer out of a wallet (after the owner/president has actually transferred the money).
+// Omise bank codes for the banks offered in the payout-account form.
+const OMISE_BANKS = [['KBank', 'kbank'], ['SCB', 'scb'], ['BBL', 'bbl'], ['KTB', 'ktb'], ['BAY', 'bay'], ['ttb', 'ttb'], ['GSB', 'gsb'],
+  ['BAAC', 'baac'], ['CIMB', 'cimb'], ['UOB', 'uob'], ['KKP', 'kk'], ['LH Bank', 'lhb']];
+const omiseBank = (bank) => OMISE_BANKS.find(([k]) => String(bank).includes(`(${k})`))?.[1] || null;
+// The Omise recipient for a wallet's payout account, created on first use. Omise must activate a new
+// recipient before money can be sent to it (immediate in test mode).
+async function omiseRecipientFor(holder) {
+  if (!OMISE_ON) throw new HttpError(503, 'ยังไม่ได้เปิดใช้ Omise');
+  const { data: acc, error } = await supabase.from('payout_accounts').select('*').eq('holder', holder).maybeSingle();
+  if (error) throw error;
+  if (!acc) throw new HttpError(409, 'กระเป๋านี้ยังไม่มีเลขบัญชีรับเงิน');
+  let id = acc.omise_recipient_id;
+  if (!id) {
+    const brand = omiseBank(acc.bank);
+    if (!brand) throw new HttpError(400, 'โอนผ่าน Omise ได้เฉพาะบัญชีธนาคาร (ไม่รองรับพร้อมเพย์) — แก้บัญชีรับเงินเป็นเลขบัญชีธนาคาร');
+    const r = await omise('POST', '/recipients', {
+      name: acc.account_name, type: 'individual', description: holder === COMPANY_HOLDER ? 'Worlex Group company wallet' : `Revenue share ${holder}`,
+      bank_account: { brand, number: acc.account_no.replace(/\D/g, ''), name: acc.account_name }
+    });
+    id = r.id;
+    await supabase.from('payout_accounts').update({ omise_recipient_id: id }).eq('holder', holder);
+    if (r.active === false) throw new HttpError(409, 'ส่งบัญชีนี้ให้ Omise ตรวจสอบแล้ว รอ Omise อนุมัติบัญชีผู้รับก่อน แล้วค่อยโอนอีกครั้ง');
+  } else {
+    const r = await omise('GET', `/recipients/${id}`);
+    if (r.active === false) throw new HttpError(409, 'Omise ยังไม่อนุมัติบัญชีผู้รับนี้ ลองใหม่ภายหลัง');
+  }
+  return id;
+}
+
 app.post('/api/revenue/payouts', requireAuth, requireRevenueAdmin, async (req, res) => {
   try {
     const holder = String(req.body?.holder || '');
     if (holder !== COMPANY_HOLDER && !UUID_RE.test(holder)) throw new HttpError(400, 'เลือกกระเป๋า');
     const amount = money(req.body?.amount);
     if (!(amount > 0)) throw new HttpError(400, 'ใส่จำนวนเงิน');
-    const reference = String(req.body?.reference || '').trim().slice(0, 100);
+    let reference = String(req.body?.reference || '').trim().slice(0, 100);
     const note = String(req.body?.note || '').trim().slice(0, 300);
+    const viaOmise = req.body?.via === 'omise';
+    let recipient = null;
+    if (viaOmise) recipient = await omiseRecipientFor(holder);
     const { data, error } = await supabase.rpc('revenue_payout', {
       p_holder: holder, p_amount: amount, p_reference: reference, p_note: note, p_paid_by: req.user.id, p_paid_by_name: nameFromUser(req.user)
     });
@@ -2757,10 +2967,21 @@ app.post('/api/revenue/payouts', requireAuth, requireRevenueAdmin, async (req, r
       if (m.includes('BAD_AMOUNT')) throw new HttpError(400, 'จำนวนเงินไม่ถูกต้อง');
       throw error;
     }
+    if (viaOmise) {
+      // The payout row reserves the money first; it is removed again if Omise refuses the transfer.
+      try {
+        const tr = await omise('POST', '/transfers', { amount: toSatang(amount), recipient, metadata: { holder, payout_id: data.id } });
+        reference = tr.id;
+        await supabase.from('revenue_payouts').update({ reference: tr.id, note: note || 'โอนผ่าน Omise' }).eq('id', data.id);
+      } catch (e) {
+        await supabase.from('revenue_payouts').delete().eq('id', data.id);
+        throw e;
+      }
+    }
     if (holder !== COMPANY_HOLDER) {
       sendPush(holder, { title: 'โอนส่วนแบ่งรายได้แล้ว', body: `฿${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} เข้าบัญชีของคุณแล้ว`, url: '/account#earnings', tag: 'revenue-payout' }).catch(() => {});
     }
-    res.json({ success: true, ...data });
+    res.json({ success: true, ...data, reference: reference || null, via: viaOmise ? 'omise' : 'manual' });
   } catch (error) { sendError(res, error, 'Could not record the payout.'); }
 });
 

@@ -837,6 +837,15 @@
   .subnav nav.store-tabs button.active::after{bottom:-6px}
   .subnav-label{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:.66rem;letter-spacing:.2em;color:#5c5c5c;padding:0 14px 0 14px;border-right:1px solid var(--line);margin-right:6px}
   @media (max-width:1100px){nav.site-links a[href="/apply"]{display:none}}
+/* Omise checkout (only when the store has Omise on) */
+.omise-on #promptPaySection .qr-container,.omise-on #promptPaySection .upload-slip,.omise-on #promptPaySection [data-bank-box],.omise-on #walletTopupArea [data-bank-box],.omise-on [data-slip-only]{display:none!important}
+.omise-pay{margin:4px 0 12px}
+.om-methods{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.om-method{display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--border,#333);cursor:pointer;font-size:.85rem}
+.om-method:has(input:checked){border-color:currentColor}
+.omise-qr{display:block;width:220px;max-width:100%;margin:10px auto;background:#fff;padding:8px}
+.omise-note{font-size:.8rem;opacity:.75;margin:6px 0 0}
+.omise-test{font-size:.78rem;color:#ffb347;margin:4px 0 0}
 </style>
 </head>
 <body>
@@ -1193,6 +1202,12 @@
           <button type="button" class="btn btn-ghost btn-sm" id="discountBtn" onclick="toggleDiscount()">ใช้โค้ด</button>
         </div>
         <p class="hint" id="discountHint" style="margin:6px 0 14px"></p>
+        <div class="omise-pay" id="omisePay" hidden>
+          <div class="om-methods" id="omiseMethods"></div>
+          <img id="omiseQr" class="qr-code omise-qr" alt="PromptPay QR" hidden>
+          <p class="omise-note">🔒 ชำระผ่าน Omise · ไม่ต้องอัปโหลดสลิป ระบบยืนยันให้อัตโนมัติเมื่อเงินเข้า</p>
+          <p class="omise-test" hidden>โหมดทดสอบ — ไม่มีการตัดเงินจริง</p>
+        </div>
         <div class="qr-container">
           <img src="/qrcode.jpg" alt="PromptPay QR" class="qr-code" id="cartQrImg">
           <div class="qr-info">
@@ -1277,15 +1292,16 @@
           <div class="wallet-balance-box"><div style="color:var(--muted);font-size:.82rem">ยอดคงเหลือ</div><strong>฿<span id="walletModalBalance">0.00</span></strong></div>
           <h3 style="margin:0 0 10px">เติมเงิน</h3>
           <input class="input" id="walletTopupAmount" type="number" min="1" step="0.01" placeholder="จำนวนเงิน เช่น 100">
+          <div class="om-methods" id="omiseWalletMethods"></div>
           <button class="btn btn-primary w100" style="margin-top:10px" onclick="startWalletTopup()">เติมเงินด้วย PromptPay</button>
           <div id="walletTopupArea" style="display:none;margin-top:14px">
             <div class="wallet-qr"><img src="/qrcode.jpg" alt="PromptPay QR" id="walletQrImg"></div>
             <div class="bank-box" data-bank-box hidden style="margin-top:10px"></div>
             <div class="wallet-topup-amount">ยอดที่ต้องโอน: ฿<span id="walletQrAmount">0.00</span></div>
-            <p class="wallet-topup-note">สแกน QR แล้วโอนให้ตรงกับยอดด้านบน จากนั้นอัปโหลดสลิป ระบบจะตรวจสอบกับ SlipOK ก่อนเครดิตเข้ากระเป๋า</p>
+            <p class="wallet-topup-note" data-slip-only>สแกน QR แล้วโอนให้ตรงกับยอดด้านบน จากนั้นอัปโหลดสลิป ระบบจะตรวจสอบกับ SlipOK ก่อนเครดิตเข้ากระเป๋า</p>
             <input type="file" id="walletSlipFile" accept="image/jpeg,image/png,image/webp" hidden onchange="handleWalletSlip(this)">
-            <button class="btn btn-ghost w100" onclick="$('walletSlipFile').click()">📤 เลือกสลิป</button>
-            <button class="btn btn-primary w100" id="walletVerifyBtn" style="margin-top:8px" onclick="verifyWalletTopup()" disabled>ยืนยันการเติมเงิน</button>
+            <button class="btn btn-ghost w100" data-slip-only onclick="$('walletSlipFile').click()">📤 เลือกสลิป</button>
+            <button class="btn btn-primary w100" id="walletVerifyBtn" data-slip-only style="margin-top:8px" onclick="verifyWalletTopup()" disabled>ยืนยันการเติมเงิน</button>
             <div id="walletTopupStatus" class="status-box" style="margin-top:10px"></div>
           </div>
         </section>
@@ -1994,6 +2010,7 @@ async function initAuth() {
   function startWalletTopup() {
     const amount = Number($('walletTopupAmount')?.value || 0);
     if (!Number.isFinite(amount) || amount < 1) return showToast('กรุณาระบุจำนวนเงินที่ถูกต้อง','warn');
+    if (omiseOn()) return startOmiseTopup(Math.round(amount * 100) / 100);
     walletTopupAmount = Math.round(amount * 100) / 100;
     $('walletTopupArea').style.display = 'block'; $('walletQrAmount').textContent = walletTopupAmount.toFixed(2); setPayQr('walletQrImg', walletTopupAmount); $('walletTopupStatus').className='status-box'; $('walletTopupStatus').textContent = `ยอดเติมเงิน: ฿${walletTopupAmount.toFixed(2)} — พร้อมสแกน PromptPay`; window.scrollTo?.({top: $('walletTopupArea').getBoundingClientRect().top + window.scrollY - 120, behavior:'smooth'});
   }
@@ -2009,8 +2026,8 @@ async function initAuth() {
     $('payWalletOption')?.classList.toggle('active', method==='wallet'); $('payPromptOption')?.classList.toggle('active', method==='promptpay');
     $('promptPaySection').style.display = method==='promptpay' ? 'block' : 'none';
     $('walletCheckoutBox').style.display = method==='wallet' ? 'block' : 'none';
-    $('verifyBtn').disabled = method==='promptpay' ? !uploadedSlip : false;
-    $('verifyBtn').textContent = method==='wallet' ? '💳 ชำระด้วย Wallet' : t('btn_confirm_pay');
+    $('verifyBtn').disabled = method==='promptpay' ? (!uploadedSlip && !omiseOn()) : false;
+    $('verifyBtn').textContent = method==='wallet' ? '💳 ชำระด้วย Wallet' : omiseOn() ? '📱 ชำระเงิน' : t('btn_confirm_pay');
     if ($('summaryItems')) renderPaymentSummary();
   }
 
@@ -3483,6 +3500,99 @@ async function initAuth() {
     paymentInfoPromise = paymentInfoPromise || fetch('/api/payment-info').then(r => r.ok ? r.json() : {}).catch(() => ({}));
     return paymentInfoPromise;
   }
+  // ---- Omise: when the store has it on, buyers pay a QR/app made by Omise and the server confirms it (no slip) ----
+  let omiseInfo = null, omisePoll = null;
+  function omiseOn() { return !!omiseInfo; }
+  async function initOmise() {
+    const info = await loadPaymentInfo();
+    if (info.provider !== 'omise' || !info.omise) return;
+    omiseInfo = info.omise;
+    document.documentElement.classList.add('omise-on');
+    $('omisePay').hidden = false;
+    const pick = (box, name) => { if (box) box.innerHTML = omiseInfo.methods.length > 1 ? omiseInfo.methods.map((m, i) => `<label class="om-method"><input type="radio" name="${name}" value="${esc(m.id)}" ${i ? '' : 'checked'}><span>${esc(m.name)}</span></label>`).join('') : ''; };
+    pick($('omiseMethods'), 'omCart'); pick($('omiseWalletMethods'), 'omWallet');
+    const small = $('payPromptOption')?.querySelector('small'); if (small) small.textContent = 'สแกนจ่าย ยืนยันอัตโนมัติ';
+    document.querySelectorAll('[onclick="startWalletTopup()"]').forEach(b => { b.textContent = 'เติมเงิน'; });
+    if (omiseInfo.test) document.querySelectorAll('.omise-test').forEach(e => { e.hidden = false; });
+    if (paymentMethod === 'promptpay') selectPaymentMethod('promptpay');
+    resumeOmise();
+  }
+  function omMethod(name) { return document.querySelector(`input[name=${name}]:checked`)?.value || omiseInfo?.methods[0]?.id || 'promptpay'; }
+  async function omiseFetch(path, opts = {}) {
+    const session = await ensureSession(); if (!session) throw new Error('กรุณาเข้าสู่ระบบ');
+    const res = await fetch(path, { ...opts, headers: { ...(opts.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${session.access_token}` } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) { const e = new Error(data.message || 'ชำระเงินไม่สำเร็จ'); e.status = res.status; e.data = data; throw e; }
+    return data;
+  }
+  async function showOmiseCharge(ch, imgEl, statusEl, onDone, onStop) {
+    clearInterval(omisePoll);
+    sessionStorage.setItem('omisePending', JSON.stringify({ id: ch.chargeId, purpose: ch.purpose }));
+    if (ch.authorizeUri) { statusEl.textContent = 'กำลังไปที่แอปชำระเงิน...'; location.href = ch.authorizeUri; return; }
+    if (ch.qr && imgEl) {
+      const session = await ensureSession();
+      const r = await fetch(ch.qr, { headers: { Authorization: `Bearer ${session.access_token}` } });
+      if (r.ok) { imgEl.src = URL.createObjectURL(await r.blob()); imgEl.hidden = false; imgEl.style.display = ''; }
+    }
+    const until = ch.expiresAt ? ` ภายในเวลา ${new Date(ch.expiresAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.` : '';
+    statusEl.className = 'status-box pending';
+    statusEl.textContent = `สแกน QR เพื่อจ่าย ฿${Number(ch.amount).toFixed(2)}${until} · ระบบจะยืนยันให้อัตโนมัติ`;
+    pollOmise(ch.chargeId, statusEl, imgEl, onDone, onStop);
+  }
+  function pollOmise(id, statusEl, imgEl, onDone, onStop) {
+    clearInterval(omisePoll);
+    let busy = false, tries = 0;
+    const stop = () => { clearInterval(omisePoll); sessionStorage.removeItem('omisePending'); };
+    omisePoll = setInterval(async () => {
+      if (busy) return; busy = true; tries++;
+      try {
+        const { charge } = await omiseFetch(`/api/omise/charges/${encodeURIComponent(id)}`);
+        if (charge.status === 'successful') { stop(); if (imgEl) imgEl.hidden = true; onDone(charge); }
+        else if (charge.status !== 'pending') {
+          stop(); if (imgEl) imgEl.hidden = true;
+          const msg = charge.status === 'expired' ? 'QR หมดอายุแล้ว กดชำระเงินใหม่อีกครั้ง' : 'ชำระเงินไม่สำเร็จ' + (charge.failure ? ` (${charge.failure})` : '');
+          if (statusEl) { statusEl.className = 'status-box error'; statusEl.textContent = msg; }
+          showToast(msg, 'error'); onStop?.();
+        } else if (tries >= 400) { clearInterval(omisePoll); onStop?.(); }
+      } catch (e) { if (e.status === 404) { stop(); onStop?.(); } }
+      finally { busy = false; }
+    }, 3000);
+  }
+  function cartPaidOmise(charge) {
+    markProductsOwned(charge.purchasedIds || cart.map(i => i.id));
+    appliedDiscount = null; if ($('discountInput')) $('discountInput').value = '';
+    cart = []; saveCart(); renderCart(); loadUserLibrary({ silent: true }).catch(() => {});
+    currentCheckoutStep = 3; updateCheckoutUI(); showToast(t('msg_verify_success'));
+    const st = $('cartStatus'); if (st) { st.className = 'status-box success'; st.textContent = 'ชำระเงินสำเร็จ'; }
+    const b = $('verifyBtn'); if (b) { b.disabled = false; b.textContent = '📱 ชำระเงิน'; }
+  }
+  function walletPaidOmise(charge) {
+    if (charge.balance !== undefined) walletBalance = Number(charge.balance); else refreshWallet().catch(() => {});
+    updateWalletUI(); renderPaymentSummary();
+    const st = $('walletTopupStatus'); st.className = 'status-box success'; st.textContent = `เติมเงินสำเร็จ ฿${Number(charge.amount).toFixed(2)} — ยอดเงินอัปเดตแล้ว`;
+    showToast(t('wallet_topup_success')); $('walletTopupAmount').value = ''; walletTopupAmount = 0;
+  }
+  async function startOmiseTopup(amount) {
+    const area = $('walletTopupArea'), st = $('walletTopupStatus');
+    area.style.display = 'block'; $('walletQrAmount').textContent = amount.toFixed(2);
+    const img = $('walletQrImg'); img.hidden = true;
+    st.className = 'status-box pending'; st.textContent = 'กำลังสร้างรายการเติมเงิน...';
+    try {
+      const { charge } = await omiseFetch('/api/omise/charge', { method: 'POST', body: JSON.stringify({ purpose: 'topup', method: omMethod('omWallet'), amount }) });
+      await showOmiseCharge(charge, img, st, walletPaidOmise);
+    } catch (e) { st.className = 'status-box error'; st.textContent = e.message; showToast(e.message, 'error'); }
+  }
+  // Back from a banking/TrueMoney app, or a reload while a QR was open: keep waiting for that charge.
+  async function resumeOmise() {
+    let pending; try { pending = JSON.parse(sessionStorage.getItem('omisePending') || 'null'); } catch { pending = null; }
+    if (new URLSearchParams(location.search).has('omise')) history.replaceState(null, '', location.pathname + location.hash);
+    if (!pending?.id) return;
+    showToast('กำลังตรวจสอบการชำระเงิน...');
+    const st = pending.purpose === 'topup' ? $('walletTopupStatus') : $('cartStatus');
+    pollOmise(pending.id, st, null, pending.purpose === 'topup' ? walletPaidOmise : cartPaidOmise);
+  }
+  initOmise().catch(() => {});
+
   async function setPayQr(imgId, amount) {
     const info = await loadPaymentInfo();
     const img = $(imgId);
@@ -3523,7 +3633,7 @@ async function initAuth() {
     $('slipFile').value = '';
     $('slipPreview').style.display = 'none';
     $('uploadArea').style.display = 'block';
-    $('verifyBtn').disabled = true;
+    $('verifyBtn').disabled = !omiseOn();
   }
 
   const uploadArea = $('uploadArea');
@@ -3569,6 +3679,22 @@ async function initAuth() {
         const data=await res.json(); if(!res.ok||!data.success) throw new Error(data.message||t('wallet_insufficient'));
         walletBalance=Number(data.balance||0); markProductsOwned(data.purchasedIds||cart.map(i=>i.id)); cart=[]; saveCart(); renderCart(); loadUserLibrary({silent:true}).catch(()=>{}); updateWalletUI(); currentCheckoutStep=3; updateCheckoutUI(); showToast(t('wallet_paid'));
       } catch(err) { showToast(err.message||t('msg_network_error'),'error'); btn.disabled=false; btn.textContent='💳 ชำระด้วย Wallet'; }
+      return;
+    }
+    if (omiseOn() && cartPayable() > 0) {
+      if (!(await syncCartWithServer())) return;
+      const total = cartPayable();
+      const reset = () => { btn.disabled = false; btn.textContent = '📱 ชำระเงิน'; };
+      btn.disabled = true; btn.textContent = 'กำลังสร้างรายการ...';
+      status.className = 'status-box pending'; status.textContent = 'กำลังสร้างรายการชำระเงิน...';
+      try {
+        const { charge } = await omiseFetch('/api/omise/charge', { method: 'POST', body: JSON.stringify({ purpose: 'cart', method: omMethod('omCart'), productIds: cart.map(i => i.id), expectedTotal: total.toFixed(2), discountCode: appliedDiscount?.code || undefined }) });
+        btn.textContent = 'รอการชำระเงิน...';
+        await showOmiseCharge(charge, $('omiseQr'), status, cartPaidOmise, reset);
+      } catch (err) {
+        if (err.status === 409 && (err.data?.missing || err.data?.total !== undefined)) { await syncCartWithServer(); renderPaymentSummary(); }
+        status.className = 'status-box error'; status.textContent = err.message; showToast(err.message, 'error'); reset();
+      }
       return;
     }
     const payable = cartPayable();
