@@ -500,3 +500,8 @@ a.card:hover,.meet-card:hover,.vroom:hover{transform:translateY(-2px);box-shadow
 .intern-pill{border-style:dashed;color:var(--muted)}
 .m-row [data-level]{flex:none}
 @media (max-width:640px){.m-row [data-level]{padding:5px 8px;font-size:.72rem}}
+/* timer card: the form drops below the clock when both do not fit side by side (iPad, narrow windows) */
+.clock-card{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;column-gap:24px;row-gap:18px;min-height:0}
+.clock-card > div:first-child{flex:1 1 300px;min-width:min-content}
+.big-clock{white-space:nowrap}
+.clock-form{flex:0 1 auto}
