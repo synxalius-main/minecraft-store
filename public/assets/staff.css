@@ -497,3 +497,6 @@ a.card:hover,.meet-card:hover,.vroom:hover{transform:translateY(-2px);box-shadow
 .pay-to .pay-bal b{font-size:1.05rem}
 @media (max-width:820px){.rev-stats,.rev-two{grid-template-columns:1fr}}
 .rev-stat,.wallet-card,.rev-two > .card,.rev-two + *,.view-body > section.card{min-height:0}
+.intern-pill{border-style:dashed;color:var(--muted)}
+.m-row [data-level]{flex:none}
+@media (max-width:640px){.m-row [data-level]{padding:5px 8px;font-size:.72rem}}

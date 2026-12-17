@@ -70,28 +70,46 @@
       ${m?.title ? `<div class="t">${esc(m.title)}</div>` : ''}
     </article>`;
   }
-  const leaf = m => `<li class="leaf"><div class="avatar">${m.avatarUrl ? `<img src="${esc(m.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : esc(m.name.slice(0, 1).toUpperCase())}</div><div><b>${esc(m.name)}</b>${m.title ? `<small>${esc(m.title)}</small>` : ''}</div></li>`;
+  const leaf = (m, intern) => `<li class="leaf${intern ? ' intern' : ''}"><div class="avatar">${m.avatarUrl ? `<img src="${esc(m.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : esc(m.name.slice(0, 1).toUpperCase())}</div><div><b>${esc(m.name)}</b>${m.title ? `<small>${esc(m.title)}</small>` : ''}</div>${intern ? '<span class="intern-tag">ฝึกงาน</span>' : ''}</li>`;
+  const people = d => {
+    const n = d.staff.length + d.interns.length;
+    return `<div class="dept-staff">
+      <div class="dept-staff-h">พนักงาน ${d.staff.length} · เด็กฝึกงาน ${d.interns.length}</div>
+      ${n ? `<ul>${d.staff.map(m => leaf(m)).join('')}${d.interns.map(m => leaf(m, true)).join('')}</ul>` : '<p class="muted" style="margin:0;font-size:.82rem">ยังไม่มีสมาชิก</p>'}
+    </div>`;
+  };
+  // Compact head row inside a department card.
+  function headRow(h) {
+    const m = h.member;
+    return `<div class="head-row${m ? '' : ' empty'}"><div class="avatar">${m?.avatarUrl ? `<img src="${esc(m.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : esc(m ? m.name.slice(0, 1).toUpperCase() : '?')}</div>
+      <div><small>${esc(h.positionTh)}</small><b>${m ? esc(m.name) : 'ว่าง'}</b>${m?.title ? `<small>${esc(m.title)}</small>` : ''}</div></div>`;
+  }
   function dept(d) {
-    return `<div class="dept">
+    return `<div class="dept-card">
       <div class="dept-name"><span class="mono">${esc(d.en)}</span>${esc(d.th)}</div>
-      ${d.head ? `<div class="dept-line"></div>${seat(d.head)}` : ''}
-      <div class="dept-line"></div>
-      <div class="dept-staff">
-        <div class="dept-staff-h">${esc(d.staffTh)} · ${d.staff.length} คน</div>
-        ${d.staff.length ? `<ul>${d.staff.map(leaf).join('')}</ul>` : '<p class="muted" style="margin:0;font-size:.82rem">ยังไม่มีพนักงาน</p>'}
-      </div>
+      ${d.head ? headRow(d.head) : d.ledBy ? `<div class="head-row led"><div><small>ดูแลโดย</small><b>${esc(d.ledBy)}</b></div></div>` : ''}
+      ${people(d)}
     </div>`;
   }
-  fetch('/api/team').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(({ executives, departments }) => {
+  fetch('/api/team').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(({ executives, departments, wings }) => {
     const by = Object.fromEntries(executives.map(e => [e.position, e]));
+    const exec = departments.find(d => d.id === 'exec');
+    const board = executives.filter(e => !['president', 'vice_president'].includes(e.position));
     $('#org').innerHTML = `
       <div class="org-level">${seat(by.president, true)}</div>
       <div class="org-line"></div>
-      <div class="org-level">${[by.vice_president, by.vice_president_right].filter(Boolean).map(s => seat(s)).join('')}</div>
+      <div class="org-level">${seat(by.vice_president)}</div>
       <div class="org-line"></div>
-      <div class="org-level board">${[by.head_stp, by.cfo, by.head_secretary].filter(Boolean).map(s => seat(s)).join('')}</div>
+      <div class="exec-block">
+        <div class="dept-name"><span class="mono">${esc(exec.en)}</span>${esc(exec.th)}</div>
+        <div class="org-level board">${board.map(s => seat(s)).join('')}</div>
+        ${exec.staff.length || exec.interns.length ? people(exec) : ''}
+      </div>
       <div class="org-line"></div>
-      <div class="org-tree">${(departments || []).map(dept).join('')}</div>`;
+      <div class="wings">${wings.map(w => `<section class="wing">
+        <div class="wing-h">${esc(w.th)}</div>
+        <div class="wing-depts">${departments.filter(d => d.wing === w.id).map(dept).join('')}</div>
+      </section>`).join('')}</div>`;
   }).catch(() => { $('#org').innerHTML = '<p class="muted">โหลดแผนผังองค์กรไม่ได้ ลองใหม่ภายหลัง</p>'; });
 })();
 </script>

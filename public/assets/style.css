@@ -527,3 +527,33 @@ header.nav{view-transition-name:site-nav}
 .earn-row .pos{color:#46a758}
 .earn-row > .mono{white-space:nowrap}
 @media (max-width:900px){.earn-grid,.earn-stats{grid-template-columns:1fr}}
+
+/* org chart v2: executive department block, then wings */
+.exec-block{width:100%;max-width:1080px;border:1px solid var(--line);background:linear-gradient(180deg,#141414,transparent);padding:0 0 22px;display:flex;flex-direction:column;align-items:center;gap:20px}
+.exec-block > .dept-name{border-width:0 0 1px}
+.exec-block > .dept-staff{width:min(520px,92%)}
+.wings{--gap:clamp(14px,2.5vw,28px);position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap);padding-top:40px;width:100%;max-width:1080px;align-items:start}
+.wing{position:relative;display:flex;flex-direction:column;align-items:stretch}
+.wing::before{content:"";position:absolute;top:-40px;left:50%;width:1px;height:40px;background:var(--line-2)}
+.wing::after{content:"";position:absolute;top:-40px;left:calc(var(--gap) / -2);right:calc(var(--gap) / -2);height:1px;background:var(--line-2)}
+.wing:first-child::after{left:50%}
+.wing:last-child::after{right:50%}
+.wing-h{text-align:center;padding:12px;background:var(--text);color:var(--bg);font-weight:600;letter-spacing:.02em}
+.wing-depts{display:grid;gap:14px;padding:14px 0 0 14px;border-left:1px solid var(--line-2);margin-left:14px}
+.dept-card{position:relative;border:1px solid var(--line);background:var(--panel)}
+.dept-card::before{content:"";position:absolute;left:-15px;top:24px;width:14px;height:1px;background:var(--line-2)}
+.dept-card .dept-name{border:0;border-bottom:1px solid var(--line);text-align:left;padding:12px 14px;font-size:.92rem}
+.dept-card .dept-staff{border:0;padding:10px 14px 12px}
+.head-row{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.head-row .avatar{width:38px;height:38px;font-size:.9rem;flex:none}
+.head-row small{display:block;color:var(--muted);font-size:.72rem;line-height:1.4}
+.head-row b{display:block;font-size:.95rem;font-weight:600}
+.head-row.empty b{color:var(--dim);font-weight:500}
+.head-row.empty .avatar{border-style:dashed;color:var(--dim)}
+.head-row.led{padding:10px 14px}
+.leaf.intern b{color:var(--muted)}
+.intern-tag{margin-left:auto;font-family:var(--mono);font-size:.62rem;padding:2px 6px;border:1px dashed var(--line-2);color:var(--muted);flex:none}
+.wings > .wing,.wing-depts > .dept-card{animation:rise .6s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--i,0) * 60ms + .2s)}
+@media (max-width:900px){.wings{grid-template-columns:1fr;max-width:460px;padding-top:0}.wing::before,.wing::after{display:none}.wing + .wing{margin-top:20px}}
+@media (prefers-reduced-motion:reduce){.wings > .wing,.wing-depts > .dept-card{animation:none}}
+.wing-label{font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;color:var(--muted);margin:18px 0 8px;text-transform:uppercase}

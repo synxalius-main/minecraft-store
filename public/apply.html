@@ -52,11 +52,22 @@
 <script>
 (function () {
   const { sb, $, esc, storeApi } = App;
+  // [name, what the department does, wing]
   const DEPT_INFO = {
-    exec: 'ดูแลภาพรวมบริษัท ตรวจงาน วางแผน และประสานงานทุกแผนก',
-    hr: 'รับสมัคร ดูแลพนักงาน เวลาทำงาน และกิจกรรมในบริษัท',
-    game_dev: 'สร้างแอดออน Minecraft Bedrock และพัฒนาระบบของเซิร์ฟเวอร์'
+    exec: ['แผนกบริหาร', 'ดูแลภาพรวมบริษัท ตรวจงาน วางแผน และประสานงานทุกแผนก', 'ผู้บริหาร'],
+    hr: ['แผนก HR', 'รับสมัคร ดูแลพนักงาน เวลาทำงาน และกิจกรรมในบริษัท', 'ฝ่ายซ้าย'],
+    story: ['แผนกสตอรี่', 'เขียนเนื้อเรื่อง ตัวละคร และโลกของเกมและแมพ', 'ฝ่ายซ้าย'],
+    creative: ['แผนก Creative Ideas', 'คิดไอเดีย กิจกรรม และคอนเทนต์ใหม่ ๆ ให้บริษัท', 'ฝ่ายซ้าย'],
+    marketing: ['แผนกการตลาดและการเงิน', 'โปรโมตสินค้า ดูแลยอดขาย รายรับรายจ่าย', 'ฝ่ายซ้าย'],
+    arts: ['แผนกงานด้านศิลปะและดนตรี', 'วาดภาพ ออกแบบกราฟิก แต่งเพลงและเสียงประกอบ', 'ฝ่ายซ้าย'],
+    build: ['แผนกก่อสร้างและตกแต่ง', 'สร้างแมพ อาคาร และตกแต่งพื้นที่ในเกม', 'ฝ่ายขวา'],
+    game_dev: ['แผนก Dev', 'สร้างแอดออน Minecraft Bedrock และพัฒนาระบบของเซิร์ฟเวอร์', 'ฝ่ายขวา'],
+    video: ['แผนกตัดต่อและอัดคลิป', 'อัดคลิป ตัดต่อวิดีโอ และทำตัวอย่างสินค้า', 'ฝ่ายขวา'],
+    stp: ['หน่วย STP', 'ดูแลและติดตามการฝึกงานของทั้งฝ่ายซ้ายและขวา', 'ส่วนกลาง'],
+    audit: ['หน่วยตรวจสอบพนักงานและบุคลากร', 'ตรวจสอบการทำงานและความประพฤติของพนักงาน', 'ส่วนกลาง']
   };
+  // Department options grouped by wing, in the order given.
+  const groupByWing = list => list.reduce((g, d) => { const w = d.wingTh || DEPT_INFO[d.id]?.[2] || ''; (g[w] ||= []).push(d); return g; }, {});
   const STEPS = ['pending', 'interview', 'accepted'];
   const $$ = (q, r = document) => [...r.querySelectorAll(q)];
   const when = d => new Date(d).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
@@ -101,10 +112,11 @@
     return `
       <form class="box app-form" id="appForm" novalidate>
         <h2>1. เลือกแผนก</h2>
-        <div class="dept-pick">${data.departments.map((d, i) => `
-          <label class="dept-opt"><input type="radio" name="department" value="${d.id}" ${i === 2 ? 'checked' : ''}>
-            <span><b>${esc(d.th)}</b><small>${esc(DEPT_INFO[d.id] || d.en)}</small></span></label>`).join('')}
-        </div>
+        ${Object.entries(groupByWing(data.departments)).map(([w, list]) => `<p class="wing-label">${esc(w)}</p>
+        <div class="dept-pick">${list.map(d => `
+          <label class="dept-opt"><input type="radio" name="department" value="${d.id}" ${d.id === 'game_dev' ? 'checked' : ''}>
+            <span><b>${esc(d.th)}</b><small>${esc(DEPT_INFO[d.id]?.[1] || d.en)}</small></span></label>`).join('')}
+        </div>`).join('')}
         <h2 style="margin-top:32px">2. เลือกตำแหน่ง</h2>
         <div class="pos-pick" id="posPick"></div>
         <p class="note" id="posNote"></p>
@@ -199,7 +211,7 @@
     const prev = f.querySelector('input[name="position"]:checked')?.value;
     $('#posPick').innerHTML = d.positions.map(p => `
       <label class="dept-opt${p.open ? '' : ' closed'}"><input type="radio" name="position" value="${p.id}" ${p.open ? '' : 'disabled'}>
-        <span><b>${esc(p.th)}</b><small>${esc(p.open ? (p.duty || (p.id === 'staff' ? 'ทำงานร่วมกับทีมในแผนกนี้' : p.en)) : 'มีผู้ดำรงตำแหน่งแล้ว')}</small></span></label>`).join('');
+        <span><b>${esc(p.th)}</b><small>${esc(p.open ? (p.duty || (p.id === 'staff' ? 'ทำงานร่วมกับทีมในแผนกนี้' : p.id === 'intern' ? 'เริ่มจากฝึกงาน ผู้บริหารพิจารณาเลื่อนขั้นเป็นพนักงานได้' : p.en)) : 'มีผู้ดำรงตำแหน่งแล้ว')}</small></span></label>`).join('');
     const pick = d.positions.find(p => p.id === prev && p.open) || d.positions.find(p => p.id === 'staff');
     const el = pick && f.querySelector(`input[name="position"][value="${pick.id}"]`); if (el) el.checked = true;
     $('#posNote').textContent = d.execOnly ? 'ตำแหน่งฝ่ายบริหารต้องได้รับการแต่งตั้งจากประธานหรือเจ้าของเว็บเท่านั้น ใบสมัครจะถูกส่งให้ประธานพิจารณา' : '';
@@ -243,7 +255,7 @@
         <section class="box apply-login"><h2>เข้าสู่ระบบก่อนสมัคร</h2>
         <p class="muted" style="margin:0 0 20px">ใช้บัญชีเดียวกับร้านค้า สมัครด้วย Discord หรืออีเมลได้ภายในไม่ถึงนาที แล้วกลับมากรอกใบสมัครที่หน้านี้</p>
         <a class="btn btn-white" href="/login?next=/apply" data-icon="discord">เข้าสู่ระบบเพื่อสมัครงาน</a></section>
-        <div class="dept-pick" style="margin-top:20px">${Object.entries(DEPT_INFO).map(([id, t]) => `<div class="dept-opt static"><span><b>${{ exec: 'แผนกบริหาร', hr: 'แผนกทรัพยากรบุคคล', game_dev: 'แผนกผู้พัฒนาส่วนเสริมและระบบของเซิฟ' }[id]}</b><small>${t}</small></span></div>`).join('')}</div>`;
+        ${Object.entries(groupByWing(Object.entries(DEPT_INFO).map(([id]) => ({ id })))).map(([w, list]) => `<p class="wing-label">${esc(w)}</p><div class="dept-pick">${list.map(({ id }) => `<div class="dept-opt static"><span><b>${esc(DEPT_INFO[id][0])}</b><small>${esc(DEPT_INFO[id][1])}</small></span></div>`).join('')}</div>`).join('')}`;
       App.fillIcons($('#app'));
       return;
     }

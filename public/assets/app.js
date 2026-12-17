@@ -75,7 +75,7 @@
   }
 
   // Cards in a grid rise one after another: give each child its place in line (--i), also for ones added later.
-  const STAGGER = '.actions-grid,.hub-stats,.prod-row,.org-level,.org-tree';
+  const STAGGER = '.actions-grid,.hub-stats,.prod-row,.org-level,.org-tree,.wings,.wing-depts';
   function stagger(root = document) {
     root.querySelectorAll?.(STAGGER).forEach(g => [...g.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 12))));
   }

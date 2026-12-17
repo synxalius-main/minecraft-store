@@ -169,7 +169,7 @@
           <a class="nav-item" href="#submit" data-nav="submit">${ic('upload')}<span>ส่งงาน</span><span class="badge" id="subBadge" hidden></span></a>
           <a class="nav-item" href="#meetings" data-nav="meetings">${ic('cal')}<span>ประชุม</span><span class="live-pill" id="meetLive" hidden>LIVE</span><span class="badge" id="meetBadge" hidden></span></a>
           ${me.canReviewApps ? `<a class="nav-item" href="#apps" data-nav="apps">${ic('file')}<span>ใบสมัครงาน</span><span class="badge" id="appBadge" hidden></span></a>` : ''}
-          ${me.canManage ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
+          ${me.canManage || me.canPromote ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
           ${me.canManageRevenue ? `<a class="nav-item" href="#revenue" data-nav="revenue">${ic('wallet')}<span>ส่วนแบ่งรายได้</span></a>` : ''}
           ${me.canEditSite ? `<a class="nav-item" href="#settings" data-nav="settings">${ic('gear')}<span>ตั้งค่าเว็บ</span></a>` : ''}
           ${grp('chat', 'ห้องแชท', general.map(room).join(''))}
@@ -226,7 +226,7 @@
     if (v === 'chat' && me.channels.some(c => c.id === arg)) return showChat(arg);
     if (v === 'attend') return showAttend();
     if (v === 'submit') return showSubmit();
-    if (v === 'manage' && me.canManage) return showManage();
+    if (v === 'manage' && (me.canManage || me.canPromote)) return showManage();
     if (v === 'settings' && me.canEditSite) return showSettings();
     if (v === 'revenue' && me.canManageRevenue) return showRevenue();
     if (v === 'apps' && me.canReviewApps) return showApps();
@@ -937,15 +937,15 @@
   const rankOf = id => (me.positions.find(p => p.id === id) || {}).rank ?? 99;
   function showManage() {
     view = 'manage'; markNav('manage');
-    setHead('จัดการตำแหน่ง', 'แต่งตั้ง ย้าย หรือปลดพนักงาน', `<button class="btn btn-white" id="appointBtn">${ic('plus')}แต่งตั้งพนักงาน</button>`);
-    $('#appointBtn').addEventListener('click', () => appoint());
+    setHead('จัดการตำแหน่ง', me.canManage ? 'แต่งตั้ง ย้าย ปลด หรือเลื่อนขั้นพนักงาน' : 'เลื่อนขั้นเด็กฝึกงานเป็นพนักงาน หรือลดขั้น', me.canManage ? `<button class="btn btn-white" id="appointBtn">${ic('plus')}แต่งตั้งพนักงาน</button>` : '');
+    $('#appointBtn')?.addEventListener('click', () => appoint());
     $('#vBody').innerHTML = `
       <div class="toolbar">
         <label class="search">${ic('search')}<input id="mQ" placeholder="ค้นหาชื่อหรือตำแหน่ง" value="${esc(mQuery)}"></label>
         <select id="mDept" class="select-sm" aria-label="แผนก"><option value="">ทุกแผนก</option>${me.departments.map(d => `<option value="${d.id}">${esc(d.th)}</option>`).join('')}</select>
       </div>
       <div id="mList"></div>
-      <p class="muted small rules">ประธานและเจ้าของเว็บแต่งตั้งได้ทุกตำแหน่ง · <b>ฝ่ายบริหาร (แผนกบริหารทุกตำแหน่ง) แต่งตั้ง ย้าย หรือปลดได้โดยประธานหรือเจ้าของเว็บเท่านั้น</b> · รองประธานและหัวหน้าแผนกทรัพยากรบุคคลแต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนกผู้พัฒนาฯ จัดการได้เฉพาะพนักงานในแผนกตัวเอง · ประธาน รองประธาน และหัวหน้าแผนกมีได้ตำแหน่งละ 1 คน</p>`;
+      <p class="muted small rules">ประธานกรรมการบริหารและเจ้าของเว็บแต่งตั้งได้ทุกตำแหน่ง · <b>แผนกบริหารทุกตำแหน่ง แต่งตั้ง ย้าย หรือปลดได้โดยประธานหรือเจ้าของเว็บเท่านั้น</b> · รองประธานบริหารและหัวหน้าแผนก HR แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนก/หน่วยอื่นจัดการได้เฉพาะคนในแผนกตัวเอง · <b>ผู้บริหาร (ประธาน รองประธาน และตำแหน่งในแผนกบริหาร) เลื่อนขั้นเด็กฝึกงานเป็นพนักงาน หรือลดขั้นได้ทันที</b> · ตำแหน่งหัวหน้ามีได้ตำแหน่งละ 1 คน</p>`;
     $('#mDept').value = mDept;
     $('#mQ').addEventListener('input', e => { mQuery = e.target.value; renderMemberList(); });
     $('#mDept').addEventListener('change', e => { mDept = e.target.value; renderMemberList(); });
@@ -961,12 +961,14 @@
         <div class="m-row">${avatar(m.name, m.avatarUrl)}
           <div class="grow"><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div>
           <small class="muted hide-s">ตั้งแต่ ${new Date(m.since).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</small>
-          ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : `<div class="dd"><button class="icon-btn" data-dd aria-label="ตัวเลือก">${ic('more')}</button>
-            <div class="dd-menu right"><button type="button" data-move="${m.userId}">${ic('users')}ย้าย / เปลี่ยนตำแหน่ง</button><button type="button" class="danger" data-remove="${m.userId}">${ic('x')}ปลดออก</button></div></div>`}
+          ${m.position === 'intern' ? '<span class="pill intern-pill">ฝึกงาน</span>' : ''}
+          ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : levelBtn(m) + (me.canManage ? `<div class="dd"><button class="icon-btn" data-dd aria-label="ตัวเลือก">${ic('more')}</button>
+            <div class="dd-menu right"><button type="button" data-move="${m.userId}">${ic('users')}ย้าย / เปลี่ยนตำแหน่ง</button><button type="button" class="danger" data-remove="${m.userId}">${ic('x')}ปลดออก</button></div></div>` : '')}
         </div>`).join('') + '</section>' : '';
     }).join('');
     $('#mList').innerHTML = html || emptyState('users', members.length ? 'ไม่พบพนักงาน' : 'ยังไม่มีพนักงาน', members.length ? 'ลองเปลี่ยนคำค้นหรือแผนก' : 'เริ่มจากแต่งตั้งประธานบริษัท');
     $$('[data-move]').forEach(b => b.addEventListener('click', () => appoint(byId(b.dataset.move))));
+    $$('[data-level]').forEach(b => b.addEventListener('click', () => changeLevel(byId(b.dataset.level), b.dataset.to, b)));
     $$('[data-remove]').forEach(b => b.addEventListener('click', async () => {
       const m = byId(b.dataset.remove);
       if (!await confirmModal('ปลดออกจากตำแหน่ง', `ปลด ${m.name} (${m.positionTh}) ออกจากการเป็นพนักงาน? เขาจะเข้าหน้าพนักงานไม่ได้อีก`, 'ปลดออก')) return;
@@ -974,11 +976,26 @@
       catch (err) { toast(err.message); }
     }));
   }
+  // Promote an intern to staff or move staff back to intern (executives; executive-department people: top only).
+  const mayLevel = m => me.canPromote && ['staff', 'intern'].includes(m.position) && (m.department !== 'exec' || me.canAppointExec);
+  const levelBtn = m => !mayLevel(m) ? '' : m.position === 'intern'
+    ? `<button class="btn btn-sm btn-white" data-level="${m.userId}" data-to="staff">${ic('check', 'xs')}เลื่อนเป็นพนักงาน</button>`
+    : `<button class="btn btn-sm" data-level="${m.userId}" data-to="intern">ลดเป็นเด็กฝึกงาน</button>`;
+  async function changeLevel(m, to, btn) {
+    const up = to === 'staff';
+    if (!up && !await confirmModal('ลดขั้นเป็นเด็กฝึกงาน', `ปรับ ${m.name} จาก${m.positionTh} เป็นเด็กฝึกงาน${m.departmentTh || ''}?`, 'ลดขั้น')) return;
+    btn.disabled = true;
+    try {
+      const r = await api(`/api/staff/members/${m.userId}/level`, { method: 'POST', body: JSON.stringify({ to }) });
+      await reloadMembers(); renderMemberList();
+      toast(up ? `🎉 เลื่อน ${r.member.name} เป็น${r.member.positionTh}แล้ว` : `ปรับ ${r.member.name} เป็น${r.member.positionTh}แล้ว`);
+    } catch (err) { btn.disabled = false; toast(err.message); }
+  }
   function appoint(member) {
     const own = me.manageDepartment;
     const myRank = me.owner ? 0 : rankOf(me.staff.position);
     const top = myRank <= 1;
-    const posTh = (dept, id) => id === 'staff' ? 'พนักงาน' + deptTh(dept) : (me.positions.find(p => p.id === id) || {}).th;
+    const posTh = (dept, id) => id === 'staff' || id === 'intern' ? (id === 'staff' ? 'พนักงาน' : 'เด็กฝึกงาน') + deptTh(dept) : (me.positions.find(p => p.id === id) || {}).th;
     const depts = me.departments.filter(d => !own || d.id === own).filter(d => top || d.id !== 'exec').filter(d => top || d.positions.some(p => rankOf(p) > myRank));
     openModal({ title: member ? `ย้าย / เปลี่ยนตำแหน่ง: ${member.name}` : 'แต่งตั้งพนักงาน', submit: 'บันทึก',
       body: `
@@ -1161,7 +1178,8 @@
       { label: 'ส่งงานใหม่', icon: 'plus', run: newSubmission },
       { label: 'ประชุม', hint: 'นัดประชุม', icon: 'cal', go: '#meetings' },
       ...(me.canHostMeetings ? [{ label: 'เปิดประชุม', hint: 'เริ่มทันทีหรือนัดล่วงหน้า', icon: 'plus', run: () => { location.hash = '#meetings'; setTimeout(newMeeting, 50); } }] : []),
-      ...(me.canManage ? [{ label: 'จัดการตำแหน่ง', icon: 'users', go: '#manage' }, { label: 'แต่งตั้งพนักงาน', icon: 'plus', run: () => { location.hash = '#manage'; setTimeout(() => appoint(), 50); } }] : []),
+      ...(me.canPromote && !me.canManage ? [{ label: 'จัดการตำแหน่ง', hint: 'เลื่อนขั้น / ลดขั้น', icon: 'users', go: '#manage' }] : []),
+      ...(me.canManage ? [{ label: 'จัดการตำแหน่ง', hint: 'แต่งตั้ง ย้าย ปลด เลื่อนขั้น', icon: 'users', go: '#manage' }, { label: 'แต่งตั้งพนักงาน', icon: 'plus', run: () => { location.hash = '#manage'; setTimeout(() => appoint(), 50); } }] : []),
       ...(me.canReviewApps ? [{ label: 'ใบสมัครงาน', hint: 'พิจารณาผู้สมัคร', icon: 'file', go: '#apps' }] : []),
       ...(me.canManageRevenue ? [{ label: 'ส่วนแบ่งรายได้', hint: 'กระเป๋า เลขบัญชี การโอน', icon: 'wallet', go: '#revenue' }] : []),
       ...(me.canEditSite ? [{ label: 'ตั้งค่าเว็บ', hint: 'ลิงก์ Discord', icon: 'gear', go: '#settings' }] : []),
