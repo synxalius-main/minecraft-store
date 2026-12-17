@@ -10,6 +10,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>พนักงาน — Worlex Group</title>
 <meta name="theme-color" content="#0a0a0a">
+<script src="/assets/theme.js"></script>
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
@@ -193,6 +194,7 @@
       </main>
       <aside class="ws-members" id="membersPanel" hidden aria-label="รายชื่อพนักงาน"></aside>
     </div>`;
+    window.WXTheme?.mount();
     $$('details[data-group]').forEach(d => d.addEventListener('toggle', () => { const g = store.get('groups', {}); g[d.dataset.group] = d.open; store.set('groups', g); }));
     $$('[data-voice]').forEach(b => b.addEventListener('click', () => {
       closeNav();

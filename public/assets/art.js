@@ -108,10 +108,11 @@
     }
     const draw = (progress) => {
       ctx.clearRect(0, 0, W, H);
+      const ink = document.documentElement.dataset.theme === 'light' ? '17,17,17' : '255,255,255';
       const limit = H * (1 - progress);
       for (const [x, y, v] of dots) {
         if (y < limit) continue;
-        ctx.fillStyle = `rgba(255,255,255,${.35 + v * .6})`;
+        ctx.fillStyle = `rgba(${ink},${.35 + v * .6})`;
         const s = Math.max(1, cell * (.28 + v * .26));
         ctx.fillRect(x - s / 2, y - s / 2, s, s);
       }
@@ -127,6 +128,7 @@
     const all = [...document.querySelectorAll('canvas[data-scene]')];
     all.forEach(render);
     let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => all.forEach(render), 150); });
+    addEventListener('wx-theme', () => all.forEach(render));
   }
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', init) : init();
 })();

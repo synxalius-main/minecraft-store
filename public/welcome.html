@@ -11,48 +11,50 @@
 <meta name="apple-mobile-web-app-title" content="Worlex">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#0a0a0a">
+<script src="/assets/theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
 <style>
   html,body{height:100%}
-  body{overflow-x:hidden;background:#050505}
+  body{overflow-x:hidden;background:var(--bg)}
   .welcome{position:relative;min-height:100dvh;display:grid;grid-template-rows:auto 1fr auto;padding:calc(20px + env(safe-area-inset-top)) clamp(20px,4vw,48px) calc(20px + env(safe-area-inset-bottom));isolation:isolate}
 
   /* backdrop: fading grid, slow light, drifting blocks */
-  .w-grid{position:absolute;inset:-2px;z-index:-3;background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);
+  .w-grid{position:absolute;inset:-2px;z-index:-3;background-image:linear-gradient(color-mix(in srgb,var(--white) 5%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--white) 5%,transparent) 1px,transparent 1px);
     background-size:56px 56px;-webkit-mask-image:radial-gradient(ellipse 60% 55% at 50% 48%,#000 20%,transparent 75%);mask-image:radial-gradient(ellipse 60% 55% at 50% 48%,#000 20%,transparent 75%);animation:gridIn 1.6s ease both}
   .w-light{position:absolute;z-index:-2;width:70vmax;height:70vmax;left:50%;top:48%;translate:-50% -50%;border-radius:50%;
-    background:radial-gradient(circle,#ffffff1f 0%,#ffffff08 35%,transparent 65%);animation:breathe 9s ease-in-out infinite}
+    background:radial-gradient(circle,color-mix(in srgb,var(--white) 12%,transparent) 0%,color-mix(in srgb,var(--white) 3%,transparent) 35%,transparent 65%);animation:breathe 9s ease-in-out infinite}
   .w-blocks{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-  .w-blocks i{position:absolute;bottom:-60px;display:block;border:1px solid #ffffff26;background:#ffffff08;animation:rise linear infinite}
+  .w-blocks i{position:absolute;bottom:-60px;display:block;border:1px solid color-mix(in srgb,var(--white) 15%,transparent);background:color-mix(in srgb,var(--white) 3%,transparent);animation:rise linear infinite}
 
   .w-top{display:flex;align-items:center;justify-content:space-between;gap:16px;animation:fadeDown .8s .2s ease both}
+  .w-top-r{margin-left:auto}
   .w-top .mono{font-family:var(--mono);font-size:.7rem;letter-spacing:.22em;color:var(--dim);text-transform:uppercase}
   .w-skip{white-space:nowrap;font-size:.85rem;color:var(--muted);text-decoration:none;padding:8px 2px;border-bottom:1px solid transparent;transition:color .15s,border-color .15s}
-  .w-skip:hover{color:#fff;border-color:#fff}
+  .w-skip:hover{color:var(--white);border-color:var(--white)}
 
   .w-center{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:0;padding:24px 0}
   .emblem{position:relative;width:clamp(132px,22vmin,184px);aspect-ratio:1;margin-bottom:36px;animation:emblemIn 1.1s cubic-bezier(.2,.8,.2,1) both}
-  .emblem img{width:100%;height:100%;border-radius:50%;display:block;position:relative;z-index:2;box-shadow:0 0 0 1px #ffffff40,0 30px 80px -20px #ffffff40}
-  .emblem::before,.emblem::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:1px solid #ffffff30;z-index:1}
-  .emblem::after{inset:-30px;border-style:dashed;border-color:#ffffff1c;animation:spin 40s linear infinite}
-  .emblem .pulse{position:absolute;inset:0;border-radius:50%;border:1px solid #fff;opacity:0;animation:pulse 3.2s 1.2s ease-out infinite}
+  .emblem img{width:100%;height:100%;border-radius:50%;display:block;position:relative;z-index:2;box-shadow:0 0 0 1px color-mix(in srgb,var(--white) 25%,transparent),0 30px 80px -20px color-mix(in srgb,var(--white) 25%,transparent)}
+  .emblem::before,.emblem::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:1px solid color-mix(in srgb,var(--white) 19%,transparent);z-index:1}
+  .emblem::after{inset:-30px;border-style:dashed;border-color:color-mix(in srgb,var(--white) 11%,transparent);animation:spin 40s linear infinite}
+  .emblem .pulse{position:absolute;inset:0;border-radius:50%;border:1px solid var(--white);opacity:0;animation:pulse 3.2s 1.2s ease-out infinite}
 
   .w-hello{font-size:.9rem;letter-spacing:.02em;color:var(--muted);margin:0 0 12px;animation:up .8s .45s ease both}
   .w-title{margin:0;font-size:clamp(2rem,6vw,3.6rem);font-weight:600;letter-spacing:-.03em;line-height:1.08;animation:up .9s .55s ease both}
   .w-title span{display:block;color:var(--muted);font-weight:500}
   .w-sub{max-width:520px;margin:18px auto 0;color:var(--muted);line-height:1.7;font-size:clamp(.92rem,2.2vw,1.02rem);animation:up .9s .7s ease both}
-  .w-enter{margin-top:34px;display:inline-flex;align-items:center;gap:12px;height:56px;padding:0 30px 0 34px;background:#fff;color:#000;border:0;font:600 1rem var(--sans);cursor:pointer;
+  .w-enter{margin-top:34px;display:inline-flex;align-items:center;gap:12px;height:56px;padding:0 30px 0 34px;background:var(--white);color:var(--black);border:0;font:600 1rem var(--sans);cursor:pointer;
     text-decoration:none;position:relative;overflow:hidden;animation:up .9s .85s ease both;transition:transform .2s,box-shadow .2s}
   .w-enter svg{width:20px;height:20px;transition:transform .25s}
-  .w-enter:hover{box-shadow:0 0 0 6px #ffffff1f}
+  .w-enter:hover{box-shadow:0 0 0 6px color-mix(in srgb,var(--white) 12%,transparent)}
   .w-enter:hover svg{transform:translateX(4px)}
   .w-enter:active{transform:scale(.98)}
-  .w-enter:focus-visible{outline:2px solid #fff;outline-offset:4px}
+  .w-enter:focus-visible{outline:2px solid var(--white);outline-offset:4px}
   .w-quick{margin-top:22px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;animation:up .9s 1s ease both}
-  .w-quick a{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border:1px solid var(--line-2);color:var(--text);text-decoration:none;font-size:.86rem;background:#0a0a0acc;transition:border-color .15s,background .15s}
-  .w-quick a:hover{border-color:#fff;background:#141414}
+  .w-quick a{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border:1px solid var(--line-2);color:var(--text);text-decoration:none;font-size:.86rem;background:color-mix(in srgb,var(--bg) 80%,transparent);transition:border-color .15s,background .15s}
+  .w-quick a:hover{border-color:var(--white);background:var(--s1)}
   .w-quick svg{width:16px;height:16px}
 
   .w-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--dim);font-size:.78rem;animation:fadeUp .8s 1.2s ease both}
@@ -82,7 +84,7 @@
 
   <div class="w-top">
     <span class="mono">Worlex Group<span class="hide-s"> · Minecraft Bedrock Studio</span></span>
-    <a class="w-skip" href="/" data-enter>ข้าม →</a>
+    <span data-theme-slot class="w-top-r"></span><a class="w-skip" href="/" data-enter>ข้าม →</a>
   </div>
 
   <main class="w-center">
