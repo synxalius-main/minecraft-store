@@ -1774,6 +1774,7 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
       channels: channelsFor(rank, row),
       voiceRooms: VOICE_ROOMS.filter(id => id === 'meeting' || accessible(CHANNELS[id])).map(id => ({ id, th: VOICE_TH[id] || CHANNELS[id].th })),
       canHostMeetings: isExecMember(rank, row),
+      canManageRevenue: owner || row?.position === 'president',
       positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, duty: p.duty || null, rank: p.rank })),
       departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, positions: DEPARTMENTS[id].positions })),
       // A department head may manage only staff of their own department (head of HR: every department).
@@ -2428,6 +2429,167 @@ app.post('/api/staff/meetings/:id/:action', requireAuth, requireStaff, async (re
     }
     res.json({ success: true, meeting: meetingOut(out) });
   } catch (error) { sendError(res, error, 'Could not update the meeting.'); }
+});
+
+// ---------- Revenue share ----------
+// Every paid sale is split by a DB trigger: owner_share_pct (default 70%) to the add-on's owner, the rest to the company.
+// Each share sits in its own wallet ("holder": a user id, or 'company') with its own payout bank account.
+// The owner and the president run it (assign add-on owners, set shares, record payouts); add-on owners see their own wallet.
+const COMPANY_HOLDER = 'company';
+const BANK_NO_RE = /^[0-9-]{6,20}$/;
+const money = (n) => Math.round(Number(n || 0) * 100) / 100;
+async function isRevenueAdmin(userId) {
+  if (isOwnerId(userId)) return true;
+  return (await staffRowOf(userId))?.position === 'president';
+}
+async function requireRevenueAdmin(req, res, next) {
+  try {
+    if (!(await isRevenueAdmin(req.user.id))) return res.status(403).json({ success: false, message: 'เฉพาะเจ้าของเว็บและประธานเท่านั้น' });
+    next();
+  } catch (error) { sendError(res, error, 'Could not check access.'); }
+}
+async function userNames(ids) {
+  const out = new Map();
+  await Promise.all([...new Set(ids)].filter(id => id && id !== COMPANY_HOLDER).map(async id => {
+    try { const { data } = await supabase.auth.admin.getUserById(id); out.set(id, data?.user ? nameFromUser(data.user) : 'ผู้ใช้ที่ถูกลบ'); } catch (e) { out.set(id, 'ผู้ใช้'); }
+  }));
+  return out;
+}
+const holderName = (h, names) => h === COMPANY_HOLDER ? 'บริษัท Worlex Group' : (names.get(h) || 'ผู้ใช้');
+const maskAcc = (no) => no ? no.replace(/\d(?=[\d-]{4})/g, '•') : '';
+const accountOut = (a, full) => a ? { bank: a.bank, accountNo: full ? a.account_no : maskAcc(a.account_no), accountName: a.account_name, updatedAt: a.updated_at } : null;
+const ledgerOut = (l) => ({ id: l.id, at: l.created_at, product: l.product_name, buyer: l.buyer_name, sale: money(l.sale_amount), pct: Number(l.pct), amount: money(l.amount), kind: l.kind, holder: l.holder });
+const payoutOut = (p) => ({ id: p.id, at: p.created_at, holder: p.holder, amount: money(p.amount), bank: p.bank, accountNo: p.account_no, accountName: p.account_name, reference: p.reference, note: p.note, by: p.paid_by_name });
+async function balanceOf(holder) {
+  const { data, error } = await supabase.rpc('revenue_balances');
+  if (error) throw error;
+  const b = (data || []).find(r => r.holder === holder);
+  return { earned: money(b?.earned), paid: money(b?.paid), balance: money(b?.balance), sales: Number(b?.sales || 0) };
+}
+
+// The caller's own wallet (anyone signed in; empty until they own an add-on).
+app.get('/api/revenue/me', requireAuth, async (req, res) => {
+  try {
+    const me = req.user.id;
+    const [bal, acc, led, pay, prods, admin] = await Promise.all([
+      balanceOf(me),
+      supabase.from('payout_accounts').select('*').eq('holder', me).maybeSingle(),
+      supabase.from('revenue_ledger').select('*').eq('holder', me).order('created_at', { ascending: false }).limit(50),
+      supabase.from('revenue_payouts').select('*').eq('holder', me).order('created_at', { ascending: false }).limit(30),
+      supabase.from('products').select('id, name, price, owner_share_pct').eq('revenue_owner_id', me),
+      isRevenueAdmin(me)
+    ]);
+    for (const r of [acc, led, pay, prods]) if (r.error) throw r.error;
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      ...bal, admin, account: accountOut(acc.data, true),
+      products: (prods.data || []).map(p => ({ id: p.id, name: p.name, price: money(p.price), pct: Number(p.owner_share_pct) })),
+      ledger: (led.data || []).map(ledgerOut), payouts: (pay.data || []).map(payoutOut)
+    });
+  } catch (error) { sendError(res, error, 'Could not load your earnings.'); }
+});
+
+// Set the bank account a wallet is paid to. Your own any time; the company's or someone else's only as owner/president.
+app.put('/api/revenue/account', requireAuth, async (req, res) => {
+  try {
+    const holder = String(req.body?.holder || req.user.id);
+    if (holder !== req.user.id && !(await isRevenueAdmin(req.user.id))) throw new HttpError(403, 'เฉพาะเจ้าของเว็บและประธานเท่านั้น');
+    if (holder !== COMPANY_HOLDER && !UUID_RE.test(holder)) throw new HttpError(400, 'กระเป๋าไม่ถูกต้อง');
+    const bank = String(req.body?.bank || '').trim().slice(0, 60);
+    const accountNo = String(req.body?.accountNo || '').replace(/\s/g, '');
+    const accountName = String(req.body?.accountName || '').trim().slice(0, 100);
+    if (!bank) throw new HttpError(400, 'เลือกธนาคาร');
+    if (!BANK_NO_RE.test(accountNo)) throw new HttpError(400, 'เลขบัญชีต้องเป็นตัวเลข 6–20 หลัก');
+    if (!accountName) throw new HttpError(400, 'ใส่ชื่อบัญชี');
+    const { data, error } = await supabase.from('payout_accounts')
+      .upsert({ holder, bank, account_no: accountNo, account_name: accountName, updated_by: req.user.id, updated_at: new Date().toISOString() }, { onConflict: 'holder' })
+      .select('*').single();
+    if (error) throw error;
+    res.json({ success: true, account: accountOut(data, true) });
+  } catch (error) { sendError(res, error, 'Could not save the bank account.'); }
+});
+
+// Everything for the owner/president: wallets, products and their split, recent sales and payouts.
+app.get('/api/revenue/admin', requireAuth, requireRevenueAdmin, async (req, res) => {
+  try {
+    const [bals, accs, prods, led, pay] = await Promise.all([
+      supabase.rpc('revenue_balances'),
+      supabase.from('payout_accounts').select('*'),
+      supabase.from('products').select('id, name, price, revenue_owner_id, owner_share_pct').order('name'),
+      supabase.from('revenue_ledger').select('*').order('created_at', { ascending: false }).limit(100),
+      supabase.from('revenue_payouts').select('*').order('created_at', { ascending: false }).limit(50)
+    ]);
+    for (const r of [bals, accs, prods, led, pay]) if (r.error) throw r.error;
+    const accMap = new Map((accs.data || []).map(a => [a.holder, a]));
+    const holders = new Set([COMPANY_HOLDER, ...(bals.data || []).map(b => b.holder), ...(prods.data || []).map(p => p.revenue_owner_id).filter(Boolean)]);
+    const names = await userNames([...holders]);
+    const balMap = new Map((bals.data || []).map(b => [b.holder, b]));
+    const wallets = [...holders].map(h => {
+      const b = balMap.get(h);
+      return { holder: h, name: holderName(h, names), company: h === COMPANY_HOLDER, earned: money(b?.earned), paid: money(b?.paid), balance: money(b?.balance), sales: Number(b?.sales || 0), account: accountOut(accMap.get(h), true) };
+    }).sort((a, b) => (b.company - a.company) || (b.balance - a.balance));
+    const totals = wallets.reduce((t, w) => ({ earned: money(t.earned + w.earned), paid: money(t.paid + w.paid), balance: money(t.balance + w.balance) }), { earned: 0, paid: 0, balance: 0 });
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      wallets, totals,
+      products: (prods.data || []).map(p => ({ id: p.id, name: p.name, price: money(p.price), ownerId: p.revenue_owner_id, ownerName: p.revenue_owner_id ? names.get(p.revenue_owner_id) : null, pct: Number(p.owner_share_pct) })),
+      ledger: (led.data || []).map(l => ({ ...ledgerOut(l), holderName: holderName(l.holder, names) })),
+      payouts: (pay.data || []).map(p => ({ ...payoutOut(p), holderName: holderName(p.holder, names) }))
+    });
+  } catch (error) { sendError(res, error, 'Could not load revenue.'); }
+});
+
+// Assign an add-on's owner (email, customer code, Discord ID or UUID; empty = company keeps 100%) and their share.
+app.patch('/api/revenue/products/:id', requireAuth, requireRevenueAdmin, async (req, res) => {
+  try {
+    const patch = {};
+    if ('owner' in (req.body || {})) {
+      const ref = String(req.body.owner || '').trim();
+      if (!ref) patch.revenue_owner_id = null;
+      else {
+        const id = await resolveUserRef(ref);
+        if (!id) throw new HttpError(404, 'ไม่พบผู้ใช้นี้ (ต้องสมัครสมาชิกก่อน ถ้าใช้ Discord ID ผู้ใช้ต้องเคยล็อกอินด้วย Discord)');
+        patch.revenue_owner_id = id;
+      }
+    }
+    if ('pct' in (req.body || {})) {
+      const pct = Number(req.body.pct);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw new HttpError(400, 'ส่วนแบ่งต้องอยู่ระหว่าง 0–100%');
+      patch.owner_share_pct = Math.round(pct * 100) / 100;
+    }
+    if (!Object.keys(patch).length) throw new HttpError(400, 'ไม่มีอะไรให้บันทึก');
+    const { data, error } = await supabase.from('products').update(patch).eq('id', req.params.id).select('id, name, revenue_owner_id, owner_share_pct').maybeSingle();
+    if (error) throw error;
+    if (!data) throw new HttpError(404, 'ไม่พบสินค้านี้');
+    const names = await userNames([data.revenue_owner_id]);
+    res.json({ success: true, product: { id: data.id, name: data.name, ownerId: data.revenue_owner_id, ownerName: data.revenue_owner_id ? names.get(data.revenue_owner_id) : null, pct: Number(data.owner_share_pct) } });
+  } catch (error) { sendError(res, error, 'Could not update the product share.'); }
+});
+
+// Record a bank transfer out of a wallet (after the owner/president has actually transferred the money).
+app.post('/api/revenue/payouts', requireAuth, requireRevenueAdmin, async (req, res) => {
+  try {
+    const holder = String(req.body?.holder || '');
+    if (holder !== COMPANY_HOLDER && !UUID_RE.test(holder)) throw new HttpError(400, 'เลือกกระเป๋า');
+    const amount = money(req.body?.amount);
+    if (!(amount > 0)) throw new HttpError(400, 'ใส่จำนวนเงิน');
+    const reference = String(req.body?.reference || '').trim().slice(0, 100);
+    const note = String(req.body?.note || '').trim().slice(0, 300);
+    const { data, error } = await supabase.rpc('revenue_payout', {
+      p_holder: holder, p_amount: amount, p_reference: reference, p_note: note, p_paid_by: req.user.id, p_paid_by_name: nameFromUser(req.user)
+    });
+    if (error) {
+      const m = String(error.message || '');
+      if (m.includes('INSUFFICIENT')) throw new HttpError(409, 'ยอดในกระเป๋าไม่พอ');
+      if (m.includes('NO_ACCOUNT')) throw new HttpError(409, 'กระเป๋านี้ยังไม่มีเลขบัญชีรับเงิน');
+      if (m.includes('BAD_AMOUNT')) throw new HttpError(400, 'จำนวนเงินไม่ถูกต้อง');
+      throw error;
+    }
+    if (holder !== COMPANY_HOLDER) {
+      sendPush(holder, { title: 'โอนส่วนแบ่งรายได้แล้ว', body: `฿${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} เข้าบัญชีของคุณแล้ว`, url: '/account#earnings', tag: 'revenue-payout' }).catch(() => {});
+    }
+    res.json({ success: true, ...data });
+  } catch (error) { sendError(res, error, 'Could not record the payout.'); }
 });
 
 // ---------- Site settings (edited from the staff portal, no database table needed) ----------

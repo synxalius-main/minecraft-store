@@ -509,3 +509,21 @@ header.nav{view-transition-name:site-nav}
   @view-transition{navigation:none}
   *,::view-transition-old(root),::view-transition-new(root){animation:none!important;transition:none!important}
 }
+
+/* revenue share on the account page */
+.earn{margin-top:20px}
+.earn-h{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.earn-h h2{margin:0}
+.earn-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.earn-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:22px}
+.earn-grid h3{font-size:.92rem;font-weight:600;margin:0 0 12px}
+.earn-grid h3:not(:first-child){margin-top:24px}
+.acc-form{display:grid;gap:10px}
+.acc-form select,.acc-form input{width:100%;box-sizing:border-box;padding:11px 12px;background:var(--bg);border:1px solid var(--line-2);color:var(--text);font:inherit;font-size:.9rem}
+.acc-form select:focus,.acc-form input:focus{outline:none;border-color:#777}
+.earn-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
+.earn-row b{font-weight:500;font-size:.88rem}
+.earn-row small{display:block;color:var(--muted);font-size:.74rem;margin-top:2px}
+.earn-row .pos{color:#46a758}
+.earn-row > .mono{white-space:nowrap}
+@media (max-width:900px){.earn-grid,.earn-stats{grid-template-columns:1fr}}

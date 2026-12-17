@@ -49,6 +49,7 @@
     chevron: '<path d="m6 9 6 6 6-6"/>',
     menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    wallet: '<rect x="3" y="6" width="18" height="14" rx="1.5"/><path d="M3 10h18M16 15h2M7 6l9-3 1 3"/>',
     cal: '<rect x="3.5" y="5" width="17" height="15" rx="1"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
     pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
@@ -169,6 +170,7 @@
           <a class="nav-item" href="#meetings" data-nav="meetings">${ic('cal')}<span>ประชุม</span><span class="live-pill" id="meetLive" hidden>LIVE</span><span class="badge" id="meetBadge" hidden></span></a>
           ${me.canReviewApps ? `<a class="nav-item" href="#apps" data-nav="apps">${ic('file')}<span>ใบสมัครงาน</span><span class="badge" id="appBadge" hidden></span></a>` : ''}
           ${me.canManage ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
+          ${me.canManageRevenue ? `<a class="nav-item" href="#revenue" data-nav="revenue">${ic('wallet')}<span>ส่วนแบ่งรายได้</span></a>` : ''}
           ${me.canEditSite ? `<a class="nav-item" href="#settings" data-nav="settings">${ic('gear')}<span>ตั้งค่าเว็บ</span></a>` : ''}
           ${grp('chat', 'ห้องแชท', general.map(room).join(''))}
           ${dept.length ? grp('dept', 'ห้องแผนก', dept.map(room).join('')) : ''}
@@ -226,6 +228,7 @@
     if (v === 'submit') return showSubmit();
     if (v === 'manage' && me.canManage) return showManage();
     if (v === 'settings' && me.canEditSite) return showSettings();
+    if (v === 'revenue' && me.canManageRevenue) return showRevenue();
     if (v === 'apps' && me.canReviewApps) return showApps();
     if (v === 'meetings') return showMeetings();
     return showHome();
@@ -840,6 +843,96 @@
     });
   }
 
+  // ---------- revenue share (owner and president) ----------
+  const BANKS = ['กสิกรไทย (KBank)', 'ไทยพาณิชย์ (SCB)', 'กรุงเทพ (BBL)', 'กรุงไทย (KTB)', 'กรุงศรีอยุธยา (BAY)', 'ทหารไทยธนชาต (ttb)', 'ออมสิน (GSB)', 'ธ.ก.ส. (BAAC)', 'ซีไอเอ็มบี ไทย (CIMB)', 'ยูโอบี (UOB)', 'เกียรตินาคินภัทร (KKP)', 'แลนด์ แอนด์ เฮ้าส์ (LH Bank)', 'พร้อมเพย์ (PromptPay)'];
+  const baht = n => '฿' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const shortDate = iso => new Date(iso).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  let rev = null;
+  async function showRevenue() {
+    view = 'revenue'; markNav('revenue');
+    setHead('ส่วนแบ่งรายได้', 'ยอดขายแบ่งอัตโนมัติทุกครั้ง · เจ้าของแอดออน 70% · บริษัท 30%');
+    $('#vBody').innerHTML = `<div class="rev-stats">${'<div class="skel" style="height:96px"></div>'.repeat(3)}</div><div class="skel" style="height:220px"></div>`;
+    try { rev = await api('/api/revenue/admin'); }
+    catch (e) { $('#vBody').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
+    if (view === 'revenue') renderRevenue();
+  }
+  function walletCard(w) {
+    const a = w.account;
+    return `<article class="card wallet-card${w.company ? ' company' : ''}">
+      <div class="wallet-top">${w.company ? `<span class="av sys-av">${ic('store', 'xs')}</span>` : avatar(w.name)}<div class="grow"><b>${esc(w.name)}</b><small class="muted">${w.company ? 'กระเป๋าบริษัท' : 'กระเป๋าเจ้าของแอดออน'} · ${w.sales} รายการ</small></div></div>
+      <div class="wallet-bal"><small>คงเหลือ</small><b class="mono">${baht(w.balance)}</b></div>
+      <div class="wallet-sub"><span>รับทั้งหมด <b class="mono">${baht(w.earned)}</b></span><span>โอนแล้ว <b class="mono">${baht(w.paid)}</b></span></div>
+      <div class="wallet-acc">${a ? `${ic('wallet', 'xs')}<span><b>${esc(a.bank)}</b> · <span class="mono">${esc(a.accountNo)}</span><br><small class="muted">${esc(a.accountName)}</small></span>` : `${ic('wallet', 'xs')}<span class="muted">ยังไม่มีเลขบัญชีรับเงิน</span>`}</div>
+      <div class="wallet-acts">
+        <button class="btn btn-sm" data-wacc="${esc(w.holder)}">${ic('pencil', 'xs')}${a ? 'แก้เลขบัญชี' : 'ใส่เลขบัญชี'}</button>
+        <button class="btn btn-sm btn-white" data-wpay="${esc(w.holder)}" ${!a || w.balance <= 0 ? 'disabled' : ''}>${ic('check', 'xs')}บันทึกการโอน</button>
+      </div></article>`;
+  }
+  function renderRevenue() {
+    const t = rev.totals;
+    $('#vBody').innerHTML = `
+      <div class="rev-stats">
+        <div class="card rev-stat"><small>ยอดขายที่แบ่งแล้วทั้งหมด</small><b class="mono">${baht(t.earned)}</b></div>
+        <div class="card rev-stat"><small>โอนออกแล้ว</small><b class="mono">${baht(t.paid)}</b></div>
+        <div class="card rev-stat on"><small>คงเหลือรอโอน (ทุกกระเป๋า)</small><b class="mono">${baht(t.balance)}</b></div>
+      </div>
+      <div class="sec-h"><h2>กระเป๋าเงิน</h2><small class="muted">แยกตามเลขบัญชีรับเงินของแต่ละคน</small></div>
+      <div class="wallet-grid">${rev.wallets.map(walletCard).join('')}</div>
+      <section class="card">
+        <div class="card-h"><h2>สินค้าและส่วนแบ่ง</h2><small class="muted">สินค้าที่ไม่มีเจ้าของ บริษัทได้ 100%</small></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>สินค้า</th><th>ราคา</th><th>เจ้าของแอดออน</th><th>เจ้าของ : บริษัท</th><th></th></tr></thead><tbody>
+        ${rev.products.map(p => `<tr><td>${esc(p.name)}</td><td class="mono">${baht(p.price)}</td><td>${p.ownerId ? esc(p.ownerName || 'ผู้ใช้') : '<span class="muted">บริษัท</span>'}</td>
+          <td class="mono">${p.ownerId ? `${p.pct} : ${Math.round((100 - p.pct) * 100) / 100}` : '0 : 100'}</td><td><button class="btn btn-sm" data-pedit="${esc(String(p.id))}">${ic('pencil', 'xs')}ตั้งค่า</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">ยังไม่มีสินค้า</td></tr>'}
+        </tbody></table></div>
+      </section>
+      <div class="rev-two">
+        <section class="card"><div class="card-h"><h2>ส่วนแบ่งล่าสุด</h2></div>
+          ${rev.ledger.length ? `<div class="rev-list">${rev.ledger.slice(0, 30).map(l => `<div class="rev-row"><div class="grow"><b>${esc(l.product || 'สินค้า')}</b><small class="muted">${esc(l.holderName)} · ${l.pct}% ของ ${baht(l.sale)} · ${shortDate(l.at)}</small></div><b class="mono pos">+${baht(l.amount)}</b></div>`).join('')}</div>`
+            : `<div class="empty">${ic('wallet')}<b>ยังไม่มียอดขาย</b><small>ยอดขายใหม่จะแบ่งเข้ากระเป๋าอัตโนมัติ</small></div>`}
+        </section>
+        <section class="card"><div class="card-h"><h2>ประวัติการโอน</h2></div>
+          ${rev.payouts.length ? `<div class="rev-list">${rev.payouts.map(p => `<div class="rev-row"><div class="grow"><b>${esc(p.holderName)}</b><small class="muted">${esc(p.bank || '')} ${esc(p.accountNo || '')} · ${shortDate(p.at)} · โดย ${esc(p.by || '-')}${p.reference ? ` · อ้างอิง ${esc(p.reference)}` : ''}</small>${p.note ? `<small>${esc(p.note)}</small>` : ''}</div><b class="mono">−${baht(p.amount)}</b></div>`).join('')}</div>`
+            : `<div class="empty">${ic('check')}<b>ยังไม่มีการโอน</b><small>กด "บันทึกการโอน" หลังโอนเงินเข้าบัญชีแล้ว</small></div>`}
+        </section>
+      </div>`;
+    $$('[data-wacc]').forEach(b => b.addEventListener('click', () => editAccount(rev.wallets.find(w => w.holder === b.dataset.wacc))));
+    $$('[data-wpay]').forEach(b => b.addEventListener('click', () => recordPayout(rev.wallets.find(w => w.holder === b.dataset.wpay))));
+    $$('[data-pedit]').forEach(b => b.addEventListener('click', () => editShare(rev.products.find(p => String(p.id) === b.dataset.pedit))));
+  }
+  function editAccount(w) {
+    const a = w.account || {};
+    openModal({ title: `เลขบัญชีรับเงิน · ${w.name}`, submit: 'บันทึกเลขบัญชี',
+      body: `<label class="field"><span>ธนาคาร <i>*</i></span><select name="bank" required><option value="">เลือกธนาคาร</option>${BANKS.map(b => `<option ${a.bank === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>
+        <label class="field"><span>เลขบัญชี / เบอร์พร้อมเพย์ <i>*</i></span><input name="accountNo" required inputmode="numeric" pattern="[0-9\\- ]{6,24}" maxlength="24" value="${esc(a.accountNo || '')}" placeholder="123-4-56789-0" class="mono"></label>
+        <label class="field"><span>ชื่อบัญชี <i>*</i></span><input name="accountName" required maxlength="100" value="${esc(a.accountName || '')}" placeholder="ชื่อ-นามสกุล ตามหน้าสมุดบัญชี"></label>`,
+      onSubmit: async f => {
+        await api('/api/revenue/account', { method: 'PUT', body: JSON.stringify({ holder: w.holder, bank: f.bank.value, accountNo: f.accountNo.value, accountName: f.accountName.value }) });
+        toast('บันทึกเลขบัญชีแล้ว'); await showRevenue();
+      } });
+  }
+  function recordPayout(w) {
+    const a = w.account;
+    openModal({ title: `บันทึกการโอน · ${w.name}`, submit: 'บันทึกการโอน',
+      body: `<div class="pay-to">${ic('wallet')}<div><b>${esc(a.bank)}</b> · <span class="mono">${esc(a.accountNo)}</span><br><small class="muted">${esc(a.accountName)}</small></div><div class="pay-bal"><small>คงเหลือ</small><b class="mono">${baht(w.balance)}</b></div></div>
+        <label class="field"><span>จำนวนเงินที่โอน (บาท) <i>*</i></span><input name="amount" type="number" required min="0.01" max="${w.balance}" step="0.01" value="${w.balance.toFixed(2)}" class="mono"></label>
+        <label class="field"><span>เลขอ้างอิงการโอน</span><input name="reference" maxlength="100" placeholder="จากสลิปธนาคาร (ไม่บังคับ)" class="mono"></label>
+        <label class="field"><span>หมายเหตุ</span><input name="note" maxlength="300" placeholder="เช่น ส่วนแบ่งเดือนธันวาคม"></label>
+        <p class="muted small" style="margin:0">${ic('bell', 'xs')} โอนเงินจริงผ่านแอปธนาคารก่อน แล้วค่อยกดบันทึก ระบบจะหักยอดออกจากกระเป๋าและแจ้งเตือนเจ้าของกระเป๋า</p>`,
+      onSubmit: async f => {
+        const r = await api('/api/revenue/payouts', { method: 'POST', body: JSON.stringify({ holder: w.holder, amount: Number(f.amount.value), reference: f.reference.value, note: f.note.value }) });
+        toast(`บันทึกการโอน ${baht(f.amount.value)} แล้ว · คงเหลือ ${baht(r.balance)}`); await showRevenue();
+      } });
+  }
+  function editShare(p) {
+    openModal({ title: `ส่วนแบ่ง · ${p.name}`, submit: 'บันทึก',
+      body: `<label class="field"><span>เจ้าของแอดออน</span><input name="owner" value="${p.ownerId ? esc(p.ownerId) : ''}" placeholder="อีเมล, รหัสลูกค้า C-XXXXXXXX, Discord ID หรือ UUID" spellcheck="false"><small>${p.ownerId ? `ตอนนี้: ${esc(p.ownerName || 'ผู้ใช้')} · ` : ''}เว้นว่าง = บริษัทได้ 100%</small></label>
+        <label class="field"><span>ส่วนแบ่งของเจ้าของแอดออน (%)</span><input name="pct" type="number" min="0" max="100" step="0.5" value="${p.pct}" class="mono"><small>บริษัทได้ส่วนที่เหลือ · ค่ามาตรฐาน 70 : 30 · มีผลกับยอดขายใหม่เท่านั้น</small></label>`,
+      onSubmit: async f => {
+        const r = await api(`/api/revenue/products/${encodeURIComponent(p.id)}`, { method: 'PATCH', body: JSON.stringify({ owner: f.owner.value.trim() === p.ownerId ? p.ownerId : f.owner.value, pct: Number(f.pct.value) }) });
+        toast(r.product.ownerId ? `${r.product.name}: ${r.product.ownerName} ${r.product.pct}% · บริษัท ${100 - r.product.pct}%` : `${r.product.name}: บริษัทได้ 100%`); await showRevenue();
+      } });
+  }
+
   // ---------- manage positions ----------
   let mQuery = '', mDept = '';
   const rankOf = id => (me.positions.find(p => p.id === id) || {}).rank ?? 99;
@@ -1071,6 +1164,7 @@
       ...(me.canHostMeetings ? [{ label: 'เปิดประชุม', hint: 'เริ่มทันทีหรือนัดล่วงหน้า', icon: 'plus', run: () => { location.hash = '#meetings'; setTimeout(newMeeting, 50); } }] : []),
       ...(me.canManage ? [{ label: 'จัดการตำแหน่ง', icon: 'users', go: '#manage' }, { label: 'แต่งตั้งพนักงาน', icon: 'plus', run: () => { location.hash = '#manage'; setTimeout(() => appoint(), 50); } }] : []),
       ...(me.canReviewApps ? [{ label: 'ใบสมัครงาน', hint: 'พิจารณาผู้สมัคร', icon: 'file', go: '#apps' }] : []),
+      ...(me.canManageRevenue ? [{ label: 'ส่วนแบ่งรายได้', hint: 'กระเป๋า เลขบัญชี การโอน', icon: 'wallet', go: '#revenue' }] : []),
       ...(me.canEditSite ? [{ label: 'ตั้งค่าเว็บ', hint: 'ลิงก์ Discord', icon: 'gear', go: '#settings' }] : []),
       ...me.channels.map(c => ({ label: '# ' + c.th, hint: 'ห้องแชท', icon: 'hash', go: '#chat/' + c.id })),
       ...me.voiceRooms.map(v => ({ label: v.th, hint: 'เข้าห้องเสียง', icon: 'volume', run: () => joinVoice(v.id) })),

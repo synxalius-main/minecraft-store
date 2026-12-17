@@ -462,3 +462,38 @@ a.card:hover,.meet-card:hover,.vroom:hover{transform:translateY(-2px);box-shadow
 .modal::backdrop{animation:fadeIn .2s ease}
 @keyframes fadeIn{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- revenue share ---------- */
+.rev-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rev-stat{display:flex;flex-direction:column;gap:6px}
+.rev-stat small{color:var(--muted);font-size:.78rem}
+.rev-stat b{font-size:1.5rem;font-weight:600;letter-spacing:-.02em}
+.rev-stat.on{border-color:#5a5a5a;background:linear-gradient(180deg,#171717,var(--panel))}
+.wallet-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.wallet-card{display:flex;flex-direction:column;gap:14px}
+.wallet-card.company{border-color:#5a5a5a}
+.wallet-top{display:flex;align-items:center;gap:10px}
+.wallet-top b{display:block}
+.wallet-top small{font-size:.76rem}
+.wallet-bal small{display:block;color:var(--muted);font-size:.74rem;margin-bottom:2px}
+.wallet-bal b{font-size:1.7rem;font-weight:600;letter-spacing:-.02em}
+.wallet-sub{display:flex;gap:16px;flex-wrap:wrap;font-size:.78rem;color:var(--muted)}
+.wallet-sub b{color:var(--text);font-weight:500}
+.wallet-acc{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px dashed var(--line-2);font-size:.84rem;line-height:1.5}
+.wallet-acc .ic{margin-top:3px;flex:none}
+.wallet-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.tbl-wrap{overflow:auto;margin:0 -20px -20px}
+.rev-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.rev-list{display:grid;max-height:420px;overflow:auto;margin:0 -20px -20px}
+.rev-row{display:flex;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--line)}
+.rev-row .grow{min-width:0}
+.rev-row b{display:block;font-weight:500;font-size:.88rem}
+.rev-row small{display:block;font-size:.74rem;overflow-wrap:anywhere}
+.rev-row > .mono{white-space:nowrap;font-size:.88rem}
+.rev-row .pos{color:#46a758}
+.pay-to{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--line-2);background:#0e0e0e;font-size:.86rem;line-height:1.5}
+.pay-to .pay-bal{margin-left:auto;text-align:right}
+.pay-to .pay-bal small{display:block;color:var(--muted);font-size:.72rem}
+.pay-to .pay-bal b{font-size:1.05rem}
+@media (max-width:820px){.rev-stats,.rev-two{grid-template-columns:1fr}}
+.rev-stat,.wallet-card,.rev-two > .card,.rev-two + *,.view-body > section.card{min-height:0}
