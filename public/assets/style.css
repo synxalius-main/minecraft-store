@@ -675,7 +675,7 @@ html[data-theme="light"] .aurora i{opacity:.12}
 @media (prefers-reduced-motion:reduce){.grad-text,.aurora i{animation:none!important}}
 
 /* ---------- org chart: pan / zoom canvas ---------- */
-.org-map{position:relative;margin-top:44px;height:clamp(460px,74vh,880px);border:1px solid var(--line);background-color:var(--s1,var(--panel));background-image:radial-gradient(circle,color-mix(in srgb,var(--muted) 34%,transparent) 1px,transparent 1.3px);background-size:24px 24px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;outline:none;overscroll-behavior:contain}
+.org-map{position:relative;margin-top:44px;height:clamp(460px,74vh,880px);border:1px solid var(--line);background-color:var(--s1,var(--panel));background-image:radial-gradient(circle,color-mix(in srgb,var(--muted) 34%,transparent) 1px,transparent 1.3px);background-size:24px 24px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
 .org-map:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .org-map.grabbing{cursor:grabbing}
 .org-map.is-full{position:fixed;inset:0;z-index:300;height:auto;margin:0;border:0}

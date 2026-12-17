@@ -38,7 +38,7 @@
       <h2 class="grad-text">แผนผังองค์กร</h2>
       <p>โครงสร้างการบริหารงานของ <span data-brand>WORLEX GROUP</span> ตั้งแต่ประธานบริษัทจนถึงพนักงานในแต่ละแผนก</p>
     </div>
-    <div class="org-map" id="orgMap" tabindex="0" role="region" aria-label="แผนผังองค์กร: ลากเพื่อเลื่อน ใช้ลูกกลิ้ง บีบนิ้ว หรือปุ่ม + − เพื่อซูม">
+    <div class="org-map" id="orgMap" tabindex="0" role="region" aria-label="แผนผังองค์กร: ลากหรือเลื่อนลูกกลิ้งเพื่อเลื่อน ใช้ Ctrl + ลูกกลิ้ง บีบนิ้ว หรือปุ่ม + − เพื่อซูม">
       <div class="org-stage" id="orgStage">
         <svg class="org-links" id="orgLinks" aria-hidden="true"></svg>
         <div class="org" id="org"><p class="muted">กำลังโหลด...</p></div>
@@ -51,7 +51,7 @@
         <button type="button" data-z="fit" aria-label="พอดีจอ" title="พอดีจอ (0)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         <button type="button" data-z="full" aria-label="เต็มจอ" title="เต็มจอ"><svg viewBox="0 0 24 24"><path class="i-open" d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/><path class="i-close" d="M4 10h6V4M20 14h-6v6M10 10 3 3M14 14l7 7"/></svg></button>
       </div>
-      <div class="om-hint" id="omHint">ลากเพื่อเลื่อน · ลูกกลิ้งหรือบีบนิ้วเพื่อซูม</div>
+      <div class="om-hint" id="omHint">ลากหรือเลื่อนลูกกลิ้งเพื่อเลื่อน · Ctrl + ลูกกลิ้ง หรือบีบนิ้วเพื่อซูม</div>
     </div>
     <div class="join-cta" data-nonstaff>
       <div><b>อยากร่วมทีมกับเรา?</b><p>เปิดรับพนักงานทุกแผนก กรอกใบสมัครออนไลน์และติดตามผลได้ทันที</p></div>
@@ -78,13 +78,14 @@ const OrgMap = (function () {
   const map = document.getElementById('orgMap'), stage = document.getElementById('orgStage');
   const svg = document.getElementById('orgLinks'), org = document.getElementById('org');
   const pct = document.getElementById('omPct'), hint = document.getElementById('omHint');
-  const MIN = .2, MAX = 2.5;
+  const MIN = .45, MAX = 2.5;
   let s = 1, x = 0, y = 0, W = 0, H = 0, placed = false;
 
   function apply(smooth) {
-    const vw = map.clientWidth, vh = map.clientHeight, keep = 80;
-    x = Math.min(vw - keep, Math.max(keep - W * s, x));
-    y = Math.min(vh - keep, Math.max(keep - H * s, y));
+    // Keep the chart inside the frame (a small margin round it), so it can't be lost off-screen.
+    const vw = map.clientWidth, vh = map.clientHeight, pad = Math.min(60, vw * .08);
+    const lim = (v, view, size) => { const a = view - size - pad; return Math.min(Math.max(pad, a), Math.max(Math.min(pad, a), v)); };
+    x = lim(x, vw, W * s); y = lim(y, vh, H * s);
     stage.classList.toggle('smooth', !!smooth);
     stage.style.transform = `translate(${x}px,${y}px) scale(${s})`;
     map.style.backgroundPosition = `${x}px ${y}px`;
@@ -99,8 +100,8 @@ const OrgMap = (function () {
   const centre = () => [map.clientWidth / 2, map.clientHeight / 2];
   function fit(smooth) {
     const vw = map.clientWidth, vh = map.clientHeight;
-    s = Math.min(1, Math.min(vw / W, vh / H) * .94);
-    x = (vw - W * s) / 2; y = (vh - H * s) / 2; apply(smooth);
+    s = Math.max(MIN, Math.min(1, Math.min(vw / W, vh / H) * .94));
+    x = (vw - W * s) / 2; y = H * s > vh ? 20 : (vh - H * s) / 2; apply(smooth);
   }
   // First view: fill the width (not smaller than 50%), top of the tree in view.
   function start() {
@@ -173,11 +174,19 @@ const OrgMap = (function () {
   });
   const up = ev => { pts.delete(ev.pointerId); pinch = null; if (!pts.size) map.classList.remove('grabbing'); };
   map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
+  // Wheel / two-finger trackpad scroll moves the chart; Ctrl+wheel or trackpad pinch zooms.
+  // At the top or bottom edge of the chart the wheel lets the page scroll instead.
   map.addEventListener('wheel', ev => {
-    ev.preventDefault(); seen();
-    const r = map.getBoundingClientRect();
-    const dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
-    zoomAt(s * Math.exp(-dy * (ev.ctrlKey ? .01 : .0015)), ev.clientX - r.left, ev.clientY - r.top);
+    const r = map.getBoundingClientRect(), k = ev.deltaMode === 1 ? 16 : 1;
+    if (ev.ctrlKey || ev.metaKey) {
+      ev.preventDefault(); seen();
+      return zoomAt(s * Math.exp(-ev.deltaY * k * .01), ev.clientX - r.left, ev.clientY - r.top);
+    }
+    let dx = ev.deltaX * k, dy = ev.deltaY * k;
+    if (ev.shiftKey && !dx) { dx = dy; dy = 0; }
+    const px = x, py = y;
+    x -= dx; y -= dy; apply();
+    if (Math.abs(x - px) > .5 || Math.abs(y - py) > .5) { ev.preventDefault(); seen(); }
   }, { passive: false });
   map.addEventListener('dblclick', ev => {
     if (ev.target.closest('.om-ctl')) return;
