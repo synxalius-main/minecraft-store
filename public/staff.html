@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>พนักงาน — Worlex Group</title>
+<meta name="theme-color" content="#0a0a0a">
+<meta name="robots" content="noindex">
+<script>try { if (localStorage.getItem('sb-czuqcewdobkobohavbwo-auth-token')) document.documentElement.classList.add('signed-in'); } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="/" data-icon="logo"><span data-brand>WORLEX GROUP</span></a>
+  <nav class="nav-links">
+    <a href="/">หน้าแรก</a>
+    <a href="/team">ผู้บริหาร</a>
+    <a href="/shop">ร้านค้า</a>
+    <a class="btn btn-white" href="/account">บัญชีของฉัน</a>
+  </nav>
+</header>
+
+<main id="app"><div class="center-msg">กำลังโหลด...</div></main>
+
+<script src="/assets/vendor/supabase.js"></script>
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+<script>
+(function () {
+  const { sb, $, esc, storeApi } = App;
+  let me = null, members = [], channel = 'general', lastId = 0, lastMsg = null, timer = null, tab = 'chat';
+
+  async function api(path, opts = {}) {
+    const { data } = await sb.auth.getSession();
+    const res = await fetch(path, { ...opts, cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token}`, ...(opts.headers || {}) } });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.success === false) throw new Error(body.message || `HTTP ${res.status}`);
+    return body;
+  }
+  const avatar = (name, url) => `<div class="avatar">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : esc(String(name || '?').slice(0, 1).toUpperCase())}</div>`;
+  const time = d => new Date(d).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+  const dayKey = d => new Date(d).toLocaleDateString('th-TH', { dateStyle: 'medium' });
+  const byId = id => members.find(m => m.userId === id);
+
+  function layout() {
+    $('#app').innerHTML = `
+      <div class="staff-wrap">
+        <aside class="staff-side">
+          <h2>ห้องแชท</h2>
+          <div id="channels">${me.channels.map(c => `<button class="ch-btn" data-ch="${c.id}"><span class="hash">#</span>${esc(c.th)}</button>`).join('')}</div>
+          <h2>พนักงาน <span id="count" class="mono"></span></h2>
+          <div class="people" id="people"></div>
+          <div class="me-card">
+            <div class="person" style="padding:0">${avatar(me.staff.name, me.staff.avatarUrl)}<div><b>${esc(me.staff.name)}</b><small>${esc(me.staff.positionTh)}</small></div></div>
+          </div>
+        </aside>
+        <section class="chat">
+          <div class="chat-head">
+            <div><h1 id="chTitle"></h1><small id="chSub"></small></div>
+            ${me.canManage ? `<div class="tabs"><button data-tab="chat" class="active">แชท</button><button data-tab="manage">จัดการตำแหน่ง</button></div>` : ''}
+          </div>
+          <div id="chatPane" style="display:flex;flex-direction:column;flex:1;min-height:0">
+            <div class="msgs" id="msgs" aria-live="polite"></div>
+            <form class="composer" id="composer">
+              <textarea id="input" rows="1" maxlength="2000" placeholder="พิมพ์ข้อความ… (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)"></textarea>
+              <button class="btn btn-white" id="sendBtn">ส่ง</button>
+            </form>
+          </div>
+          <div class="manage" id="managePane" hidden></div>
+        </section>
+      </div>`;
+    document.querySelectorAll('[data-ch]').forEach(b => b.addEventListener('click', () => openChannel(b.dataset.ch)));
+    document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    const input = $('#input');
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); } });
+    input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; });
+    $('#composer').addEventListener('submit', send);
+  }
+
+  function renderPeople() {
+    $('#count').textContent = `(${members.length})`;
+    $('#people').innerHTML = members.map(m => `<div class="person">${avatar(m.name, m.avatarUrl)}<div><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div></div>`).join('')
+      || '<p class="note" style="padding:0 18px">ยังไม่มีพนักงาน</p>';
+  }
+
+  function setTab(t) {
+    tab = t;
+    document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+    $('#chatPane').style.display = t === 'chat' ? 'flex' : 'none';
+    $('#managePane').hidden = t !== 'manage';
+    if (t === 'manage') { $('#chTitle').textContent = 'จัดการตำแหน่ง'; $('#chSub').textContent = 'แต่งตั้ง ย้าย หรือปลดพนักงาน'; renderManage(); }
+    else openChannel(channel);
+  }
+
+  function appendMessages(list) {
+    const box = $('#msgs');
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    let html = '';
+    for (const m of list) {
+      if (m.id <= lastId) continue;
+      const newDay = !lastMsg || dayKey(lastMsg.at) !== dayKey(m.at);
+      if (newDay) html += `<div class="day-sep">${esc(dayKey(m.at))}</div>`;
+      const cont = !newDay && lastMsg && lastMsg.userId === m.userId && (new Date(m.at) - new Date(lastMsg.at)) < 5 * 60e3;
+      const who = byId(m.userId);
+      html += `<div class="msg-row${cont ? ' cont' : ''}">${avatar(m.name, who?.avatarUrl)}<div class="msg-body">
+        ${cont ? '' : `<div class="msg-meta"><b>${esc(m.name)}</b>${who ? `<span>${esc(who.positionTh)}</span>` : ''}<span>${time(m.at)}</span></div>`}
+        <div class="msg-text">${esc(m.body)}</div></div></div>`;
+      lastId = m.id; lastMsg = m;
+    }
+    if (!html) return;
+    box.insertAdjacentHTML('beforeend', html);
+    if (nearBottom || list.some(m => m.mine)) box.scrollTop = box.scrollHeight;
+  }
+
+  async function openChannel(ch) {
+    channel = ch; lastId = 0; lastMsg = null;
+    const c = me.channels.find(x => x.id === ch);
+    document.querySelectorAll('[data-ch]').forEach(b => b.classList.toggle('active', b.dataset.ch === ch));
+    if (tab !== 'chat') { tab = 'chat'; setTab('chat'); return; }
+    $('#chTitle').textContent = '# ' + c.th;
+    $('#chSub').textContent = ch === 'executives' ? 'เฉพาะผู้บริหาร (ประธาน รองประธาน และหัวหน้าแผนก)' : 'พนักงานทุกคนเห็นข้อความในห้องนี้';
+    $('#msgs').innerHTML = '<p class="note">กำลังโหลด...</p>';
+    try {
+      const { messages } = await api(`/api/staff/chat/${ch}`);
+      $('#msgs').innerHTML = messages.length ? '' : '<p class="note" id="emptyNote">ยังไม่มีข้อความ เริ่มคุยกันได้เลย</p>';
+      appendMessages(messages);
+      $('#msgs').scrollTop = $('#msgs').scrollHeight;
+    } catch (e) { $('#msgs').innerHTML = `<p class="msg err" style="text-align:left">${esc(e.message)}</p>`; }
+    $('#input')?.focus();
+  }
+
+  async function poll() {
+    if (document.hidden || tab !== 'chat' || !lastMsg && !$('#emptyNote')) return;
+    try { const { messages } = await api(`/api/staff/chat/${channel}?after=${lastId}`); if (messages.length) { $('#emptyNote')?.remove(); appendMessages(messages); } } catch (e) {}
+  }
+
+  async function send(e) {
+    e.preventDefault();
+    const input = $('#input'), body = input.value.trim();
+    if (!body) return;
+    $('#sendBtn').disabled = true;
+    try {
+      const { message } = await api(`/api/staff/chat/${channel}`, { method: 'POST', body: JSON.stringify({ body }) });
+      input.value = ''; input.style.height = 'auto';
+      $('#emptyNote')?.remove();
+      await poll(); appendMessages([message]);
+    } catch (err) { alert(err.message); }
+    finally { $('#sendBtn').disabled = false; input.focus(); }
+  }
+
+  function renderManage() {
+    const opts = me.positions.map(p => `<option value="${p.id}">${esc(p.th)}</option>`).join('');
+    $('#managePane').innerHTML = `
+      <div class="box" style="margin-bottom:20px">
+        <h2>แต่งตั้ง / ย้ายตำแหน่ง</h2>
+        <form class="manage-form" id="appointForm">
+          <input id="aUser" required placeholder="อีเมล หรือรหัสลูกค้า C-XXXXXXXX" autocomplete="off">
+          <select id="aPos">${opts}</select>
+          <input id="aTitle" maxlength="60" placeholder="ตำแหน่งย่อย (ไม่บังคับ)">
+          <button class="btn btn-white">บันทึก</button>
+        </form>
+        <p class="note" style="margin:0">ผู้ใช้ต้องสมัครสมาชิกก่อน ตำแหน่งผู้บริหารมีได้ตำแหน่งละ 1 คน · ประธานแต่งตั้งได้ทุกตำแหน่ง รองประธานและหัวหน้า HR แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง</p>
+        <p class="msg" id="aMsg" style="text-align:left"></p>
+      </div>
+      <div class="box"><h2>พนักงานทั้งหมด</h2><div id="mList"></div></div>`;
+    renderMemberList();
+    $('#appointForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const m = $('#aMsg'); m.className = 'msg'; m.textContent = 'กำลังบันทึก...';
+      try {
+        const r = await api('/api/staff/members', { method: 'POST', body: JSON.stringify({ user: $('#aUser').value, position: $('#aPos').value, title: $('#aTitle').value }) });
+        m.className = 'msg ok'; m.textContent = `แต่งตั้ง ${r.member.name} เป็น${r.member.positionTh}แล้ว`;
+        $('#aUser').value = ''; $('#aTitle').value = '';
+        await reloadMembers(); renderMemberList();
+      } catch (err) { m.className = 'msg err'; m.textContent = err.message; }
+    });
+  }
+
+  function renderMemberList() {
+    $('#mList').innerHTML = members.map(m => `<div class="mrow">${avatar(m.name, m.avatarUrl)}
+      <div class="who"><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div>
+      ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : `<button class="btn" data-remove="${m.userId}" data-name="${esc(m.name)}">ปลดออก</button>`}
+    </div>`).join('') || '<p class="note">ยังไม่มีพนักงาน เริ่มจากแต่งตั้งประธานบริษัท</p>';
+    document.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm(`ปลด ${b.dataset.name} ออกจากตำแหน่งพนักงาน?`)) return;
+      try { await api(`/api/staff/members/${b.dataset.remove}`, { method: 'DELETE' }); await reloadMembers(); renderMemberList(); }
+      catch (err) { alert(err.message); }
+    }));
+  }
+
+  async function reloadMembers() { members = (await api('/api/staff/members')).members; renderPeople(); }
+
+  (async () => {
+    if (!sb) return;
+    const { data } = await sb.auth.getSession();
+    if (!data.session) return location.replace('/login?next=%2Fstaff');
+    try { me = await storeApi('/api/staff/me'); }
+    catch (e) { $('#app').innerHTML = `<div class="center-msg">${esc(e.message)}</div>`; return; }
+    if (!me.staff) { $('#app').innerHTML = '<div class="center-msg"><div><h2 style="color:var(--text)">เฉพาะพนักงาน</h2><p>บัญชีนี้ยังไม่มีตำแหน่งในบริษัท ติดต่อฝ่ายทรัพยากรบุคคลเพื่อขอสิทธิ์</p><a class="btn" href="/">กลับหน้าแรก</a></div></div>'; return; }
+    layout();
+    try { await reloadMembers(); } catch (e) {}
+    openChannel('general');
+    timer = setInterval(poll, 3000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  })();
+})();
+</script>
+</body>
+</html>

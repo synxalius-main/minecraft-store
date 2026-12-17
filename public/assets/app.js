@@ -32,6 +32,9 @@
     if (!sb) return;
     const { data } = await sb.auth.getSession();
     document.documentElement.classList.toggle('signed-in', !!data.session);
+    if (data.session && document.querySelector('[data-staff]')) {
+      try { const me = await storeApi('/api/staff/me'); document.documentElement.classList.toggle('is-staff', !!me.staff); } catch (e) {}
+    }
   }
   sb?.auth.onAuthStateChange((_e, session) => document.documentElement.classList.toggle('signed-in', !!session));
 

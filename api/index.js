@@ -25,7 +25,7 @@ app.use('/api', (req, res, next) => {
     res.set({
       'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       'Access-Control-Max-Age': '600'
     });
     res.vary('Origin');
@@ -1612,6 +1612,202 @@ app.get('/api/owner/customers/lookup', requireOwner, async (req, res) => {
   } catch (error) {
     sendError(res, error, 'Could not look up customer.');
   }
+});
+
+// ==========================================
+// STAFF: positions and internal chat
+// ==========================================
+// Positions from the top. rank: smaller = higher. One person per executive seat (DB unique index).
+const POSITIONS = {
+  president:      { rank: 1, th: 'ประธานบริษัท',                         en: 'President' },
+  vice_president: { rank: 2, th: 'รองประธานบริษัท',                      en: 'Vice President' },
+  head_hr:        { rank: 3, th: 'หัวหน้าแผนกทรัพยากรบุคคล',             en: 'Head of Human Resources' },
+  head_game_dev:  { rank: 3, th: 'หัวหน้าแผนกพัฒนาระบบเกมและส่วนเสริม', en: 'Head of Game Systems & Add-ons' },
+  staff:          { rank: 9, th: 'พนักงาน',                              en: 'Staff' }
+};
+const EXEC_ORDER = ['president', 'vice_president', 'head_hr', 'head_game_dev'];
+// Who may read/write each chat channel.
+const CHANNELS = {
+  general:    { th: 'ทั่วไป',    en: 'General',    maxRank: 9 },
+  executives: { th: 'ผู้บริหาร', en: 'Executives', maxRank: 3 }
+};
+const MANAGER_POSITIONS = ['president', 'vice_president', 'head_hr'];
+const STAFF_COLS = 'user_id, position, display_name, avatar_url, title, created_at';
+
+const rankOf = (pos) => POSITIONS[pos]?.rank ?? 99;
+const isOwnerId = (id) => !!OWNER_USER_ID && String(id) === OWNER_USER_ID;
+const nameFromUser = (u) => {
+  const m = u?.user_metadata || {};
+  return String(m.username || m.custom_claims?.global_name || m.full_name || m.name || (u?.email || '').split('@')[0] || 'ผู้ใช้').slice(0, 40);
+};
+const avatarFromUser = (u) => {
+  const a = u?.user_metadata?.avatar_url || u?.user_metadata?.picture || null;
+  return a && /^https:\/\//.test(a) ? String(a).slice(0, 500) : null;
+};
+const publicMember = (m) => ({
+  userId: m.user_id, position: m.position, positionTh: POSITIONS[m.position]?.th, positionEn: POSITIONS[m.position]?.en,
+  name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null, since: m.created_at
+});
+
+async function staffRowOf(userId) {
+  const { data, error } = await supabase.from('staff_members').select(STAFF_COLS).eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+// req.staff = the caller's staff row (or a virtual top-rank row for the store owner, who runs the company account).
+async function requireStaff(req, res, next) {
+  try {
+    const row = await staffRowOf(req.user.id);
+    if (!row && !isOwnerId(req.user.id)) return res.status(403).json({ success: false, message: 'เฉพาะพนักงานของบริษัทเท่านั้น' });
+    req.staff = row || { user_id: req.user.id, position: null, display_name: nameFromUser(req.user) };
+    req.staffRank = isOwnerId(req.user.id) ? 0 : rankOf(row.position);
+    next();
+  } catch (error) { sendError(res, error, 'Could not check staff access.'); }
+}
+const canManage = (req) => isOwnerId(req.user.id) || MANAGER_POSITIONS.includes(req.staff?.position);
+const channelsFor = (rank) => Object.entries(CHANNELS).filter(([, c]) => rank <= c.maxRank).map(([id, c]) => ({ id, th: c.th, en: c.en }));
+
+// Public: executives in order, empty seats included.
+app.get('/api/team', async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('staff_members').select(STAFF_COLS).in('position', EXEC_ORDER);
+    if (error) throw error;
+    const bySeat = new Map((data || []).map(m => [m.position, m]));
+    res.set('Cache-Control', 'public, max-age=30, s-maxage=30');
+    res.json({
+      executives: EXEC_ORDER.map(pos => {
+        const m = bySeat.get(pos);
+        const pub = m ? publicMember(m) : null;
+        return { position: pos, positionTh: POSITIONS[pos].th, positionEn: POSITIONS[pos].en, rank: POSITIONS[pos].rank,
+          member: pub && { name: pub.name, avatarUrl: pub.avatarUrl, title: pub.title } };
+      })
+    });
+  } catch (error) { sendError(res, error, 'Could not load the team.'); }
+});
+
+// Caller's staff status (not staff → staff: null, never 403, so pages can decide what to show).
+app.get('/api/staff/me', requireAuth, async (req, res) => {
+  try {
+    const row = await staffRowOf(req.user.id);
+    const owner = isOwnerId(req.user.id);
+    if (!row && !owner) return res.json({ staff: null });
+    const rank = owner ? 0 : rankOf(row.position);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      staff: row ? publicMember(row) : { userId: req.user.id, position: null, positionTh: 'เจ้าของระบบ', positionEn: 'System owner', name: nameFromUser(req.user) },
+      owner, canManage: owner || MANAGER_POSITIONS.includes(row?.position),
+      channels: channelsFor(rank),
+      positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, rank: p.rank }))
+    });
+  } catch (error) { sendError(res, error, 'Could not load staff status.'); }
+});
+
+app.get('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('staff_members').select(STAFF_COLS);
+    if (error) throw error;
+    const list = (data || []).map(publicMember)
+      .sort((a, b) => rankOf(a.position) - rankOf(b.position) || EXEC_ORDER.indexOf(a.position) - EXEC_ORDER.indexOf(b.position) || a.name.localeCompare(b.name));
+    res.set('Cache-Control', 'no-store');
+    res.json({ members: list });
+  } catch (error) { sendError(res, error, 'Could not load staff.'); }
+});
+
+async function resolveUserRef(ref) {
+  const q = String(ref || '').trim();
+  if (UUID_RE.test(q)) return q.toLowerCase();
+  if (CUSTOMER_CODE_RE.test(q)) { const { data, error } = await supabase.rpc('find_user_by_code', { p_code: q }); if (error) throw error; return data || null; }
+  if (/^\S+@\S+\.\S+$/.test(q)) { const { data, error } = await supabase.rpc('find_user_by_email', { p_email: q }); if (error) throw error; return data || null; }
+  throw new HttpError(400, 'ใส่อีเมล รหัสลูกค้า (C-XXXXXXXX) หรือ UUID ของผู้ใช้');
+}
+
+// Appoint or change a position. Managers may only touch people and seats below their own rank;
+// the president (and the store owner) may assign any seat.
+app.post('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canManage(req)) throw new HttpError(403, 'ไม่มีสิทธิ์จัดการตำแหน่ง');
+    const position = String(req.body.position || '');
+    if (!POSITIONS[position]) throw new HttpError(400, 'ตำแหน่งไม่ถูกต้อง');
+    const title = String(req.body.title || '').trim().slice(0, 60) || null;
+    const userId = await resolveUserRef(req.body.user);
+    if (!userId) throw new HttpError(404, 'ไม่พบผู้ใช้นี้ (ต้องสมัครสมาชิกก่อน)');
+
+    const top = req.staffRank <= 1; // owner or president
+    const current = await staffRowOf(userId);
+    if (!top) {
+      if (rankOf(position) <= req.staffRank) throw new HttpError(403, 'แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตำแหน่งของคุณ');
+      if (current && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'เปลี่ยนตำแหน่งของคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+    }
+    if (position !== 'staff') {
+      const { data: holder, error } = await supabase.from('staff_members').select('user_id, display_name').eq('position', position).maybeSingle();
+      if (error) throw error;
+      if (holder && holder.user_id !== userId) throw new HttpError(409, `ตำแหน่งนี้มีคนดำรงอยู่แล้ว (${holder.display_name}) ปลดหรือย้ายคนเดิมก่อน`);
+    }
+    const { data: auth, error: authErr } = await supabase.auth.admin.getUserById(userId);
+    if (authErr || !auth?.user) throw new HttpError(404, 'ไม่พบผู้ใช้นี้');
+    const row = {
+      user_id: userId, position, title, display_name: nameFromUser(auth.user), avatar_url: avatarFromUser(auth.user),
+      appointed_by: req.user.id, updated_at: new Date().toISOString()
+    };
+    const { data, error } = await supabase.from('staff_members').upsert(row, { onConflict: 'user_id' }).select(STAFF_COLS).single();
+    if (error) {
+      if (error.code === '23505') throw new HttpError(409, 'ตำแหน่งนี้มีคนดำรงอยู่แล้ว');
+      throw error;
+    }
+    res.json({ success: true, member: publicMember(data) });
+  } catch (error) { sendError(res, error, 'Could not save the position.'); }
+});
+
+app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canManage(req)) throw new HttpError(403, 'ไม่มีสิทธิ์จัดการตำแหน่ง');
+    const userId = String(req.params.userId || '');
+    if (!UUID_RE.test(userId)) throw new HttpError(400, 'รหัสผู้ใช้ไม่ถูกต้อง');
+    const current = await staffRowOf(userId);
+    if (!current) throw new HttpError(404, 'ผู้ใช้นี้ไม่ได้เป็นพนักงาน');
+    if (req.staffRank > 1 && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'ปลดคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+    const { error } = await supabase.from('staff_members').delete().eq('user_id', userId);
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (error) { sendError(res, error, 'Could not remove the member.'); }
+});
+
+function channelAccess(req) {
+  const ch = String(req.params.channel || '');
+  const c = CHANNELS[ch];
+  if (!c) throw new HttpError(404, 'ไม่พบห้องแชทนี้');
+  if (req.staffRank > c.maxRank) throw new HttpError(403, 'ห้องนี้สำหรับผู้บริหารเท่านั้น');
+  return ch;
+}
+
+// ?after=<id> returns only newer messages (polling); otherwise the latest 100.
+app.get('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const channel = channelAccess(req);
+    const after = Number(req.query.after || 0);
+    let q = supabase.from('staff_messages').select('id, user_id, sender_name, body, created_at').eq('channel', channel);
+    q = after > 0 ? q.gt('id', after).order('id', { ascending: true }).limit(200) : q.order('id', { ascending: false }).limit(100);
+    const { data, error } = await q;
+    if (error) throw error;
+    const rows = after > 0 ? data : (data || []).reverse();
+    res.set('Cache-Control', 'no-store');
+    res.json({ messages: rows.map(m => ({ id: m.id, userId: m.user_id, name: m.sender_name, body: m.body, at: m.created_at, mine: m.user_id === req.user.id })) });
+  } catch (error) { sendError(res, error, 'Could not load messages.'); }
+});
+
+app.post('/api/staff/chat/:channel', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const channel = channelAccess(req);
+    const body = String(req.body.body || '').replace(/\r\n/g, '\n').trim();
+    if (!body) throw new HttpError(400, 'พิมพ์ข้อความก่อนส่ง');
+    if (body.length > 2000) throw new HttpError(400, 'ข้อความยาวเกิน 2000 ตัวอักษร');
+    const sender = req.staff.display_name || nameFromUser(req.user);
+    const { data, error } = await supabase.from('staff_messages')
+      .insert([{ channel, user_id: req.user.id, sender_name: sender, body }]).select('id, created_at').single();
+    if (error) throw error;
+    res.json({ success: true, message: { id: data.id, userId: req.user.id, name: sender, body, at: data.created_at, mine: true } });
+  } catch (error) { sendError(res, error, 'Could not send the message.'); }
 });
 
 // Unknown API routes: answer in JSON so the page shows a real message instead of "Failed".

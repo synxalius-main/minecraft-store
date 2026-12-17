@@ -15,7 +15,9 @@
   <a class="logo" href="/" data-icon="logo"><span data-brand>WORLEX GROUP</span></a>
   <nav class="nav-links">
     <a href="/">หน้าแรก</a>
+    <a href="/team">ผู้บริหาร</a>
     <a data-store-link="/shop">ร้านค้า</a>
+    <a href="/staff" data-staff>พนักงาน</a>
     <button class="btn" id="logoutBtn">ออกจากระบบ</button>
   </nav>
 </header>
@@ -84,6 +86,7 @@
               <div class="row"><span>อีเมล</span><b>${esc(u.email || '-')}</b></div>
               <div class="row"><span>รหัสลูกค้า</span><b class="mono">${esc(u.id)}</b></div>
               <div class="row"><span>สมัครเมื่อ</span><b>${day(u.created_at)}</b></div>
+              <div class="row"><span>ตำแหน่งในบริษัท</span><b id="sPos">-</b></div>
             </div>
             <form id="nameForm" style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
               <div class="input" data-icon="user" style="flex:1;min-width:200px"><input id="nameInput" maxlength="32" placeholder="เปลี่ยนชื่อผู้ใช้" value="${esc(m.username || '')}"></div>
@@ -114,9 +117,12 @@
 
   async function loadStore() {
     const set = (id, html) => { const el = $('#' + id); if (el) el.innerHTML = html; };
-    const [wallet, lib, rc, voice] = await Promise.allSettled([
-      storeApi('/api/wallet'), storeApi('/api/user/library'), storeApi('/api/receipts'), storeApi('/api/voice/me')
+    const [wallet, lib, rc, voice, staff] = await Promise.allSettled([
+      storeApi('/api/wallet'), storeApi('/api/user/library'), storeApi('/api/receipts'), storeApi('/api/voice/me'), storeApi('/api/staff/me')
     ]);
+    const st = staff.status === 'fulfilled' ? staff.value.staff : null;
+    document.documentElement.classList.toggle('is-staff', !!st);
+    if (st) set('sPos', `${esc(st.positionTh)} <a href="/staff" style="margin-left:8px;color:var(--muted)">เข้าพื้นที่พนักงาน →</a>`);
     set('sWallet', wallet.status === 'fulfilled' ? baht(wallet.value.balance) : '–');
     set('sLib', lib.status === 'fulfilled' ? String(lib.value.length) : '–');
     set('sRc', rc.status === 'fulfilled' ? String(rc.value.length) : '–');
