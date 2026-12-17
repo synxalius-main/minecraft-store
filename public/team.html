@@ -131,9 +131,10 @@ const OrgMap = (function () {
     const links = [];
     const p = n('p'), v = n('v'), e = n('e');
     if (!p) { svg.innerHTML = ''; return; }
-    const pb = box(p.firstElementChild), vb = v && box(v.firstElementChild), eb = e && box(e);
-    if (vb) links.push([down(pb, vb), 0, 'accent']);
-    if (vb && eb) links.push([down(vb, eb), 1, 'accent']);
+    // the president links to each vice president (left and right), and each of them to the executive office
+    const pb = box(p.firstElementChild), vbs = v ? [...v.children].map(box) : [], eb = e && box(e);
+    vbs.forEach(vb => links.push([down(pb, vb), 0, 'accent']));
+    if (eb) vbs.forEach(vb => links.push([down(vb, eb), 1, 'accent']));
     org.querySelectorAll('[data-n="w"]').forEach(wh => {
       const wb = box(wh);
       if (eb) links.push([down(eb, wb), 2, 'accent-2']);
@@ -262,11 +263,11 @@ const OrgMap = (function () {
   fetch('/api/team').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(({ executives, departments, wings }) => {
     const by = Object.fromEntries(executives.map(e => [e.position, e]));
     const exec = departments.find(d => d.id === 'exec');
-    const board = executives.filter(e => !['president', 'vice_president'].includes(e.position));
+    const board = executives.filter(e => !['president', 'vice_president', 'vice_president_right'].includes(e.position));
     $('#org').innerHTML = `
       <div class="org-level" data-n="p">${seat(by.president, true)}</div>
       <div class="org-line"></div>
-      <div class="org-level" data-n="v">${seat(by.vice_president)}</div>
+      <div class="org-level vps" data-n="v">${[by.vice_president, by.vice_president_right].filter(Boolean).map(s => seat(s)).join('')}</div>
       <div class="org-line"></div>
       <div class="exec-block" data-n="e">
         <div class="dept-name"><span class="mono">${esc(exec.en)}</span>${esc(exec.th)}</div>

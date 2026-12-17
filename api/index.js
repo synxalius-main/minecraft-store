@@ -1812,7 +1812,9 @@ app.get('/api/owner/customers/lookup', requireOwner, async (req, res) => {
 // duty: one line under the seat on the org chart and the application form.
 const POSITIONS = {
   president:         { rank: 1, th: 'ประธานกรรมการบริหาร', en: 'Chairman & CEO', duty: 'ผู้บริหารสูงสุดของ Worlex Group' },
-  vice_president:    { rank: 2, th: 'รองประธานบริหาร', en: 'Executive Vice President', duty: 'ดูแลฝ่ายซ้าย ฝ่ายขวา และส่วนกลาง' },
+  // Two vice presidents: one for each wing. ("vice_president" is the left one, the seat kept from before the split.)
+  vice_president:    { rank: 2, th: 'รองประธานฝ่ายซ้าย', en: 'Vice President, Left Wing', duty: 'ดูแลแผนกฝ่ายซ้าย' },
+  vice_president_right: { rank: 2, th: 'รองประธานฝ่ายขวา', en: 'Vice President, Right Wing', duty: 'ดูแลแผนกฝ่ายขวา' },
   head_secretary:    { rank: 3, th: 'หัวหน้าแผนกเลขานุการ', en: 'Head of Secretariat', duty: 'ผู้ดูแลงานเลขานุการและประสานงานพาร์ทเนอร์' },
   private_secretary: { rank: 3, th: 'เลขานุการส่วนตัวประธาน', en: 'Private Secretary to the Chairman', duty: 'ดูแลตารางงานและงานส่วนตัวของประธาน' },
   head_stp:          { rank: 3, th: 'หัวหน้าหน่วย STP', en: 'Head of STP Unit', duty: 'ผู้ตรวจสอบและอนุมัติการฝึกงานทั้งฝ่ายซ้ายและขวา' },
@@ -1833,7 +1835,7 @@ const MULTI_POSITIONS = ['staff', 'intern'];
 const isMulti = (pos) => MULTI_POSITIONS.includes(pos);
 // Seats of the executive department (org chart order). Only the president or the site owner may appoint to
 // any position of the executive department, and only they may accept an application for one.
-const BOARD = ['vice_president', 'head_secretary', 'private_secretary', 'head_stp'];
+const BOARD = ['vice_president', 'vice_president_right', 'head_secretary', 'private_secretary', 'head_stp'];
 // Groups below the executive department, in display order.
 const WINGS = { left: 'ฝ่ายซ้าย', right: 'ฝ่ายขวา', central: 'ส่วนกลาง' };
 // Departments, in display order, with the positions that belong to each. The STP unit is led by the head of STP,
@@ -1862,9 +1864,9 @@ const POS_DEPT = {
 // The department a head runs (head_stp runs the STP unit while sitting in the executive department).
 const HEAD_OF = Object.fromEntries(DEPT_ORDER.filter(id => DEPARTMENTS[id].head).map(id => [DEPARTMENTS[id].head, id]));
 const isExecMember = (rank, row) => rank <= 1 || deptOf(row) === 'exec';
-// President and VP manage everyone below them; the HR head manages every department but the executive one;
+// The president and both vice presidents manage everyone below them; the HR head manages every department but the executive one;
 // every other department head manages their own department.
-const MANAGER_POSITIONS = ['president', 'vice_president', ...Object.keys(HEAD_OF)];
+const MANAGER_POSITIONS = ['president', 'vice_president', 'vice_president_right', ...Object.keys(HEAD_OF)];
 // Positions anyone may apply for (the president's seat is never open).
 const APPLY_POSITIONS = Object.keys(POSITIONS).filter(p => p !== 'president');
 const STAFF_COLS = 'user_id, position, department, display_name, avatar_url, title, created_at';
