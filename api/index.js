@@ -4,12 +4,21 @@ import { createClient } from '@supabase/supabase-js';
 import path from 'path';
 import dotenv from 'dotenv';
 import webpush from 'web-push';
+import { securityHeaders, rateLimiter, searchText } from './security.js';
 
 dotenv.config();
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', false);
 
-app.use(express.json());
+const SECURITY_HEADERS = securityHeaders(process.env);
+app.use((req, res, next) => { res.set(SECURITY_HEADERS); next(); });
+// API responses carry personal data: never let a shared cache keep them unless a route says so.
+app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+app.use('/api', rateLimiter());
+
+app.use(express.json({ limit: '256kb' }));
 
 // CORS for other sites that share the store's accounts (e.g. the company site).
 // CORS_ORIGINS: comma-separated origins, e.g. "https://worlex-group.maythawin-sae.workers.dev".
@@ -61,6 +70,10 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ success: false, message: 'Authentication required.' });
     }
     const token = authHeader.split(' ')[1];
+    // A Supabase access token is a JWT (three base64url parts); refuse anything else before calling Auth.
+    if (!token || token.length > 4096 || (token.includes('.') && !/^[\w-]+\.[\w-]+\.[\w-]*$/.test(token))) {
+      return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+    }
     const { data: { user }, error } = await supabase.auth.getUser(token);
     if (error || !user) {
       return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
@@ -617,7 +630,7 @@ app.get('/api/products', async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 50);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
     const q = String(req.query.q || '').trim().slice(0, 80);
-    const category = String(req.query.category || '').trim();
+    const category = String(req.query.category || '').trim().slice(0, 40);
     const sort = ['new', 'priceAsc', 'priceDesc', 'popular', 'rating'].includes(req.query.sort) ? req.query.sort : 'new';
     const tag = normalizeTag(req.query.tag);
     const gameVersion = GAME_VERSION_RE.test(String(req.query.gameVersion || '')) ? String(req.query.gameVersion) : '';
@@ -633,10 +646,10 @@ app.get('/api/products', async (req, res) => {
       .from('products')
       .select(CATALOG_FIELDS);
 
-    if (q) {
-      const safe = q.replace(/[%_,]/g, c => `\\${c}`);
-      query = query.or(`name.ilike.%${safe}%,description.ilike.%${safe}%`);
-    }
+    // Only letters, numbers, spaces and - ' . survive, and the value is quoted, so a search
+    // can never add its own PostgREST filters.
+    const safe = searchText(q);
+    if (safe) query = query.or(`name.ilike."%${safe}%",description.ilike."%${safe}%"`);
 
     if (category && category !== 'All' && category !== 'Other') {
       query = query.eq('category', category);
@@ -676,7 +689,7 @@ app.get('/api/products', async (req, res) => {
     res.set('Vary', 'Accept-Encoding');
     res.json(payload);
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendError(res, error, 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง');
   }
 });
 
@@ -756,7 +769,7 @@ app.get('/api/products/:id/media', async (req, res) => {
     res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json(data || []);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    sendError(res, err, 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง');
   }
 });
 
@@ -835,7 +848,7 @@ app.delete('/api/creator/products/:id/media/:mediaId', requireOwner, async (req,
     if (media.media_type === 'image') await removeObjects('thumbnails', [thumbnailPathFromUrl(media.media_url)]);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    sendError(res, err, 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง');
   }
 });
 
@@ -876,7 +889,7 @@ app.post('/api/claim-free', requireAuth, async (req, res) => {
     }
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendError(res, error, 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง');
   }
 });
 
@@ -895,7 +908,7 @@ app.get('/api/creator/products', requireOwner, async (req, res) => {
     if (error) throw error;
     res.json(data);
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendError(res, error, 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง');
   }
 });
 
@@ -1078,7 +1091,7 @@ app.get('/api/creator/stats', requireOwner, async (req, res) => {
 
     res.json({ revenue, downloads: list.length, active: count || 0, series, revenueSeries, topProducts });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendError(res, error, 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง');
   }
 });
 
@@ -1450,7 +1463,7 @@ app.get('/api/user/library', requireAuth, async (req, res) => {
     if (error) throw error;
     res.json(data);
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendError(res, error, 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง');
   }
 });
 
@@ -3776,9 +3789,11 @@ app.use((err, req, res, next) => {
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({ success: false, message: 'Slip image is too large (max 4 MB).' });
     }
-    return res.status(400).json({ success: false, message: err.message });
+    return res.status(400).json({ success: false, message: 'อัปโหลดไฟล์ไม่สำเร็จ' });
   }
-  if (err) return res.status(400).json({ success: false, message: err.message });
+  if (err?.type === 'entity.too.large') return res.status(413).json({ success: false, message: 'ข้อมูลใหญ่เกินไป' });
+  if (err?.type === 'entity.parse.failed') return res.status(400).json({ success: false, message: 'ข้อมูลที่ส่งมาไม่ถูกต้อง' });
+  if (err) { console.error(err); return res.status(err.status >= 400 && err.status < 500 ? err.status : 500).json({ success: false, message: 'เกิดข้อผิดพลาด' }); }
   next();
 });
 

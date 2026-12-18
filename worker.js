@@ -5,6 +5,7 @@
 import { httpServerHandler } from 'cloudflare:node';
 import app, { meetingTick } from './api/index.js';
 import ASSETS from './.assets.gen.js';
+import { securityHeaders } from './api/security.js';
 
 app.listen(8080);
 const node = httpServerHandler({ port: 8080 });
@@ -22,6 +23,8 @@ function lookup(pathname) {
   return null;
 }
 
+let SEC = null;
+
 function serveStatic(request) {
   const url = new URL(request.url);
   let pathname;
@@ -35,10 +38,10 @@ function serveStatic(request) {
   if (!key) return null;
   const a = ASSETS[key];
   const headers = {
+    ...SEC,
     'Content-Type': a.type,
     ETag: a.etag,
     'Cache-Control': 'public, max-age=0, must-revalidate',
-    'X-Content-Type-Options': 'nosniff',
   };
   if (key === '/sw.js') headers['Service-Worker-Allowed'] = '/';
   if ((request.headers.get('If-None-Match') || '').split(/\s*,\s*/).includes(a.etag)) {
@@ -49,6 +52,7 @@ function serveStatic(request) {
 
 export default {
   async fetch(request, env, ctx) {
+    SEC ||= securityHeaders({ SUPABASE_URL: env.SUPABASE_URL || process.env.SUPABASE_URL, PROXVOICE_URL: env.PROXVOICE_URL || process.env.PROXVOICE_URL });
     const { pathname } = new URL(request.url);
     if ((request.method === 'GET' || request.method === 'HEAD') && !pathname.startsWith('/api/') && !pathname.startsWith('/p/')) {
       const res = serveStatic(request);
