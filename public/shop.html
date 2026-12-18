@@ -190,17 +190,18 @@
 
   /* ---------- voice (ProxVoice) ---------- */
   .voice-wrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
-  .voice-frame{width:100%;height:min(860px,calc(100dvh - var(--header-h) - 150px));min-height:560px;border:1px solid var(--line);border-radius:var(--r);background:var(--h0d);display:block}
+  .voice-frame{width:100%;height:min(900px,calc(100dvh - var(--header-h) - 130px));min-height:560px;border:0;border-radius:22px;background:transparent;display:block;color-scheme:inherit}
   .voice-side{display:flex;flex-direction:column;gap:12px}
-  .voice-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;font-size:.86rem;color:var(--muted);line-height:1.6}
+  .voice-card{background:var(--gl,var(--surface));border:1px solid var(--gl-edge,var(--line));border-radius:22px;padding:16px 18px;font-size:.86rem;color:var(--muted);line-height:1.6;box-shadow:var(--gl-hl,none);-webkit-backdrop-filter:var(--gl-blur,none);backdrop-filter:var(--gl-blur,none)}
   .voice-card h3{margin:0 0 6px;font-size:.98rem;color:var(--text)}
-  .voice-card .btn{margin-top:10px;width:100%}
+  .voice-card .btn{margin-top:12px;width:100%;border-radius:999px;min-height:44px}
   .voice-card.is-premium{border-color:color-mix(in srgb,var(--primary) 45%,var(--line))}
   .voice-empty{padding:40px 20px;text-align:center;color:var(--muted)}
   @media (max-width:900px){
     .voice-wrap{grid-template-columns:1fr}
     .voice-side{order:2}
-    .voice-frame{height:calc(100dvh - var(--header-h) - var(--tabbar-h) - 110px);min-height:520px}
+    #voiceView .studio-head{display:none}
+    .voice-frame{height:calc(100dvh - var(--header-h) - var(--tabbar-h) - var(--safe-bottom) - 34px);min-height:460px;border-radius:0;margin:8px -12px 0;width:calc(100% + 24px)}
   }
 
   /* ---------- store ---------- */
@@ -3120,11 +3121,16 @@ async function initAuth() {
     const user = session && voiceMe ? { name: voiceMe.ign || voiceMe.name || '', premium: !!voiceMe.premium, owner: !!voiceMe.owner } : null;
     frame.contentWindow.postMessage({ type: 'pv:token', token: session?.access_token || '', user }, voiceOrigin);
   }
+  const voiceTheme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+  window.addEventListener('wx-theme', () => {
+    const frame = $('voiceFrame');
+    if (frame?.contentWindow && voiceOrigin) frame.contentWindow.postMessage({ type: 'pv:theme', theme: voiceTheme() }, voiceOrigin);
+  });
   window.addEventListener('message', (e) => {
     const frame = $('voiceFrame');
     if (!voiceOrigin || e.origin !== voiceOrigin || !frame || e.source !== frame.contentWindow) return;
     const type = e.data?.type;
-    if (type === 'pv:need-token') sendVoiceToken();
+    if (type === 'pv:need-token') { sendVoiceToken(); frame.contentWindow.postMessage({ type: 'pv:theme', theme: voiceTheme() }, voiceOrigin); }
     else if (type === 'pv:login') openAuthModal();
     else if (type === 'pv:buy-premium') openVoicePremium();
   });
@@ -3244,8 +3250,8 @@ async function initAuth() {
       f.id = 'voiceFrame';
       f.className = 'voice-frame';
       f.title = 'ProxVoice';
-      f.allow = 'microphone; autoplay; clipboard-write';
-      f.src = cfg.url + '/?embed=1';
+      f.allow = 'microphone; autoplay; clipboard-write; screen-wake-lock; speaker-selection';
+      f.src = cfg.url + '/?embed=1&theme=' + voiceTheme();
       main.replaceChildren(f);
     }
     if (currentUser && !voiceMe) await fetchVoiceMe();
