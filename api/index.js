@@ -2501,25 +2501,44 @@ app.delete('/api/staff/schedule', requireAuth, requireStaff, async (req, res) =>
   } catch (error) { sendError(res, error, 'Could not remove the schedule.'); }
 });
 
-// ---------- attendance (clock in / clock out; times are the server's) ----------
-const ATT_COLS = 'id, user_id, clock_in, clock_out, note, sched_start, sched_end, late_minutes, early_minutes';
-const shiftOut = (r, names) => ({ id: r.id, userId: r.user_id, name: names?.get(r.user_id)?.display_name, department: names ? deptOf(names.get(r.user_id)) : undefined,
-  clockIn: r.clock_in, clockOut: r.clock_out, note: r.note || null,
-  schedStart: r.sched_start || null, schedEnd: r.sched_end || null, lateMinutes: r.late_minutes ?? null, earlyMinutes: r.early_minutes ?? null,
-  seconds: Math.max(0, Math.round(((r.clock_out ? new Date(r.clock_out) : new Date()) - new Date(r.clock_in)) / 1000)) });
+// ---------- attendance (one row per person per Thailand day; times are the server's) ----------
+// segments: [['w'|'b', startISO, endISO|null], ...]. Clocking in again on the same day reopens the
+// day's row; breaks are periods inside it. on_break and clock_out double as optimistic-lock guards.
+const ATT_COLS = 'id, user_id, work_date, clock_in, clock_out, on_break, segments, note, sched_start, sched_end, late_minutes, early_minutes';
+const ATT_MAX_SEGMENTS = 96;
+const segSeconds = (segs, kind, now) => (Array.isArray(segs) ? segs : []).reduce((t, [k, s, e]) =>
+  k === kind ? t + Math.max(0, ((e ? new Date(e) : now) - new Date(s)) / 1000) : t, 0);
+const shiftOut = (r, names) => {
+  const now = new Date();
+  const segs = Array.isArray(r.segments) && r.segments.length ? r.segments : [['w', r.clock_in, r.clock_out]];
+  const work = Math.round(segSeconds(segs, 'w', now)), brk = Math.round(segSeconds(segs, 'b', now));
+  return {
+    id: r.id, userId: r.user_id, name: names?.get(r.user_id)?.display_name, department: names ? deptOf(names.get(r.user_id)) : undefined,
+    date: r.work_date || bkkParts(r.clock_in).date, clockIn: r.clock_in, clockOut: r.clock_out,
+    status: r.clock_out ? 'off' : r.on_break ? 'break' : 'work',
+    segments: segs.map(([k, s, e]) => ({ k: k === 'b' ? 'b' : 'w', s, e: e || null })),
+    workSeconds: work, breakSeconds: brk, seconds: work, note: r.note || null,
+    schedStart: r.sched_start || null, schedEnd: r.sched_end || null, lateMinutes: r.late_minutes ?? null, earlyMinutes: r.early_minutes ?? null
+  };
+};
+const closeLast = (segs, at) => segs.map((x, i) => (i === segs.length - 1 && !x[2] ? [x[0], x[1], at] : x));
+const addNote = (old, note) => (note ? (old ? `${old} · ${note}` : note).slice(0, 200) : old || null);
 
 app.get('/api/staff/attendance/me', requireAuth, requireStaff, async (req, res) => {
   try {
-    const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
+    const today = bkkParts(Date.now()).date, monthStart = today.slice(0, 8) + '01';
     const { data, error } = await supabase.from('staff_attendance').select(ATT_COLS)
-      .eq('user_id', req.user.id).order('clock_in', { ascending: false }).limit(60);
+      .eq('user_id', req.user.id).order('work_date', { ascending: false }).limit(45);
     if (error) throw error;
-    const shifts = (data || []).map(r => shiftOut(r));
+    const days = (data || []).map(r => shiftOut(r));
+    const open = days.find(d => d.status !== 'off') || null;
+    const sched = scheduleFor(await loadSchedules().catch(() => new Map()), req.staff, req.user.id);
     res.set('Cache-Control', 'no-store');
     res.json({
-      open: shifts.find(s => !s.clockOut) || null,
-      recent: shifts.slice(0, 20),
-      monthSeconds: shifts.filter(s => new Date(s.clockIn) >= monthStart).reduce((t, s) => t + s.seconds, 0),
+      open, today: open || days.find(d => d.date === today) || null,
+      recent: days.slice(0, 20),
+      monthSeconds: days.filter(d => d.date >= monthStart).reduce((t, d) => t + d.workSeconds, 0),
+      todaySchedule: sched?.days?.[bkkParts(Date.now()).dow] || null,
       now: new Date().toISOString()
     });
   } catch (error) { sendError(res, error, 'Could not load attendance.'); }
@@ -2528,37 +2547,60 @@ app.get('/api/staff/attendance/me', requireAuth, requireStaff, async (req, res) 
 app.post('/api/staff/attendance/clock', requireAuth, requireStaff, async (req, res) => {
   try {
     const action = String(req.body.action || '');
-    const note = String(req.body.note || '').trim().slice(0, 200) || null;
+    if (!['in', 'break', 'resume', 'out'].includes(action)) throw new HttpError(400, 'action ต้องเป็น in, break, resume หรือ out');
+    const note = String(req.body.note || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) || null;
+    const now = new Date(), nowIso = now.toISOString(), at = bkkParts(now);
+    const busy = () => new HttpError(409, 'สถานะเปลี่ยนไปแล้ว รีเฟรชแล้วลองใหม่');
+    const save = async (row, patch, guard) => {
+      let q = supabase.from('staff_attendance').update(patch).eq('id', row.id).eq('user_id', req.user.id);
+      q = guard(q);
+      const { data, error } = await q.select(ATT_COLS).maybeSingle();
+      if (error) { if (error.code === '23505') throw new HttpError(409, 'คุณเข้างานอยู่แล้ว'); throw error; }
+      if (!data) throw busy();
+      return res.json({ success: true, shift: shiftOut(data) });
+    };
     const { data: open, error: e1 } = await supabase.from('staff_attendance').select(ATT_COLS)
       .eq('user_id', req.user.id).is('clock_out', null).maybeSingle();
     if (e1) throw e1;
+    const segsOf = (r) => (Array.isArray(r.segments) && r.segments.length ? r.segments : [['w', r.clock_in, r.clock_out]]);
+
     if (action === 'in') {
-      if (open) throw new HttpError(409, 'คุณเข้างานอยู่แล้ว');
-      const now = new Date(), at = bkkParts(now);
+      if (open) throw new HttpError(409, open.on_break ? 'คุณพักงานอยู่ กด "กลับมาทำงาน" แทน' : 'คุณเข้างานอยู่แล้ว');
+      const { data: day, error: e2 } = await supabase.from('staff_attendance').select(ATT_COLS)
+        .eq('user_id', req.user.id).eq('work_date', at.date).maybeSingle();
+      if (e2) throw e2;
+      if (day) {
+        // Same day: reopen the day's row with a new working period instead of adding a row.
+        const segs = segsOf(day);
+        if (segs.length >= ATT_MAX_SEGMENTS) throw new HttpError(429, 'วันนี้เข้า-ออกงานหลายครั้งเกินไปแล้ว');
+        return save(day, { segments: [...segs, ['w', nowIso, null]], clock_out: null, on_break: false, early_minutes: null, note: addNote(day.note, note) },
+          q => q.eq('clock_out', day.clock_out));
+      }
       const sched = scheduleFor(await loadSchedules().catch(() => new Map()), req.staff, req.user.id);
       const shift = sched?.days?.[at.dow];
-      const row = { user_id: req.user.id, note, clock_in: now.toISOString() };
+      const row = { user_id: req.user.id, work_date: at.date, note, clock_in: nowIso, on_break: false, segments: [['w', nowIso, null]] };
       if (shift) {
         const late = at.min - hmMin(shift.start);
         Object.assign(row, { sched_start: shift.start, sched_end: shift.end, late_minutes: late > sched.graceMin ? late : 0 });
       }
       const { data, error } = await supabase.from('staff_attendance').insert([row]).select(ATT_COLS).single();
-      if (error) { if (error.code === '23505') throw new HttpError(409, 'คุณเข้างานอยู่แล้ว'); throw error; }
+      if (error) { if (error.code === '23505') throw busy(); throw error; }
       return res.json({ success: true, shift: shiftOut(data) });
     }
-    if (action === 'out') {
-      if (!open) throw new HttpError(409, 'คุณยังไม่ได้เข้างาน');
-      const patch = { clock_out: new Date().toISOString() };
-      if (open.sched_end) {
-        const a = bkkParts(open.clock_in), b = bkkParts(patch.clock_out);
-        patch.early_minutes = a.date === b.date ? Math.max(0, hmMin(open.sched_end) - b.min) : 0;
-      }
-      if (note) patch.note = open.note ? `${open.note} · ${note}`.slice(0, 200) : note;
-      const { data, error } = await supabase.from('staff_attendance').update(patch).eq('id', open.id).select(ATT_COLS).single();
-      if (error) throw error;
-      return res.json({ success: true, shift: shiftOut(data) });
+
+    if (!open) throw new HttpError(409, 'คุณยังไม่ได้เข้างาน');
+    const segs = segsOf(open);
+    if (action === 'break' || action === 'resume') {
+      const toBreak = action === 'break';
+      if (open.on_break === toBreak) throw new HttpError(409, toBreak ? 'คุณพักงานอยู่แล้ว' : 'คุณกำลังทำงานอยู่แล้ว');
+      if (segs.length >= ATT_MAX_SEGMENTS) throw new HttpError(429, 'วันนี้พักงานหลายครั้งเกินไปแล้ว');
+      return save(open, { segments: [...closeLast(segs, nowIso), [toBreak ? 'b' : 'w', nowIso, null]], on_break: toBreak, note: addNote(open.note, note) },
+        q => q.is('clock_out', null).eq('on_break', !toBreak));
     }
-    throw new HttpError(400, 'action ต้องเป็น in หรือ out');
+    // out
+    const patch = { segments: closeLast(segs, nowIso), clock_out: nowIso, on_break: false, note: addNote(open.note, note) };
+    if (open.sched_end) patch.early_minutes = (open.work_date || bkkParts(open.clock_in).date) === at.date ? Math.max(0, hmMin(open.sched_end) - at.min) : 0;
+    return save(open, patch, q => q.is('clock_out', null).eq('on_break', !!open.on_break));
   } catch (error) { sendError(res, error, 'Could not record attendance.'); }
 });
 
@@ -2568,10 +2610,10 @@ app.get('/api/staff/attendance', requireAuth, requireStaff, async (req, res) => 
     const scope = attendanceScope(req.staffRank, req.staff);
     if (!scope) throw new HttpError(403, 'ดูเวลาเข้างานของคนอื่นได้เฉพาะผู้บริหาร ฝ่ายบุคคล และหัวหน้าแผนก');
     const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 31);
-    const since = new Date(Date.now() - days * 86400e3).toISOString();
+    const since = bkkParts(Date.now() - (days - 1) * 86400e3).date;
     const [staffRows, recent, open] = await Promise.all([
       allStaff(),
-      supabase.from('staff_attendance').select(ATT_COLS).gte('clock_in', since).order('clock_in', { ascending: false }).limit(300),
+      supabase.from('staff_attendance').select(ATT_COLS).gte('work_date', since).order('work_date', { ascending: false }).order('clock_in', { ascending: false }).limit(400),
       supabase.from('staff_attendance').select(ATT_COLS).is('clock_out', null)
     ]);
     if (recent.error) throw recent.error;
@@ -2582,15 +2624,16 @@ app.get('/api/staff/attendance', requireAuth, requireStaff, async (req, res) => 
     // Scheduled today, start time passed, no shift started today (Thailand date).
     const map = await loadSchedules().catch(() => new Map());
     const now = bkkParts(Date.now());
-    const inToday = new Set([...(recent.data || []), ...(open.data || [])].filter(r => bkkParts(r.clock_in).date === now.date).map(r => r.user_id));
+    const inToday = new Set([...(recent.data || []).filter(r => (r.work_date || bkkParts(r.clock_in).date) === now.date), ...(open.data || [])].map(r => r.user_id));
     const absent = staffRows.filter(m => visible(m) && !inToday.has(m.user_id)).map(m => {
       const sh = scheduleFor(map, m, m.user_id)?.days?.[now.dow];
       return sh && now.min > hmMin(sh.start) ? { userId: m.user_id, name: m.display_name, department: deptOf(m), schedStart: sh.start, schedEnd: sh.end, lateBy: now.min - hmMin(sh.start) } : null;
     }).filter(Boolean).sort((a, b) => b.lateBy - a.lateBy);
     res.set('Cache-Control', 'no-store');
+    const onDuty = (open.data || []).filter(visible).map(r => shiftOut(r, names)).sort((a, b) => a.clockIn.localeCompare(b.clockIn));
     res.json({
-      scope, absent,
-      onDuty: (open.data || []).filter(visible).map(r => shiftOut(r, names)).sort((a, b) => a.clockIn.localeCompare(b.clockIn)),
+      scope, absent, today: now.date,
+      onDuty: onDuty.filter(d => d.status === 'work'), onBreak: onDuty.filter(d => d.status === 'break'),
       records: (recent.data || []).filter(visible).map(r => shiftOut(r, names))
     });
   } catch (error) { sendError(res, error, 'Could not load attendance.'); }

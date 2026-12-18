@@ -62,6 +62,8 @@
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
     micOff: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M3.5 3.5l17 17"/>',
+    pause: '<rect x="6.5" y="5" width="3.5" height="14" rx=".5"/><rect x="14" y="5" width="3.5" height="14" rx=".5"/>',
+    play: '<path d="M7.5 5v14l11-7z"/>',
     leave: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16.5 14.5 12 10 7.5M14.5 12H3.5"/>',
     bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0"/>',
     tree: '<rect x="9" y="3" width="6" height="5"/><rect x="3" y="16" width="6" height="5"/><rect x="15" y="16" width="6" height="5"/><path d="M12 8v4M6 16v-4h12v4"/>',
@@ -235,14 +237,80 @@
     const duty = $('#navDuty'); if (duty) { duty.hidden = !att.open; duty.title = att.open ? 'กำลังทำงาน' : ''; }
     return att;
   }
-  async function clockToggle(note = '') {
-    const wasOpen = !!att?.open;
-    const r = await api('/api/staff/attendance/clock', { method: 'POST', body: JSON.stringify({ action: wasOpen ? 'out' : 'in', note }) });
-    toast(wasOpen ? `ออกงานแล้ว · ทำงาน ${dur(r.shift.seconds)}` : `เข้างานแล้ว ${time(r.shift.clockIn)}`);
+  const CLOCK_MSG = { in: 'เข้างานแล้ว', break: 'เริ่มพักงานแล้ว', resume: 'กลับมาทำงานแล้ว', out: 'ออกงานแล้ว' };
+  async function clockDo(action, note = '') {
+    const r = await api('/api/staff/attendance/clock', { method: 'POST', body: JSON.stringify({ action, note }) });
+    toast(action === 'out' ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.workSeconds)}` : `${CLOCK_MSG[action]} ${time(Date.now() + attSkew)} น.`);
     await loadAtt();
   }
-  // Every element with data-since shows a running timer.
-  setInterval(() => $$('[data-since]').forEach(el => { el.textContent = clock((Date.now() + attSkew - Number(el.dataset.since)) / 1000); }), 1000);
+  // Buttons for the current state: none/off -> in, working -> break + out, on break -> resume + out.
+  const clockActions = (d, big) => {
+    const st = d?.status || 'none', b = big ? 'btn-lg' : '';
+    if (st === 'work') return `<button class="btn ${b}" data-clock="break">${ic('pause')}พักงาน</button><button class="btn ${b}" data-clock="out">${ic('leave')}ออกงาน</button>`;
+    if (st === 'break') return `<button class="btn btn-white ${b}" data-clock="resume">${ic('play')}กลับมาทำงาน</button><button class="btn ${b}" data-clock="out">${ic('leave')}ออกงาน</button>`;
+    return `<button class="btn btn-white ${b}" data-clock="in">${ic('check')}${st === 'off' ? 'กลับเข้างาน' : 'เข้างาน'}</button>`;
+  };
+  const openSince = d => { const x = d?.segments?.[d.segments.length - 1]; return x && !x.e ? Date.parse(x.s) : 0; };
+  // A running total: data-base = seconds counted before the period still going, data-since = its start.
+  const liveTotal = (d, kind = 'w') => {
+    const x = d.segments[d.segments.length - 1];
+    if (!x || x.e || x.k !== kind) return '';
+    const base = (kind === 'w' ? d.workSeconds : d.breakSeconds) - Math.max(0, (Date.now() + attSkew - Date.parse(x.s)) / 1000);
+    return `data-base="${Math.max(0, Math.round(base))}" data-since="${Date.parse(x.s)}"`;
+  };
+
+  // ---------- day timeline (24 hours, Minecraft-style sky) ----------
+  const DAY_MS = 864e5;
+  const SKY = [0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 5, 0, 0, 0, 0];
+  const todayBkk = () => new Date(Date.now() + attSkew + 7 * 3600e3).toISOString().slice(0, 10);
+  const hmPct = v => { const m = /^(\d\d):(\d\d)$/.exec(v || ''); return m ? (Number(m[1]) * 60 + Number(m[2])) / 14.4 : null; };
+  function dayBar(d, big = false) {
+    const t0 = Date.parse(d.date + 'T00:00:00+07:00'), now = Date.now() + attSkew;
+    const pct = ms => Math.min(100, Math.max(0, (ms - t0) / DAY_MS * 100));
+    const segs = (d.segments || []).map(x => {
+      const s = Date.parse(x.s), e = x.e ? Date.parse(x.e) : now;
+      if (e <= t0 || s >= t0 + DAY_MS) return '';
+      const l = pct(s), w = Math.max(pct(e) - l, 0.4);
+      return `<i class="dseg ${x.k === 'b' ? 'brk' : 'wrk'}${x.e ? '' : ' live'}" style="left:${l.toFixed(3)}%;width:${w.toFixed(3)}%" title="${x.k === 'b' ? 'พัก' : 'ทำงาน'} ${time(x.s)}–${x.e ? time(x.e) : 'ตอนนี้'}"></i>`;
+    }).join('');
+    const ss = hmPct(d.schedStart), se = hmPct(d.schedEnd);
+    const sch = ss != null && se != null && se > ss ? `<b class="dsch" style="left:${ss}%;width:${se - ss}%" title="ตามตาราง ${d.schedStart}–${d.schedEnd}"></b>` : '';
+    const nowMark = d.date === todayBkk() ? `<em class="dnow" style="left:${pct(now).toFixed(3)}%"></em>` : '';
+    return `<div class="daybar${big ? ' big' : ''}" data-t0="${t0}" role="img" aria-label="ช่วงเวลาทำงาน ${esc(d.date)}: ทำงาน ${dur(d.workSeconds)}${d.breakSeconds ? `, พัก ${dur(d.breakSeconds)}` : ''}">`
+      + `<div class="dsky">${SKY.map((k, h) => `<span class="k${k}">${big && h === 12 ? '<u class="sun"></u>' : big && h === 0 ? '<u class="moon"></u>' : ''}</span>`).join('')}</div>${sch}${segs}${nowMark}</div>`
+      + (big ? `<div class="dhrs"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>` : '');
+  }
+  const dayLegend = `<div class="dlegend"><span><i class="wrk"></i>ทำงาน</span><span><i class="brk"></i>พัก</span><span><i class="sch"></i>ตามตาราง</span></div>`;
+  const STATUS_PILL = { work: '<span class="pill pill-white"><span class="live-dot"></span>ทำงาน</span>', break: '<span class="pill pill-warn">พักงาน</span>', off: '<span class="pill pill-dim">ออกงานแล้ว</span>' };
+  const dayDate = d => new Date(d + 'T12:00:00+07:00').toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' });
+  function dayRow(d, withName) {
+    const who = withName ? `<div class="drow-who">${avatar(d.name, byId(d.userId)?.avatarUrl, 'sm')}<div><b>${esc(d.name || '-')}</b><small>${esc(deptTh(d.department))}</small></div></div>`
+      : `<div class="drow-who"><div><b>${dayDate(d.date)}</b><small>${time(d.clockIn)}${d.clockOut ? `–${time(d.clockOut)}` : ''} น.</small></div></div>`;
+    return `<div class="drow">${who}<div class="drow-bar">${dayBar(d)}</div>
+      <div class="drow-meta"><b class="mono" ${d.status === 'work' ? liveTotal(d) : ''}>${dur(d.workSeconds)}</b>${d.breakSeconds ? `<small class="muted">พัก ${dur(d.breakSeconds)}</small>` : ''}
+        <div class="drow-pills">${d.status !== 'off' ? STATUS_PILL[d.status] : ''}${shiftStatus(d)}</div>${d.note ? `<small class="muted drow-note">${esc(d.note)}</small>` : ''}</div></div>`;
+  }
+  // data-base + data-since: a running total; data-since alone: time since.
+  setInterval(() => $$('[data-since]').forEach(el => {
+    const sec = (Date.now() + attSkew - Number(el.dataset.since)) / 1000;
+    if (el.dataset.base == null) { el.textContent = clock(sec); return; }
+    const t = Number(el.dataset.base) + sec;
+    el.textContent = el.classList.contains('big-clock') || el.classList.contains('big-num') ? clock(t) : dur(t);
+  }), 1000);
+  // Keep the bars that are still growing, and the "now" marker, moving.
+  setInterval(() => $$('.daybar').forEach(bar => {
+    const p = Math.min(100, Math.max(0, (Date.now() + attSkew - Number(bar.dataset.t0)) / DAY_MS * 100));
+    $$('.dseg.live', bar).forEach(i => { i.style.width = Math.max(p - parseFloat(i.style.left), 0.4) + '%'; });
+    const n = $('.dnow', bar); if (n) n.style.left = p + '%';
+  }), 20000);
+  function bindClock(root, after) {
+    $$('[data-clock]', root).forEach(b => b.addEventListener('click', async e => {
+      e.preventDefault();
+      const all = $$('[data-clock]', root); all.forEach(x => { x.disabled = true; }); b.classList.add('busy');
+      try { await clockDo(b.dataset.clock, $('#clockNote', root)?.value || ''); after(); }
+      catch (err) { toast(err.message); all.forEach(x => { x.disabled = false; }); b.classList.remove('busy'); }
+    }));
+  }
 
   function greeting() { const h = new Date().getHours(); return h < 12 ? 'อรุณสวัสดิ์' : h < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'; }
   async function showHome() {
@@ -253,17 +321,18 @@
     $('#vBody').innerHTML = `<div class="dash"><div class="skel" style="height:170px"></div><div class="skel" style="height:170px"></div><div class="skel" style="height:170px"></div></div>`;
     await Promise.all([loadAtt().catch(() => null), subsLoaded || loadSubs().catch(() => null), me.attendanceScope ? api('/api/staff/attendance?days=1').then(r => { attOverview = r; }).catch(() => null) : null]);
     if (view !== 'home') return;
-    const open = att?.open;
+    const open = att?.open, today = att?.today;
     const pendingReview = subs.filter(s => s.status === 'submitted' && !s.mine).length;
     const mine = subs.filter(s => s.mine);
     const recent = subs.slice(0, 5);
     $('#vBody').innerHTML = `
       <div class="dash">
-        <section class="card stat-card ${open ? 'on' : ''}">
-          <div class="card-k">${ic('clock')}เวลาทำงาน</div>
-          ${open ? `<div class="big-num mono" data-since="${new Date(open.clockIn).getTime()}">00:00:00</div><p class="muted">เข้างานเมื่อ ${time(open.clockIn)} น.</p>`
+        <section class="card stat-card ${open ? 'on' : ''}" id="hClock">
+          <div class="card-k">${ic('clock')}${open?.status === 'break' ? 'พักงานอยู่' : open ? 'กำลังทำงาน' : 'เวลาทำงานวันนี้'}</div>
+          ${today ? `<div class="big-num mono ${open?.status === 'work' ? '' : 'dim'}" ${open?.status === 'work' ? liveTotal(today) : ''}>${clock(today.workSeconds)}</div>${dayBar(today)}
+                     <p class="muted">${open?.status === 'break' ? `พักตั้งแต่ ${time(openSince(open))} น.` : open ? `เข้างานเมื่อ ${time(today.clockIn)} น.` : `ออกงานเมื่อ ${time(today.clockOut)} น.`}</p>`
                  : `<div class="big-num mono dim">--:--:--</div><p class="muted">ยังไม่ได้เข้างานวันนี้</p>`}
-          <div class="card-foot"><button class="btn ${open ? '' : 'btn-white'}" id="hClock">${open ? 'ออกงาน' : 'เข้างาน'}</button><span class="muted small">เดือนนี้ ${dur(att?.monthSeconds || 0)}</span></div>
+          <div class="card-foot"><span class="btn-row">${clockActions(open || today)}</span><span class="muted small">เดือนนี้ ${dur(att?.monthSeconds || 0)}</span></div>
         </section>
         <section class="card stat-card">
           <div class="card-k">${ic('upload')}${me.canReview ? 'งานรอตรวจ' : 'งานของฉัน'}</div>
@@ -273,7 +342,7 @@
         </section>
         <section class="card stat-card">
           <div class="card-k">${ic('users')}${attOverview ? 'กำลังทำงานตอนนี้' : 'ทีม'}</div>
-          <div class="big-num">${attOverview ? attOverview.onDuty.length : members.length}</div>
+          <div class="big-num">${attOverview ? attOverview.onDuty.length : members.length}</div>${attOverview?.onBreak?.length ? `<p class="muted">พักงานอยู่ ${attOverview.onBreak.length} คน</p>` : ''}
           <div class="av-stack">${(attOverview ? attOverview.onDuty.map(s => byId(s.userId) || { name: s.name }) : members).slice(0, 8).map(m => avatar(m.name, m.avatarUrl, 'sm')).join('')}</div>
           <div class="card-foot"><a class="btn" href="${attOverview ? '#attend' : '/team'}">${attOverview ? 'ดูเวลาทำงาน' : 'แผนผังองค์กร'}</a></div>
         </section>
@@ -298,7 +367,7 @@
         </section>
       </div>`;
     renderHomeMeeting();
-    $('#hClock').addEventListener('click', async e => { e.target.disabled = true; try { await clockToggle(); showHome(); } catch (err) { toast(err.message); e.target.disabled = false; } });
+    bindClock($('#hClock'), showHome);
   }
   const emptyState = (icon, title, text) => `<div class="empty">${ic(icon)}<b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</div>`;
 
@@ -395,44 +464,63 @@
     }
     catch (e) { $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; return; }
     if (view !== 'attend') return;
-    const open = att.open;
-    const rows = (list, withName) => list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr>${withName ? '<th>ชื่อ</th><th>แผนก</th>' : ''}<th>เข้างาน</th><th>ออกงาน</th><th>รวม</th><th>ตามตาราง</th><th>หมายเหตุ</th></tr></thead><tbody>
-      ${list.map(s => `<tr>${withName ? `<td><span class="cell-user">${avatar(s.name, byId(s.userId)?.avatarUrl, 'xs')}${esc(s.name || '-')}</span></td><td class="muted">${esc(deptTh(s.department))}</td>` : ''}<td>${dateTime(s.clockIn)}</td><td>${s.clockOut ? dateTime(s.clockOut) : '<span class="pill pill-white">กำลังทำงาน</span>'}</td><td class="mono">${dur(s.seconds)}</td><td>${shiftStatus(s)}</td><td class="muted">${esc(s.note || '')}</td></tr>`).join('')}
-      </tbody></table></div>` : emptyState('clock', 'ยังไม่มีบันทึก', '');
+    const open = att.open, today = att.today;
+    const days = (list, withName) => list.length ? `<div class="drows">${list.map(d => dayRow(d, withName)).join('')}</div>` : emptyState('clock', 'ยังไม่มีบันทึก', '');
+    const byDate = list => {
+      const g = new Map(); list.forEach(d => { if (!g.has(d.date)) g.set(d.date, []); g.get(d.date).push(d); });
+      return [...g].map(([dt, l]) => `<h3 class="sub-h">${dayDate(dt)}${dt === todayBkk() ? ' · วันนี้' : ''} <span class="count">${l.length}</span></h3>${days(l, true)}`).join('') || emptyState('clock', 'ยังไม่มีบันทึก', '');
+    };
+    const st = open?.status || (today ? 'off' : 'none');
+    const head = { work: '<span class="live-dot"></span>กำลังทำงาน', break: '<span class="live-dot warn"></span>พักงานอยู่', off: 'ออกงานแล้ววันนี้', none: 'ยังไม่ได้เข้างาน' }[st];
+    const sub = st === 'work' ? `เข้างานเมื่อ ${time(today.clockIn)} น.${today.breakSeconds ? ` · พักไปแล้ว ${dur(today.breakSeconds)}` : ''}`
+      : st === 'break' ? `พักตั้งแต่ ${time(openSince(open))} น. · พักมาแล้ว <b class="mono" ${liveTotal(open, 'b')}>${dur(open.breakSeconds)}</b>`
+      : st === 'off' ? `${time(today.clockIn)}–${time(today.clockOut)} น.${today.breakSeconds ? ` · พัก ${dur(today.breakSeconds)}` : ''} · เข้างานอีกครั้งจะต่อในบันทึกของวันนี้`
+      : 'กดเข้างานเมื่อเริ่มทำงาน ระบบจะบันทึกเวลาให้อัตโนมัติ';
+    // Today's people: open rows (maybe started yesterday) plus everyone with a row today.
+    const todayRows = overview ? (() => {
+      const m = new Map();
+      [...overview.onDuty, ...(overview.onBreak || []), ...overview.records.filter(d => d.date === overview.today)].forEach(d => { if (!m.has(d.id)) m.set(d.id, d); });
+      const rank = { work: 0, break: 1, off: 2 };
+      return [...m.values()].sort((a, b) => rank[a.status] - rank[b.status] || a.clockIn.localeCompare(b.clockIn));
+    })() : [];
+    const nowCount = overview ? overview.onDuty.length + (overview.onBreak?.length || 0) : 0;
+    const blank = { date: todayBkk(), segments: [], workSeconds: 0, breakSeconds: 0, schedStart: att.todaySchedule?.start, schedEnd: att.todaySchedule?.end };
     $('#vBody').innerHTML = `
-      <section class="card clock-card ${open ? 'on' : ''}">
-        <div>
-          <div class="card-k">${open ? '<span class="live-dot"></span>กำลังทำงาน' : 'ยังไม่ได้เข้างาน'}</div>
-          <div class="big-clock mono" ${open ? `data-since="${new Date(open.clockIn).getTime()}"` : ''}>${open ? '00:00:00' : '--:--:--'}</div>
-          <p class="muted">${open ? `เข้างานเมื่อ ${dateTime(open.clockIn)}` : 'กดเข้างานเมื่อเริ่มทำงาน ระบบจะบันทึกเวลาให้อัตโนมัติ'} · เดือนนี้รวม <b>${dur(att.monthSeconds)}</b></p>
-          ${todayLine(open)}
+      <section class="card clock-card day-card ${open ? 'on' : ''} st-${st}">
+        <div class="day-top">
+          <div>
+            <div class="card-k">${head}</div>
+            <div class="big-clock mono ${st === 'work' ? '' : 'dim'}" ${st === 'work' ? liveTotal(today) : ''}>${today ? clock(today.workSeconds) : '--:--:--'}</div>
+            <p class="muted">${sub} · เดือนนี้รวม <b>${dur(att.monthSeconds)}</b></p>
+            ${todayLine(open || today)}
+          </div>
+          <form class="clock-form" id="clockForm">
+            <input id="clockNote" maxlength="200" placeholder="หมายเหตุ (ไม่บังคับ)">
+            <div class="btn-row">${clockActions(open || today, true)}</div>
+          </form>
         </div>
-        <form class="clock-form" id="clockForm">
-          <input id="clockNote" maxlength="200" placeholder="หมายเหตุ (ไม่บังคับ)">
-          <button class="btn btn-lg ${open ? '' : 'btn-white'}" id="clockBtn">${ic(open ? 'leave' : 'check')}${open ? 'ออกงาน' : 'เข้างาน'}</button>
-        </form>
+        <div class="day-line">${dayBar(today || blank, true)}${dayLegend}</div>
       </section>
       ${schedCard()}
       ${overview ? `
       <section class="card">
         <div class="card-h">
           <div class="seg" role="tablist">
-            <button role="tab" data-att="duty" class="${attTab === 'duty' ? 'on' : ''}">กำลังทำงาน <span class="count">${overview.onDuty.length}</span></button>
+            <button role="tab" data-att="duty" class="${attTab === 'duty' ? 'on' : ''}">วันนี้ <span class="count">${nowCount}</span></button>
             <button role="tab" data-att="log" class="${attTab === 'log' ? 'on' : ''}">บันทึกทั้งหมด <span class="count">${overview.records.length}</span></button>
             <button role="tab" data-att="me" class="${attTab === 'me' ? 'on' : ''}">ของฉัน</button>
           </div>
           <select id="attDays" aria-label="ช่วงเวลา" class="select-sm"><option value="1">วันนี้</option><option value="7">7 วัน</option><option value="14">14 วัน</option><option value="31">31 วัน</option></select>
         </div>
         <div id="attPane">${attTab === 'duty'
-          ? (overview.onDuty.length ? `<div class="list">${overview.onDuty.map(s => `<div class="list-row">${avatar(s.name, byId(s.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(s.name || '-')}</b><small>${esc(deptTh(s.department))}</small></div>${s.lateMinutes > 0 ? `<span class="pill pill-warn">สาย ${s.lateMinutes} น.</span>` : ''}<span class="live-dot"></span><span class="mono small">เข้า ${time(s.clockIn)} · <span data-since="${new Date(s.clockIn).getTime()}"></span></span></div>`).join('')}</div>` : emptyState('clock', 'ยังไม่มีใครเข้างาน', ''))
+          ? `<p class="muted small att-sum">ทำงาน ${overview.onDuty.length} · พัก ${overview.onBreak?.length || 0} · ออกงานแล้ว ${todayRows.filter(d => d.status === 'off').length}</p>`
+            + (todayRows.length ? days(todayRows, true) : emptyState('clock', 'ยังไม่มีใครเข้างานวันนี้', ''))
             + (overview.absent?.length ? `<h3 class="sub-h">ยังไม่เข้างานตามตาราง <span class="count">${overview.absent.length}</span></h3><div class="list">${overview.absent.map(a => `<div class="list-row">${avatar(a.name, byId(a.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(a.name || '-')}</b><small>${esc(deptTh(a.department))} · ตาราง ${a.schedStart}–${a.schedEnd}</small></div><span class="pill pill-warn">เลยเวลา ${lateText(a.lateBy)}</span></div>`).join('')}</div>` : '')
-          : attTab === 'log' ? rows(overview.records, true) : rows(att.recent, false)}</div>
+          : attTab === 'log' ? byDate(overview.records) : days(att.recent, false)}</div>
       </section>` : `
-      <section class="card"><div class="card-h"><h2>ประวัติของฉัน</h2></div>${rows(att.recent, false)}</section>`}`;
-    $('#clockForm').addEventListener('submit', async e => {
-      e.preventDefault(); const b = $('#clockBtn'); b.disabled = true; b.classList.add('busy');
-      try { await clockToggle($('#clockNote').value); showAttend(); } catch (err) { toast(err.message); b.disabled = false; b.classList.remove('busy'); }
-    });
+      <section class="card"><div class="card-h"><h2>ประวัติของฉัน</h2></div>${days(att.recent, false)}</section>`}`;
+    bindClock($('#clockForm'), showAttend);
+    $('#clockForm').addEventListener('submit', e => e.preventDefault());
     $$('[data-att]').forEach(b => b.addEventListener('click', () => { attTab = b.dataset.att; showAttend(); }));
     $('#schedEdit')?.addEventListener('click', () => editSchedule('all'));
     $$('[data-sedit]').forEach(b => b.addEventListener('click', () => editSchedule(b.dataset.sedit)));

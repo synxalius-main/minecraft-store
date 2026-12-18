@@ -676,3 +676,69 @@ a.card:hover,.meet-card:hover,.vroom:hover{border-color:color-mix(in srgb,var(--
 @keyframes foldIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.fold.open > :not([data-fold]){animation:none}}
 .fold.open .if-closed,.fold:not(.open) .if-open{display:none}
+/* attendance: one card per day with a 24-hour sky bar (night, dawn, day, dusk), Minecraft style */
+.day-card{flex-direction:column;align-items:stretch;flex-wrap:nowrap}
+.day-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;column-gap:24px;row-gap:18px}
+.day-top > div:first-child{flex:1 1 300px;min-width:min-content}
+.day-card .clock-form{flex-direction:column;align-items:stretch}
+.day-card .clock-form input{width:100%}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap}
+.day-card .btn-row .btn{flex:1 1 140px;justify-content:center}
+.live-dot.warn{background:#f2b233;animation:none}
+.day-line{display:grid;gap:6px}
+.daybar{--h:14px;position:relative;height:var(--h);border:2px solid #15151a;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);image-rendering:pixelated;overflow:hidden;background:#0b1026}
+.daybar.big{--h:34px;border-width:3px}
+.dsky{position:absolute;inset:0;display:grid;grid-template-columns:repeat(24,1fr)}
+.dsky span{position:relative;border-right:1px solid rgba(0,0,0,.18)}
+.dsky span:last-child{border-right:0}
+.dsky .k0{background:#0d1230}
+.dsky .k1{background:#2b2350}
+.dsky .k2{background:#c8704a}
+.dsky .k3{background:#6fb2ec}
+.dsky .k4{background:#e07d3c}
+.dsky .k5{background:#3a2760}
+.daybar.big .dsky .k0{background:repeating-linear-gradient(90deg,transparent 0 9px,rgba(255,255,255,.55) 9px 11px,transparent 11px 23px) 0 6px/100% 2px no-repeat,#0d1230}
+.dsky u{position:absolute;left:50%;top:50%;width:12px;height:12px;transform:translate(-50%,-50%);text-decoration:none}
+.dsky .sun{background:#ffe14d;box-shadow:0 0 0 2px #fff6b0}
+.dsky .moon{background:#d8dce8;box-shadow:inset -4px 0 0 #a9b0c4}
+.dsch{position:absolute;top:0;bottom:0;border-left:2px dashed rgba(255,255,255,.9);border-right:2px dashed rgba(255,255,255,.9);background:rgba(255,255,255,.08)}
+.dseg{position:absolute;top:22%;bottom:22%;min-width:2px}
+.daybar.big .dseg{top:26%;bottom:26%}
+.dseg.wrk{background:#5ad83a;box-shadow:inset 0 3px 0 #9cff73,inset 0 -3px 0 #2f8a18,0 0 0 1px #10360a}
+.dseg.brk{background:#f2b233;box-shadow:inset 0 3px 0 #ffd977,inset 0 -3px 0 #a86b08,0 0 0 1px #3d2702}
+.daybar:not(.big) .dseg.wrk,.daybar:not(.big) .dseg.brk{box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 0 0 1px rgba(0,0,0,.5)}
+.dseg.live{animation:dsegLive 1.6s steps(2) infinite}
+@keyframes dsegLive{50%{filter:brightness(1.25)}}
+.dnow{position:absolute;top:-2px;bottom:-2px;width:3px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px #000}
+.dhrs{display:flex;justify-content:space-between;font:500 .7rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.dlegend{display:flex;gap:14px;flex-wrap:wrap;font-size:.76rem;color:var(--muted)}
+.dlegend span{display:inline-flex;align-items:center;gap:6px}
+.dlegend i{width:14px;height:8px;display:inline-block;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+.dlegend i.wrk{background:#5ad83a}.dlegend i.brk{background:#f2b233}.dlegend i.sch{border:1px dashed var(--muted);box-shadow:none;background:transparent}
+.stat-card .daybar{margin:6px 0 2px}
+.stat-card .btn-row .btn{padding-inline:12px}
+.drows{display:grid}
+.drow{display:grid;grid-template-columns:minmax(140px,190px) minmax(0,1fr) minmax(120px,170px);gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.drow:first-child{border-top:0}
+.drow-who{display:flex;align-items:center;gap:10px;min-width:0}
+.drow-who > div{display:grid;min-width:0}
+.drow-who b{font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drow-who small{color:var(--muted);font-size:.76rem}
+.drow-meta{display:grid;gap:3px;justify-items:end;text-align:right}
+.drow-meta b{font-size:.9rem}
+.drow-meta small{font-size:.74rem}
+.drow-pills{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.drow-note{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att-sum{margin:0 0 6px}
+@media (max-width:700px){
+  .drow{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}
+  .drow-bar{grid-column:1 / -1;grid-row:2}
+  .daybar.big{--h:28px}
+}
+@media (prefers-reduced-motion:reduce){.dseg.live{animation:none}}
+.clock-card.day-card{min-height:0;justify-content:flex-start;gap:18px}
+.day-card .clock-form input{flex:none;height:48px;min-height:0}
+.daybar:not(.big) .dseg{top:14%;bottom:14%}
+.clock-card.day-card > .day-top,.clock-card.day-card > .day-line{flex:none;min-width:0}
+#hClock .card-foot{flex-wrap:wrap;align-items:flex-end}
+#hClock .card-foot > .muted{white-space:nowrap}
