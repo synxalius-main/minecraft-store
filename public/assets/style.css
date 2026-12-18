@@ -574,10 +574,14 @@ header.nav{view-transition-name:site-nav}
 .head-row.led{padding:10px 14px}
 .leaf.intern b{color:var(--muted)}
 .intern-tag{margin-left:auto;font-family:var(--mono);font-size:.62rem;padding:2px 6px;border:1px dashed var(--line-2);color:var(--muted);flex:none}
+.cc-tag{display:inline-flex;align-items:center;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:.62rem;font-weight:500;line-height:1.5;vertical-align:middle;color:var(--text);background:color-mix(in srgb,var(--accent,#8ab4ff) 18%,transparent);border:1px solid color-mix(in srgb,var(--accent,#8ab4ff) 45%,transparent);flex:none}
+.leaf .cc-tag{margin-left:auto}
 .wings > .wing,.wing-depts > .dept-card{animation:rise .6s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--i,0) * 60ms + .2s)}
 @media (max-width:900px){.wings{grid-template-columns:1fr;max-width:460px;padding-top:0}.wing::before,.wing::after{display:none}.wing + .wing{margin-top:20px}}
 @media (prefers-reduced-motion:reduce){.wings > .wing,.wing-depts > .dept-card{animation:none}}
 .wing-label{font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;color:var(--muted);margin:18px 0 8px;text-transform:uppercase}
+.note.exec-closed{display:flex;gap:10px;align-items:flex-start;margin:6px 0 4px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--s1);color:var(--muted)}
+.note.exec-closed::before{content:"";flex:none;width:6px;height:6px;margin-top:.55em;border-radius:50%;background:var(--accent,var(--white))}
 /* account: edit profile */
 .box-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
 .box-h h2{margin:0}

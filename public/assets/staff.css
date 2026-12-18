@@ -278,6 +278,15 @@ a.list-row:hover{background:var(--panel-2)}
 .m-row:last-child{border-bottom:0}
 .m-row b{display:block;font-weight:500}
 .m-row small{font-size:.82rem;color:var(--muted)}
+/* concurrent positions (ตำแหน่งควบ) */
+.cc-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.cc-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 9px;border-radius:999px;font-size:.74rem;line-height:1.5;color:var(--text);background:color-mix(in srgb,var(--accent,#8ab4ff) 14%,transparent);border:1px solid color-mix(in srgb,var(--accent,#8ab4ff) 40%,transparent)}
+.cc-chip:not(:has(button)){padding-right:9px}
+.cc-chip button{display:inline-grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
+.cc-chip button:hover,.cc-chip button:focus-visible{background:color-mix(in srgb,var(--text) 12%,transparent);color:var(--text)}
+.cc-chip button svg{width:12px;height:12px}
+.cc-row .grow small{display:block}
+.cc-pill{border-color:color-mix(in srgb,var(--accent,#8ab4ff) 50%,transparent);color:var(--text)}
 .rules{margin:0;line-height:1.6}
 
 /* modal */

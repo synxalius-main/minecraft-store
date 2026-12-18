@@ -228,6 +228,9 @@ const OrgMap = (function () {
 })();
 (function () {
   const { $, esc } = App;
+  // A concurrent seat (ตำแหน่งควบ): a small tag, and the holder's main position underneath.
+  const ccTag = m => m?.concurrent ? `<span class="cc-tag" title="ตำแหน่งควบ · ตำแหน่งหลัก: ${esc(m.mainTh || '')}">ควบ</span>` : '';
+  const ccMain = m => m?.concurrent && m.mainTh ? `ตำแหน่งหลัก: ${m.mainTh}` : '';
   function seat(s, top) {
     const m = s.member;
     const av = m?.avatarUrl ? `<img src="${esc(m.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : esc(m ? m.name.slice(0, 1).toUpperCase() : '?');
@@ -235,12 +238,12 @@ const OrgMap = (function () {
       <div class="avatar">${av}</div>
       <div class="pos">${esc(s.positionEn)}</div>
       <div class="pos-th">${esc(s.positionTh)}</div>
-      <h3>${m ? esc(m.name) : 'ว่าง'}</h3>
+      <h3>${m ? esc(m.name) : 'ว่าง'}${ccTag(m)}</h3>
       ${s.duty ? `<div class="t duty">${esc(s.duty)}</div>` : ''}
-      ${m?.title ? `<div class="t">${esc(m.title)}</div>` : ''}
+      ${m?.title || ccMain(m) ? `<div class="t">${esc(m.title || ccMain(m))}</div>` : ''}
     </article>`;
   }
-  const leaf = (m, intern) => `<li class="leaf${intern ? ' intern' : ''}"><div class="avatar">${m.avatarUrl ? `<img src="${esc(m.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : esc(m.name.slice(0, 1).toUpperCase())}</div><div><b>${esc(m.name)}</b>${m.title ? `<small>${esc(m.title)}</small>` : ''}</div>${intern ? '<span class="intern-tag">ฝึกงาน</span>' : ''}</li>`;
+  const leaf = (m, intern) => `<li class="leaf${intern ? ' intern' : ''}"><div class="avatar">${m.avatarUrl ? `<img src="${esc(m.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : esc(m.name.slice(0, 1).toUpperCase())}</div><div><b>${esc(m.name)}</b>${m.title || ccMain(m) ? `<small>${esc(m.title || ccMain(m))}</small>` : ''}</div>${m.concurrent ? ccTag(m) : intern ? '<span class="intern-tag">ฝึกงาน</span>' : ''}</li>`;
   const people = d => {
     const n = d.staff.length + d.interns.length;
     return `<div class="dept-staff">
@@ -252,7 +255,7 @@ const OrgMap = (function () {
   function headRow(h) {
     const m = h.member;
     return `<div class="head-row${m ? '' : ' empty'}"><div class="avatar">${m?.avatarUrl ? `<img src="${esc(m.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : esc(m ? m.name.slice(0, 1).toUpperCase() : '?')}</div>
-      <div><small>${esc(h.positionTh)}</small><b>${m ? esc(m.name) : 'ว่าง'}</b>${m?.title ? `<small>${esc(m.title)}</small>` : ''}</div></div>`;
+      <div><small>${esc(h.positionTh)}</small><b>${m ? esc(m.name) : 'ว่าง'}${ccTag(m)}</b>${m?.title || ccMain(m) ? `<small>${esc(m.title || ccMain(m))}</small>` : ''}</div></div>`;
   }
   function dept(d) {
     return `<div class="dept-card">

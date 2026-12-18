@@ -401,44 +401,69 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-// Verifies a slip image with SlipOK and returns { transRef, amount }. Throws HttpError on any failure.
+// Every rejected slip is logged with the reason (Workers logs), so a failed payment can be traced. Only what
+// explains the rejection: SlipOK's code and message, the slip's receiver as SlipOK masks it, amounts. No sender.
+const slipReceiverOf = (r) => [r?.account?.value, r?.proxy?.value].filter(Boolean).map(v => String(v).slice(0, 40));
+function slipRejected(route, why, detail = {}) {
+  console.warn('Slip rejected', JSON.stringify({ route, why, ...detail }));
+}
+// SlipOK codes that come with the slip's data when the slip itself is readable: 1012 already sent once, 1013 amount
+// differs, 1014 receiver differs from the SlipOK branch's main account. This API checks the amount, the receiver
+// (the company's account is not the shop's) and reuse (payment_slips) itself, so those slips carry on to its checks.
+const SLIPOK_READABLE = [1012, 1013, 1014];
+
 // Read a slip with SlipOK. With expectedAmount, SlipOK also checks the amount. Returns SlipOK's data.
-async function readSlip(file, expectedAmount = null) {
+// log stays off: SlipOK would otherwise remember a slip whose first try failed one of the checks here, and answer
+// "duplicate" to every retry; payment_slips already keeps a slip from being used twice.
+async function readSlip(file, expectedAmount = null, route = 'slip') {
   // Trimmed: a key pasted on a phone often carries a trailing space or newline.
   const branchId = String(process.env.SLIPOK_BRANCH_ID || '').trim(), apiKey = String(process.env.SLIPOK_API_KEY || '').trim();
-  if (!branchId || !apiKey) throw new HttpError(503, 'PromptPay verification is not configured.');
+  if (!branchId || !apiKey) { slipRejected(route, 'not-configured'); throw new HttpError(503, 'PromptPay verification is not configured.'); }
   if (!file?.mimetype?.startsWith('image/')) throw new HttpError(400, 'Slip must be an image.');
 
   const formData = new FormData();
   formData.append('files', new Blob([file.buffer], { type: file.mimetype }), 'slip.jpg');
-  formData.append('log', 'true');
+  formData.append('log', 'false');
   if (expectedAmount != null) formData.append('amount', expectedAmount.toFixed(2));
 
-  const response = await fetch(`https://api.slipok.com/api/line/apikey/${branchId}`, {
-    method: 'POST', headers: { 'x-authorization': apiKey }, body: formData
-  });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || !result?.success || !result.data) {
-    if (/authorization/i.test(result?.message || '')) {
-      console.error('SlipOK rejected the API key', response.status, result?.code, result?.message);
-      throw new HttpError(503, 'ระบบตรวจสลิปยังตั้งค่าไม่ถูกต้อง (คีย์ SlipOK ไม่ถูกต้อง) — ร้านกำลังแก้ไข ลองใหม่ภายหลัง');
-    }
-    throw new HttpError(400, result?.message || 'Slip verification failed.');
+  let response, result;
+  try {
+    response = await fetch(`https://api.slipok.com/api/line/apikey/${branchId}`, {
+      method: 'POST', headers: { 'x-authorization': apiKey }, body: formData
+    });
+    result = await response.json().catch(() => null);
+  } catch (e) {
+    slipRejected(route, 'slipok-unreachable', { message: String(e?.message || e).slice(0, 200) });
+    throw new HttpError(503, 'ติดต่อระบบตรวจสลิปไม่ได้ ลองใหม่อีกครั้ง');
   }
-  return result.data;
+  if (response.ok && result?.success && result.data) return result.data;
+  const code = Number(result?.code) || null;
+  if (SLIPOK_READABLE.includes(code) && result?.data?.transRef) {
+    slipRejected(route, 'slipok-soft', { code, message: result.message, note: 'continuing with own checks' });
+    return result.data;
+  }
+  slipRejected(route, 'slipok', { status: response.status, code, message: result?.message || null });
+  if (/authorization/i.test(result?.message || '')) {
+    console.error('SlipOK rejected the API key', response.status, result?.code, result?.message);
+    throw new HttpError(503, 'ระบบตรวจสลิปยังตั้งค่าไม่ถูกต้อง (คีย์ SlipOK ไม่ถูกต้อง) — ร้านกำลังแก้ไข ลองใหม่ภายหลัง');
+  }
+  if ([1003, 1004].includes(code)) throw new HttpError(503, 'ระบบตรวจสลิปใช้งานไม่ได้ชั่วคราว (แพ็กเกจ SlipOK หมดอายุหรือครบโควตา) — ร้านกำลังแก้ไข');
+  throw new HttpError(400, result?.message || 'Slip verification failed.');
 }
 
-async function verifySlip(file, expectedAmount) {
-  if (!RECEIVER_ACCOUNTS.length) throw new HttpError(503, 'Receiving account is not configured (SLIP_RECEIVER_ACCOUNTS).');
-  const data = await readSlip(file, expectedAmount);
+async function verifySlip(file, expectedAmount, route = 'slip') {
+  if (!RECEIVER_ACCOUNTS.length) { slipRejected(route, 'no-receiver-accounts'); throw new HttpError(503, 'Receiving account is not configured (SLIP_RECEIVER_ACCOUNTS).'); }
+  const data = await readSlip(file, expectedAmount, route);
   if (toSatang(data.amount) !== toSatang(expectedAmount)) {
+    slipRejected(route, 'amount', { slip: Number(data.amount), expected: expectedAmount });
     throw new HttpError(400, `ยอดในสลิปไม่ตรง (ต้องโอน ฿${expectedAmount.toFixed(2)})`);
   }
   if (!receiverMatches(data.receiver)) {
+    slipRejected(route, 'receiver', { receiver: slipReceiverOf(data.receiver), configured: RECEIVER_ACCOUNTS.map(a => '…' + a.slice(-4)) });
     throw new HttpError(400, 'บัญชีผู้รับเงินในสลิปไม่ใช่บัญชีของร้าน');
   }
   const transRef = String(data.transRef || '').trim();
-  if (!transRef) throw new HttpError(400, 'Could not identify the transfer reference. Please try another slip.');
+  if (!transRef) { slipRejected(route, 'no-trans-ref'); throw new HttpError(400, 'Could not identify the transfer reference. Please try another slip.'); }
   return { transRef, amount: Number(data.amount) };
 }
 
@@ -449,12 +474,12 @@ async function claimSlip(transRef, userId, purpose, amount) {
   const { data: legacy, error: legacyErr } = await supabase
     .from('purchases').select('id').eq('trans_ref', transRef).limit(1);
   if (legacyErr) throw legacyErr;
-  if (legacy?.length) throw new HttpError(409, 'สลิปนี้ถูกใช้ไปแล้ว');
+  if (legacy?.length) { slipRejected(purpose, 'already-used'); throw new HttpError(409, 'สลิปนี้ถูกใช้ไปแล้ว'); }
 
   const { error } = await supabase.from('payment_slips')
     .insert([{ trans_ref: transRef, user_id: userId, purpose, amount }]);
   if (!error) return;
-  if (error.code === '23505') throw new HttpError(409, 'สลิปนี้ถูกใช้ไปแล้ว');
+  if (error.code === '23505') { slipRejected(purpose, 'already-used'); throw new HttpError(409, 'สลิปนี้ถูกใช้ไปแล้ว'); }
   console.error('payment_slips insert failed:', error);
   throw new HttpError(503, 'Payment ledger is unavailable. Please try again later.');
 }
@@ -1117,7 +1142,7 @@ app.post('/api/wallet/topup', requireAuth, upload.single('slip'), async (req, re
     const amount = Math.round(Number(req.body.amount) * 100) / 100;
     if (!Number.isFinite(amount) || amount < 1 || amount > 100000 || !req.file) return res.status(400).json({ success: false, message: 'Invalid top-up request.' });
 
-    const { transRef } = await verifySlip(req.file, amount);
+    const { transRef } = await verifySlip(req.file, amount, 'wallet-topup');
     await claimSlip(transRef, req.user.id, 'topup', amount);
     claimed = transRef;
 
@@ -1205,7 +1230,7 @@ app.post('/api/verify-cart-payment', requireAuth, upload.single('slip'), async (
     }
 
     if (!req.file) return res.status(400).json({ success: false, message: 'Missing slip.' });
-    const { transRef } = await verifySlip(req.file, quote.total);
+    const { transRef } = await verifySlip(req.file, quote.total, 'cart');
     await claimSlip(transRef, req.user.id, 'cart', quote.total);
     claimed = transRef;
 
@@ -1937,22 +1962,51 @@ const POS_DEPT = {
 };
 // The department a head runs (head_stp runs the STP unit while sitting in the executive department).
 const HEAD_OF = Object.fromEntries(DEPT_ORDER.filter(id => DEPARTMENTS[id].head).map(id => [DEPARTMENTS[id].head, id]));
-const isExecMember = (rank, row) => rank <= 1 || deptOf(row) === 'exec';
+// A person's seats: their main one (staff_members) and any concurrent ones (ตำแหน่งควบ, staff_extra_positions,
+// loaded into row.extras). Every seat gives its holder the rights of that position.
+const seatsOf = (row) => [...(row?.position ? [{ position: row.position, department: row.department }] : []), ...(row?.extras || [])];
+const bestRank = (row) => Math.min(99, ...seatsOf(row).map(s => rankOf(s.position)));
+const deptsOf = (row) => [...new Set(seatsOf(row).map(deptOf).filter(Boolean))];
+const holds = (row, ...positions) => seatsOf(row).some(s => positions.includes(s.position));
+const isExecMember = (rank, row) => rank <= 1 || deptsOf(row).includes('exec');
+// A seat of the executive department other than intern: sets timetables and writes meeting minutes.
+const isExecOfficer = (rank, row) => rank <= 1 || seatsOf(row).some(s => deptOf(s) === 'exec' && s.position !== 'intern');
 // The president manages everyone below them; each vice president manages the departments of their own wing plus the
 // central units (secretariat, STP, audit), which both wings share; the HR head manages every department but the
 // executive one; every other department head manages their own department.
 const VP_WING = { vice_president: 'left', vice_president_right: 'right' };
-const vpWing = (row) => VP_WING[row?.position] || null;
+const vpWing = (row) => seatsOf(row).map(s => VP_WING[s.position]).find(Boolean) || null;
 const WING_DEPTS = Object.fromEntries(Object.values(VP_WING).map(w => [w, DEPT_ORDER.filter(id => [w, 'central'].includes(DEPARTMENTS[id].wing))]));
-// The departments a vice president oversees, or null for anyone else.
-const wingDeptsOf = (row) => WING_DEPTS[vpWing(row)] || null;
-function assertInWing(req, ...depts) {
-  const list = wingDeptsOf(req.staff);
-  if (list && depts.some(d => !list.includes(d))) throw new HttpError(403, `รองประธาน${WINGS[vpWing(req.staff)]}ดูแลได้เฉพาะแผนก${WINGS[vpWing(req.staff)]}และหน่วยส่วนกลาง`);
+// What one seat lets its holder manage, at that seat's rank ('all' never includes the executive department for
+// anyone below the president: assertMayAppoint keeps it for rank 1).
+const seatGrant = (pos) => pos === 'president' || pos === 'head_hr' ? { rank: rankOf(pos), depts: 'all' }
+  : VP_WING[pos] ? { rank: rankOf(pos), depts: WING_DEPTS[VP_WING[pos]] }
+  : HEAD_OF[pos] ? { rank: rankOf(pos), depts: [HEAD_OF[pos]] } : null;
+const grantsOf = (row, owner) => owner ? [{ rank: 0, depts: 'all' }] : seatsOf(row).map(s => seatGrant(s.position)).filter(Boolean);
+// The departments someone manages: 'all', a list, or null (nobody).
+const scopeOf = (grants) => !grants.length ? null : grants.some(g => g.depts === 'all') ? 'all' : [...new Set(grants.flatMap(g => g.depts))];
+// The highest rank among the seats that reach a department (Infinity: none of them does).
+const reachOf = (grants, dept) => Math.min(Infinity, ...grants.filter(g => g.depts === 'all' || g.depts.includes(dept)).map(g => g.rank));
+function scopeError(grants, row) {
+  const wing = vpWing(row), scope = scopeOf(grants);
+  if (grants.length === 1 && wing) return new HttpError(403, `รองประธาน${WINGS[wing]}ดูแลได้เฉพาะแผนก${WINGS[wing]}และหน่วยส่วนกลาง`);
+  if (grants.length === 1 || !Array.isArray(scope)) return new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
+  return new HttpError(403, `จัดการได้เฉพาะ${scope.map(d => DEPARTMENTS[d].th).join(' · ')}`);
 }
+// Promoting interns and moving staff back to intern: seats of rank 3 and up; a vice president only in their wing.
+const levelScopeOf = (row, owner) => owner ? 'all' : scopeOf(seatsOf(row).filter(s => rankOf(s.position) <= 3)
+  .map(s => ({ rank: rankOf(s.position), depts: VP_WING[s.position] ? WING_DEPTS[VP_WING[s.position]] : 'all' })));
+// Departments led through head seats, and the departments whose leave requests someone approves.
+const headDeptsOf = (row) => [...new Set(seatsOf(row).map(s => HEAD_OF[s.position]).filter(Boolean))];
 const MANAGER_POSITIONS = ['president', 'vice_president', 'vice_president_right', ...Object.keys(HEAD_OF)];
-// Positions anyone may apply for (the president's seat is never open).
-const APPLY_POSITIONS = Object.keys(POSITIONS).filter(p => p !== 'president');
+// Positions anyone may apply for: never the president or a board seat. The executive department takes no
+// applications at all: its people are appointed through position management.
+const APPLY_POSITIONS = Object.keys(POSITIONS).filter(p => p !== 'president' && !BOARD.includes(p));
+const APPLY_DEPTS = DEPT_ORDER.filter(id => id !== 'exec');
+const EXEC_CLOSED_MSG = 'ตำแหน่งผู้บริหารไม่เปิดรับสมัคร ต้องได้รับการแต่งตั้งผ่านการจัดการตำแหน่งเท่านั้น';
+// Concurrent positions per person, at most.
+const MAX_EXTRAS = 3;
+const EXTRAS_OFF_MSG = 'ระบบตำแหน่งควบยังไม่พร้อมใช้งาน (รอเจ้าของเว็บอัปเดตฐานข้อมูล)';
 const STAFF_COLS = 'user_id, position, department, display_name, avatar_url, title, created_at';
 const STAFF_WEBHOOK_URL = String(process.env.STAFF_WEBHOOK_URL || '').trim();
 
@@ -1968,75 +2022,169 @@ const avatarFromUser = (u) => {
   const a = u?.user_metadata?.custom_avatar || u?.user_metadata?.avatar_url || u?.user_metadata?.picture || null;
   return a && /^https:\/\//.test(a) ? String(a).slice(0, 500) : null;
 };
+const extraOut = (x) => ({ id: x.id, position: x.position, positionTh: positionTh(x), department: deptOf(x), departmentTh: DEPARTMENTS[deptOf(x)]?.th || null, rank: rankOf(x.position) });
 const publicMember = (m) => ({
   userId: m.user_id, position: m.position, positionTh: positionTh(m), positionEn: POSITIONS[m.position]?.en,
   positionDuty: POSITIONS[m.position]?.duty || null, department: deptOf(m), departmentTh: DEPARTMENTS[deptOf(m)]?.th || null,
-  name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null, since: m.created_at
+  name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null, since: m.created_at,
+  extras: (m.extras || []).map(extraOut)
 });
 const sortMembers = (list) => list.sort((a, b) => rankOf(a.position) - rankOf(b.position)
   || EXEC_ORDER.indexOf(a.position) - EXEC_ORDER.indexOf(b.position)
   || DEPT_ORDER.indexOf(a.department) - DEPT_ORDER.indexOf(b.department) || a.name.localeCompare(b.name));
 
+// Concurrent seats. Until the staff_extra_positions migration runs, the table is missing: everyone then has their
+// main seat only (checked again a minute later).
+const EXTRA_COLS = 'id, user_id, position, department, created_at';
+let extrasMissingAt = 0;
+const extrasReady = () => Date.now() - extrasMissingAt >= 60e3;
+const isMissingTable = (e) => ['PGRST205', '42P01'].includes(e?.code) || /staff_extra_positions.*(schema cache|does not exist)|(schema cache|does not exist).*staff_extra_positions/i.test(String(e?.message || ''));
+async function loadExtras(userId) {
+  if (!extrasReady()) return [];
+  let q = supabase.from('staff_extra_positions').select(EXTRA_COLS);
+  if (userId) q = q.eq('user_id', userId);
+  const { data, error } = await q.order('id', { ascending: true });
+  if (error) {
+    if (isMissingTable(error)) { extrasMissingAt = Date.now(); return []; }
+    throw error;
+  }
+  return (data || []).filter(x => POSITIONS[x.position] && x.position !== 'president');
+}
 async function staffRowOf(userId) {
-  const { data, error } = await supabase.from('staff_members').select(STAFF_COLS).eq('user_id', userId).maybeSingle();
+  const [{ data, error }, extras] = await Promise.all([
+    supabase.from('staff_members').select(STAFF_COLS).eq('user_id', userId).maybeSingle(),
+    loadExtras(userId)
+  ]);
   if (error) throw error;
-  return data;
+  return data && { ...data, extras };
 }
 async function allStaff() {
-  const { data, error } = await supabase.from('staff_members').select(STAFF_COLS);
+  const [{ data, error }, extras] = await Promise.all([supabase.from('staff_members').select(STAFF_COLS), loadExtras()]);
   if (error) throw error;
-  return data || [];
+  const byUser = new Map();
+  for (const x of extras) byUser.set(x.user_id, [...(byUser.get(x.user_id) || []), x]);
+  return (data || []).map(m => ({ ...m, extras: byUser.get(m.user_id) || [] }));
 }
 
-// req.staff = the caller's staff row (or a virtual top-rank row for the store owner, who runs the company account).
+// The caller as staff: their row (or a virtual top-rank row for the store owner, who runs the company account),
+// their best rank over every seat they hold, and what those seats let them manage.
+const staffCtx = (user, row) => {
+  const owner = isOwnerId(user.id), staff = row || { user_id: user.id, position: null, display_name: nameFromUser(user), extras: [] };
+  return { user, staff, staffRank: owner ? 0 : bestRank(staff), grants: grantsOf(staff, owner) };
+};
 async function requireStaff(req, res, next) {
   try {
     const row = await staffRowOf(req.user.id);
     if (!row && !isOwnerId(req.user.id)) return res.status(403).json({ success: false, message: 'เฉพาะพนักงานของบริษัทเท่านั้น' });
-    req.staff = row || { user_id: req.user.id, position: null, display_name: nameFromUser(req.user) };
-    req.staffRank = isOwnerId(req.user.id) ? 0 : rankOf(row.position);
+    const ctx = staffCtx(req.user, row);
+    req.staff = ctx.staff; req.staffRank = ctx.staffRank; req.grants = ctx.grants;
     next();
   } catch (error) { sendError(res, error, 'Could not check staff access.'); }
 }
-// Head of add-on & server systems manages only their department's staff; head of HR manages all staff.
-// Department heads (all but HR's, who covers every department) manage only their own department.
-const ownDeptOnly = (req) => req.staff?.position === 'head_hr' ? null : (HEAD_OF[req.staff?.position] || null);
-const canManage = (req) => isOwnerId(req.user.id) || MANAGER_POSITIONS.includes(req.staff?.position);
+const canManage = (req) => isOwnerId(req.user.id) || holds(req.staff, ...MANAGER_POSITIONS);
 // The head of STP approves interns for both wings, so they review applications too (staff seats only).
-const canReviewApps = (row, owner) => owner || MANAGER_POSITIONS.includes(row?.position) || row?.position === 'head_stp';
+const canReviewApps = (row, owner) => owner || holds(row, ...MANAGER_POSITIONS, 'head_stp');
 const EXEC_ONLY_MSG = 'ตำแหน่งฝ่ายบริหารต้องได้รับการแต่งตั้งจากประธานหรือเจ้าของเว็บเท่านั้น';
-// Rules for putting someone into (department, position); current = their staff row now, if any.
-// President and owner: anything. Others: never the executive department, only seats below their own rank,
-// never someone at or above their rank, and a department-bound head only inside their department.
-function assertMayAppoint(req, { department, position, current }) {
-  if (req.staffRank <= 1) return;
-  if (department === 'exec' || (current && deptOf(current) === 'exec')) throw new HttpError(403, EXEC_ONLY_MSG);
-  if (rankOf(position) <= req.staffRank) throw new HttpError(403, 'แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตำแหน่งของคุณ');
-  if (current && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'เปลี่ยนตำแหน่งของคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
-  assertInWing(req, department, ...(current ? [deptOf(current)] : []));
-  const own = ownDeptOnly(req);
-  if (own && (department !== own || (current && deptOf(current) !== own))) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
+// Rules for putting someone into (department, position); current = their staff row now (with concurrent seats), if
+// any; moving = their main seat changes, so its department must be in reach too (false for a concurrent seat).
+// President and owner: anything. Others: never the executive department or anyone holding a seat in it; only seats
+// below the rank of a seat of theirs that reaches the department; never someone at or above that rank.
+function appointError(req, { department, position, current, moving = true }) {
+  if (req.staffRank <= 1) return null;
+  if (department === 'exec' || (current && deptsOf(current).includes('exec'))) return new HttpError(403, EXEC_ONLY_MSG);
+  const reach = [department, ...(current && moving ? [deptOf(current)] : [])].map(d => reachOf(req.grants, d));
+  if (reach.some(r => r === Infinity)) return scopeError(req.grants, req.staff);
+  if (rankOf(position) <= reach[0]) return new HttpError(403, 'แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตำแหน่งของคุณ');
+  if (current && bestRank(current) <= Math.max(...reach)) return new HttpError(403, 'เปลี่ยนตำแหน่งของคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+  return null;
+}
+function assertMayAppoint(req, opts) { const e = appointError(req, opts); if (e) throw e; }
+// Removing someone ends every seat they hold, so every one of their departments must be in reach.
+function removeError(req, current) {
+  if (req.staffRank <= 1) return null;
+  if (deptsOf(current).includes('exec')) return new HttpError(403, 'ปลดฝ่ายบริหารได้โดยประธานหรือเจ้าของเว็บเท่านั้น');
+  const depts = deptsOf(current);
+  const reach = (depts.length ? depts : [null]).map(d => reachOf(req.grants, d));
+  if (reach.some(r => r === Infinity)) return scopeError(req.grants, req.staff);
+  if (bestRank(current) <= Math.max(...reach)) return new HttpError(403, 'ปลดคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
+  return null;
+}
+function levelError(req, current, to) {
+  const scope = levelScopeOf(req.staff, isOwnerId(req.user.id));
+  if (!scope) return new HttpError(403, 'เลื่อนหรือลดขั้นได้เฉพาะผู้บริหารเท่านั้น');
+  if (!isMulti(current.position)) return new HttpError(400, 'เลื่อน/ลดขั้นได้เฉพาะพนักงานและเด็กฝึกงาน (ตำแหน่งหัวหน้าให้ใช้การแต่งตั้ง)');
+  if (current.position === to) return new HttpError(409, to === 'staff' ? 'เป็นพนักงานอยู่แล้ว' : 'เป็นเด็กฝึกงานอยู่แล้ว');
+  if (req.staffRank > 1 && deptsOf(current).includes('exec')) return new HttpError(403, EXEC_ONLY_MSG);
+  if (scope !== 'all' && !scope.includes(deptOf(current))) return scopeError(req.grants, req.staff);
+  if (current.user_id === req.user.id) return new HttpError(403, 'เปลี่ยนขั้นของตัวเองไม่ได้');
+  return null;
+}
+// Adding a concurrent seat: the person must not hold it (or another seat of the same department as staff or intern)
+// already, and the caller must be allowed to put them into it.
+function extraError(req, current, department, position) {
+  if (position === 'president') return new HttpError(400, 'ตำแหน่งประธานเป็นตำแหน่งควบไม่ได้');
+  const seats = seatsOf(current);
+  if (seats.some(s => s.position === position && (!isMulti(position) || s.department === department))) return new HttpError(409, 'มีตำแหน่งนี้อยู่แล้ว');
+  if (isMulti(position) && seats.some(s => isMulti(s.position) && s.department === department)) return new HttpError(409, `มีตำแหน่งใน${DEPARTMENTS[department]?.th || 'แผนกนี้'}อยู่แล้ว`);
+  if ((current.extras || []).length >= MAX_EXTRAS) return new HttpError(400, `ควบได้สูงสุด ${MAX_EXTRAS} ตำแหน่ง`);
+  return appointError(req, { department, position, current, moving: false });
+}
+// Department → positions the caller may put someone into (main or concurrent seat).
+function appointableOf(req) {
+  const top = req.staffRank <= 1, out = {};
+  if (!canManage(req)) return out;
+  for (const id of DEPT_ORDER) {
+    if (id === 'exec' && !top) continue;
+    const reach = top ? 0 : reachOf(req.grants, id);
+    const ps = DEPARTMENTS[id].positions.filter(p => rankOf(p) > reach);
+    if (ps.length) out[id] = ps;
+  }
+  return out;
+}
+const takenSeats = (rows) => new Set(rows.flatMap(seatsOf).filter(s => !isMulti(s.position)).map(s => s.position));
+// What the caller may do to one member, for the position-management screen (the API checks again on every action).
+function memberCan(req, m, pairs, taken) {
+  const self = m.user_id === req.user.id, manager = canManage(req);
+  return {
+    move: manager && !self && pairs.some(([department, position]) => !appointError(req, { department, position, current: m })),
+    remove: manager && !self && !removeError(req, m),
+    level: !self && isMulti(m.position) && !levelError(req, m, m.position === 'intern' ? 'staff' : 'intern'),
+    extra: manager && extrasReady() && (m.extras || []).length < MAX_EXTRAS
+      && pairs.some(([department, position]) => (isMulti(position) || !taken.has(position)) && !extraError(req, m, department, position)),
+    extras: Object.fromEntries((m.extras || []).map(x => [x.id, manager && !appointError(req, { department: x.department, position: x.position, current: m, moving: false })]))
+  };
 }
 async function assertSeatFree(position, userId) {
   if (isMulti(position)) return;
-  const { data: holder, error } = await supabase.from('staff_members').select('user_id, display_name').eq('position', position).maybeSingle();
-  if (error) throw error;
-  if (holder && holder.user_id !== userId) throw new HttpError(409, `ตำแหน่งนี้มีคนดำรงอยู่แล้ว (${holder.display_name}) ปลดหรือย้ายคนเดิมก่อน`);
+  const holder = (await allStaff()).find(m => m.user_id !== userId && holds(m, position));
+  if (holder) throw new HttpError(409, `ตำแหน่งนี้มีคนดำรงอยู่แล้ว (${holder.display_name}) ปลดหรือย้ายคนเดิมก่อน`);
 }
 // The executive department reviews work and is notified of every submission.
-const isReviewer = (rank, row) => rank <= 2 || deptOf(row) === 'exec';
-// Whose submissions a caller sees: 'all', one department (heads), or null (only their own).
-const submissionScope = (rank, row) => isReviewer(rank, row) ? 'all' : (HEAD_OF[row?.position] || null);
-// Whose attendance a caller sees: executives and HR see everyone; the other head sees their department.
-const attendanceScope = (rank, row) => (isReviewer(rank, row) || row?.position === 'head_hr') ? 'all' : (HEAD_OF[row?.position] || null);
+const isReviewer = (rank, row) => rank <= 2 || deptsOf(row).includes('exec');
+// Whose submissions a caller sees: 'all', the departments they head, or null (only their own).
+const submissionScope = (rank, row) => isReviewer(rank, row) ? 'all' : (headDeptsOf(row).length ? headDeptsOf(row) : null);
+// Whose attendance a caller sees: executives and HR see everyone; other heads see their departments.
+const attendanceScope = (rank, row) => (isReviewer(rank, row) || holds(row, 'head_hr')) ? 'all' : (headDeptsOf(row).length ? headDeptsOf(row) : null);
+// How the application list is described: every department, a vice president's wing, or the departments led.
+function scopeTh(scope, row) {
+  if (!scope) return null;
+  if (scope === 'all') return 'ทุกแผนก';
+  const wing = vpWing(row);
+  if (wing && scope.length === WING_DEPTS[wing].length && scope.every(d => WING_DEPTS[wing].includes(d))) return `แผนก${WINGS[wing]}และหน่วยส่วนกลาง`;
+  return scope.map(d => DEPARTMENTS[d]?.th || d).join(' · ');
+}
 
 // Public: org tree. Executive seats (empty included), then each department with its head and staff.
 app.get('/api/team', async (req, res) => {
   try {
     const rows = await allStaff();
-    const bySeat = new Map(rows.filter(m => !isMulti(m.position)).map(m => [m.position, m]));
-    const card = (m) => m && { name: m.display_name, avatarUrl: m.avatar_url, title: m.title || null };
+    // Every seat with its holder; a concurrent seat (ตำแหน่งควบ) is marked and names the holder's main position.
+    const holders = rows.flatMap(m => seatsOf(m).map((s, i) => ({ ...s, m, concurrent: i > 0 })));
+    const bySeat = new Map(holders.filter(h => !isMulti(h.position)).map(h => [h.position, h]));
+    const card = (h) => h && { name: h.m.display_name, avatarUrl: h.m.avatar_url, title: h.concurrent ? null : h.m.title || null,
+      ...(h.concurrent ? { concurrent: true, mainTh: positionTh(h.m) } : {}) };
     const seat = (pos) => ({ position: pos, positionTh: POSITIONS[pos].th, positionEn: POSITIONS[pos].en, duty: POSITIONS[pos].duty || null, rank: POSITIONS[pos].rank, member: card(bySeat.get(pos)) });
+    const listOf = (pos, id) => holders.filter(h => h.position === pos && h.department === id).map(card).sort((a, b) => a.name.localeCompare(b.name));
     res.set('Cache-Control', 'public, max-age=30, s-maxage=30');
     res.json({
       executives: ['president', ...BOARD].map(seat),
@@ -2046,8 +2194,8 @@ app.get('/api/team', async (req, res) => {
         head: DEPARTMENTS[id].head && !DEPARTMENTS[id].headInExec ? seat(DEPARTMENTS[id].head) : null,
         ledBy: DEPARTMENTS[id].headInExec ? POSITIONS[DEPARTMENTS[id].head].th : null,
         staffTh: 'พนักงาน' + DEPARTMENTS[id].th, internTh: 'เด็กฝึกงาน' + DEPARTMENTS[id].th,
-        staff: rows.filter(m => m.position === 'staff' && m.department === id).map(card).sort((a, b) => a.name.localeCompare(b.name)),
-        interns: rows.filter(m => m.position === 'intern' && m.department === id).map(card).sort((a, b) => a.name.localeCompare(b.name))
+        staff: listOf('staff', id),
+        interns: listOf('intern', id)
       })),
       wings: Object.entries(WINGS).map(([id, th]) => ({ id, th }))
     });
@@ -2069,37 +2217,49 @@ app.get('/api/staff/me', requireAuth, async (req, res) => {
         if (!error) Object.assign(row, patch);
       }
     }
-    const rank = owner ? 0 : rankOf(row.position);
+    const ctx = staffCtx(req.user, row), rank = ctx.staffRank;
+    const scope = scopeOf(ctx.grants), levelScope = levelScopeOf(row, owner), apps = canReviewApps(row, owner) ? appScopeOf(row, owner) : null;
     res.set('Cache-Control', 'no-store');
     res.json({
-      staff: row ? publicMember(row) : { userId: req.user.id, position: null, positionTh: 'เจ้าของระบบ', positionEn: 'System owner', department: null, name: nameFromUser(req.user) },
-      owner, canManage: owner || MANAGER_POSITIONS.includes(row?.position),
+      staff: row ? publicMember(row) : { userId: req.user.id, position: null, positionTh: 'เจ้าของระบบ', positionEn: 'System owner', department: null, name: nameFromUser(req.user), extras: [] },
+      owner, canManage: canManage(ctx),
       canReview: isReviewer(rank, row),
       canEditSite: owner || rank <= 2,
       canReviewApps: canReviewApps(row, owner),
       canAppointExec: owner || rank <= 1,
       submissionScope: submissionScope(rank, row),
       attendanceScope: attendanceScope(rank, row),
-      canSchedule: owner || (isExecMember(rank, row) && row?.position !== 'intern'),
+      canSchedule: owner || isExecOfficer(rank, row),
       canHostMeetings: isExecMember(rank, row),
       canManageRevenue: owner || row?.position === 'president',
-      canPromote: owner || rank <= 3,
+      canPromote: !!levelScope,
       positions: Object.entries(POSITIONS).map(([id, p]) => ({ id, th: p.th, en: p.en, duty: p.duty || null, rank: p.rank })),
       departments: DEPT_ORDER.map(id => ({ id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, wing: DEPARTMENTS[id].wing, wingTh: WINGS[DEPARTMENTS[id].wing] || null, positions: DEPARTMENTS[id].positions })),
-      // A department head may manage only staff of their own department (head of HR: every department);
-      // a vice president only the departments of their wing and the central units.
-      manageDepartment: ownDeptOnly({ staff: row }),
+      // What every seat held (main and concurrent) lets this person manage: a department head their department
+      // (head of HR: every department); a vice president the departments of their wing and the central units.
+      manageDepartment: Array.isArray(scope) && scope.length === 1 ? scope[0] : null,
       manageWing: vpWing(row), manageWingTh: WINGS[vpWing(row)] || null,
-      wingDepartments: wingDeptsOf(row),
-      manageDepartments: wingDeptsOf(row) || (ownDeptOnly({ staff: row }) ? [ownDeptOnly({ staff: row })] : null)
+      wingDepartments: Array.isArray(levelScope) ? levelScope : null,
+      manageDepartments: Array.isArray(scope) ? scope : null,
+      appointable: appointableOf(ctx),
+      appScopeTh: scopeTh(apps, row),
+      maxExtras: MAX_EXTRAS, extrasReady: extrasReady()
     });
   } catch (error) { sendError(res, error, 'Could not load staff status.'); }
 });
 
+// Everyone on staff. For managers and executives each member also carries what the caller may do to them (can).
 app.get('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
   try {
+    const rows = await allStaff();
+    const manage = canManage(req) || !!levelScopeOf(req.staff, isOwnerId(req.user.id));
+    const pairs = manage ? Object.entries(appointableOf(req)).flatMap(([d, ps]) => ps.map(p => [d, p])) : [];
+    const taken = takenSeats(rows);
     res.set('Cache-Control', 'no-store');
-    res.json({ members: sortMembers((await allStaff()).map(publicMember)) });
+    res.json({
+      members: sortMembers(rows.map(m => ({ ...publicMember(m), ...(manage ? { can: memberCan(req, m, pairs, taken) } : {}) }))),
+      extrasReady: extrasReady(), maxExtras: MAX_EXTRAS
+    });
   } catch (error) { sendError(res, error, 'Could not load staff.'); }
 });
 
@@ -2125,7 +2285,8 @@ app.post('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
     const title = String(req.body.title || '').trim().slice(0, 60) || null;
     const userId = await resolveUserRef(req.body.user);
     if (!userId) throw new HttpError(404, 'ไม่พบผู้ใช้นี้ (ต้องสมัครสมาชิกก่อน ถ้าใช้ Discord ID ผู้ใช้ต้องเคยล็อกอินด้วย Discord)');
-    assertMayAppoint(req, { department, position, current: await staffRowOf(userId) });
+    const current = await staffRowOf(userId);
+    assertMayAppoint(req, { department, position, current });
     await assertSeatFree(position, userId);
     const { data: auth, error: authErr } = await supabase.auth.admin.getUserById(userId);
     if (authErr || !auth?.user) throw new HttpError(404, 'ไม่พบผู้ใช้นี้');
@@ -2138,7 +2299,14 @@ app.post('/api/staff/members', requireAuth, requireStaff, async (req, res) => {
       if (error.code === '23505') throw new HttpError(409, 'ตำแหน่งนี้มีคนดำรงอยู่แล้ว');
       throw error;
     }
-    res.json({ success: true, member: publicMember(data) });
+    // A concurrent seat that is now the main one (or another staff/intern seat of the same department) goes.
+    const extras = current?.extras || [];
+    const dup = extras.filter(x => x.position === position ? (!isMulti(position) || x.department === department) : isMulti(position) && isMulti(x.position) && x.department === department);
+    if (dup.length) {
+      const { error: e2 } = await supabase.from('staff_extra_positions').delete().in('id', dup.map(x => x.id));
+      if (e2) throw e2;
+    }
+    res.json({ success: true, member: publicMember({ ...data, extras: extras.filter(x => !dup.includes(x)) }) });
   } catch (error) { sendError(res, error, 'Could not save the position.'); }
 });
 
@@ -2149,11 +2317,9 @@ app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, 
     if (!UUID_RE.test(userId)) throw new HttpError(400, 'รหัสผู้ใช้ไม่ถูกต้อง');
     const current = await staffRowOf(userId);
     if (!current) throw new HttpError(404, 'ผู้ใช้นี้ไม่ได้เป็นพนักงาน');
-    if (req.staffRank > 1 && deptOf(current) === 'exec') throw new HttpError(403, 'ปลดฝ่ายบริหารได้โดยประธานหรือเจ้าของเว็บเท่านั้น');
-    if (req.staffRank > 1 && rankOf(current.position) <= req.staffRank) throw new HttpError(403, 'ปลดคนที่ตำแหน่งเท่ากันหรือสูงกว่าไม่ได้');
-    assertInWing(req, deptOf(current));
-    const own = ownDeptOnly(req);
-    if (own && deptOf(current) !== own) throw new HttpError(403, 'จัดการได้เฉพาะพนักงานในแผนกของคุณ');
+    const denied = removeError(req, current);
+    if (denied) throw denied;
+    // Their concurrent seats go with them (foreign key, on delete cascade).
     const { error } = await supabase.from('staff_members').delete().eq('user_id', userId);
     if (error) throw error;
     res.json({ success: true });
@@ -2165,18 +2331,15 @@ app.delete('/api/staff/members/:userId', requireAuth, requireStaff, async (req, 
 // department's own interns and staff only by the president or the owner; a vice president only inside their wing.
 app.post('/api/staff/members/:userId/level', requireAuth, requireStaff, async (req, res) => {
   try {
-    if (req.staffRank > 3) throw new HttpError(403, 'เลื่อนหรือลดขั้นได้เฉพาะผู้บริหารเท่านั้น');
+    if (!levelScopeOf(req.staff, isOwnerId(req.user.id))) throw new HttpError(403, 'เลื่อนหรือลดขั้นได้เฉพาะผู้บริหารเท่านั้น');
     const to = String(req.body?.to || '');
     if (!isMulti(to)) throw new HttpError(400, 'เลือกขั้น: พนักงาน หรือ เด็กฝึกงาน');
     const userId = String(req.params.userId || '');
     if (!UUID_RE.test(userId)) throw new HttpError(400, 'รหัสผู้ใช้ไม่ถูกต้อง');
     const current = await staffRowOf(userId);
     if (!current) throw new HttpError(404, 'ผู้ใช้นี้ไม่ได้เป็นพนักงาน');
-    if (!isMulti(current.position)) throw new HttpError(400, 'เลื่อน/ลดขั้นได้เฉพาะพนักงานและเด็กฝึกงาน (ตำแหน่งหัวหน้าให้ใช้การแต่งตั้ง)');
-    if (current.position === to) throw new HttpError(409, to === 'staff' ? 'เป็นพนักงานอยู่แล้ว' : 'เป็นเด็กฝึกงานอยู่แล้ว');
-    if (current.department === 'exec' && req.staffRank > 1) throw new HttpError(403, EXEC_ONLY_MSG);
-    assertInWing(req, deptOf(current));
-    if (userId === req.user.id) throw new HttpError(403, 'เปลี่ยนขั้นของตัวเองไม่ได้');
+    const denied = levelError(req, current, to);
+    if (denied) throw denied;
     const { data, error } = await supabase.from('staff_members').update({ position: to, appointed_by: req.user.id, updated_at: new Date().toISOString() })
       .eq('user_id', userId).eq('position', current.position).select(STAFF_COLS).maybeSingle();
     if (error) throw error;
@@ -2188,6 +2351,53 @@ app.post('/api/staff/members/:userId/level', requireAuth, requireStaff, async (r
   } catch (error) { sendError(res, error, 'Could not change the level.'); }
 });
 
+// Concurrent positions (ตำแหน่งควบ): extra seats besides the main one. The same rules as appointing someone into the
+// seat apply; the person must already be on staff, and only people ranked below the caller (president, owner: anyone).
+app.post('/api/staff/members/:userId/extras', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canManage(req)) throw new HttpError(403, 'ไม่มีสิทธิ์จัดการตำแหน่ง');
+    const userId = String(req.params.userId || '');
+    if (!UUID_RE.test(userId)) throw new HttpError(400, 'รหัสผู้ใช้ไม่ถูกต้อง');
+    const department = String(req.body?.department || '');
+    if (!DEPARTMENTS[department]) throw new HttpError(400, 'เลือกแผนกก่อน');
+    const position = String(req.body?.position || '');
+    if (!DEPARTMENTS[department].positions.includes(position)) throw new HttpError(400, 'ตำแหน่งนี้ไม่อยู่ในแผนกที่เลือก');
+    const current = await staffRowOf(userId);
+    if (!current) throw new HttpError(404, 'ผู้ใช้นี้ยังไม่เป็นพนักงาน ให้แต่งตั้งตำแหน่งหลักก่อน');
+    if (!extrasReady()) throw new HttpError(503, EXTRAS_OFF_MSG);
+    const denied = extraError(req, current, department, position);
+    if (denied) throw denied;
+    await assertSeatFree(position, userId);
+    const { data, error } = await supabase.from('staff_extra_positions')
+      .insert({ user_id: userId, position, department, appointed_by: req.user.id }).select(EXTRA_COLS).single();
+    if (error) {
+      if (isMissingTable(error)) { extrasMissingAt = Date.now(); throw new HttpError(503, EXTRAS_OFF_MSG); }
+      if (error.code === '23505') throw new HttpError(409, 'ตำแหน่งนี้มีคนดำรงอยู่แล้ว');
+      if (error.code === '23503') throw new HttpError(409, 'ผู้ใช้นี้ไม่ได้เป็นพนักงานแล้ว');
+      throw error;
+    }
+    const seatTh = positionTh(data);
+    sendPush(userId, { title: '📌 คุณได้รับตำแหน่งควบ', body: `${seatTh} (ควบกับ${positionTh(current)}) โดย ${nameFromUser(req.user)}`, url: '/staff', tag: 'staff-extra' }).catch(() => {});
+    res.json({ success: true, member: publicMember({ ...current, extras: [...current.extras, data] }), extra: extraOut(data) });
+  } catch (error) { sendError(res, error, 'Could not add the concurrent position.'); }
+});
+
+app.delete('/api/staff/members/:userId/extras/:id', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canManage(req)) throw new HttpError(403, 'ไม่มีสิทธิ์จัดการตำแหน่ง');
+    const userId = String(req.params.userId || '');
+    if (!UUID_RE.test(userId)) throw new HttpError(400, 'รหัสผู้ใช้ไม่ถูกต้อง');
+    const current = await staffRowOf(userId);
+    const extra = current?.extras.find(x => String(x.id) === String(req.params.id));
+    if (!extra) throw new HttpError(404, 'ไม่พบตำแหน่งควบนี้');
+    assertMayAppoint(req, { department: extra.department, position: extra.position, current, moving: false });
+    const { error } = await supabase.from('staff_extra_positions').delete().eq('id', extra.id).eq('user_id', userId);
+    if (error) throw error;
+    if (userId !== req.user.id) sendPush(userId, { title: 'มีการปรับตำแหน่งของคุณ', body: `ตำแหน่งควบ ${positionTh(extra)} ถูกยกเลิกแล้ว`, url: '/staff', tag: 'staff-extra' }).catch(() => {});
+    res.json({ success: true, member: publicMember({ ...current, extras: current.extras.filter(x => x !== extra) }) });
+  } catch (error) { sendError(res, error, 'Could not remove the concurrent position.'); }
+});
+
 // ---------- work schedules (set by the executive department) ----------
 // One weekly timetable per target: the whole company ('all'), a department ('dept:<id>') or a person ('user:<uuid>').
 // A person follows their own timetable, else their department's, else the company's. Times are Thailand time.
@@ -2196,7 +2406,7 @@ const DAY_TH = ['อาทิตย์', 'จันทร์', 'อังคา�
 const DAY_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const bkkParts = (d) => { const t = new Date(new Date(d).getTime() + BKK_OFFSET); return { dow: t.getUTCDay(), min: t.getUTCHours() * 60 + t.getUTCMinutes(), date: t.toISOString().slice(0, 10) }; };
 const hmMin = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)) : null);
-const canSchedule = (req) => isOwnerId(req.user.id) || (isExecMember(req.staffRank, req.staff) && req.staff.position !== 'intern');
+const canSchedule = (req) => isOwnerId(req.user.id) || isExecOfficer(req.staffRank, req.staff);
 const scheduleOut = (r) => r && ({ target: r.target, days: r.days || {}, graceMin: r.grace_min ?? 10, updatedBy: r.updated_by_name || null, updatedAt: r.updated_at || null });
 function cleanDays(input) {
   if (!input || typeof input !== 'object') throw new HttpError(400, 'ตารางเวลาไม่ถูกต้อง');
@@ -2354,7 +2564,8 @@ app.get('/api/staff/attendance', requireAuth, requireStaff, async (req, res) => 
     if (recent.error) throw recent.error;
     if (open.error) throw open.error;
     const names = new Map(staffRows.map(m => [m.user_id, m]));
-    const visible = (r) => names.has(r.user_id) && (scope === 'all' || deptOf(names.get(r.user_id)) === scope);
+    // A head sees everyone holding a seat (main or concurrent) in a department they lead.
+    const visible = (r) => names.has(r.user_id) && (scope === 'all' || deptsOf(names.get(r.user_id)).some(d => scope.includes(d)));
     // Scheduled today, start time passed, no shift started today (Thailand date).
     const map = await loadSchedules().catch(() => new Map());
     const now = bkkParts(Date.now());
@@ -2418,7 +2629,7 @@ async function notifyExecutives(sub) {
   const text = `📥 ส่งงานใหม่ #${sub.id}: ${sub.title}\nจาก ${sub.sender_name}${DEPARTMENTS[sub.department] ? ` (${DEPARTMENTS[sub.department].th})` : ''}${files ? `\nแนบ ${files} ไฟล์` : ''}`;
   // Push to the executive department (and the owner) on every device they turned notifications on.
   try {
-    const ids = new Set((await allStaff()).filter(m => isExecMember(rankOf(m.position), m)).map(m => m.user_id));
+    const ids = new Set((await allStaff()).filter(m => isExecMember(bestRank(m), m)).map(m => m.user_id));
     if (OWNER_USER_ID) ids.add(OWNER_USER_ID);
     await Promise.allSettled([...ids].map(id => sendPush(id, { title: `📥 ส่งงานใหม่ #${sub.id}`, body: `${sub.title}\nจาก ${sub.sender_name}`, url: '/staff#submit', tag: `sub-${sub.id}` })));
   } catch (e) { console.error('notify exec push:', e.message); }
@@ -2457,7 +2668,7 @@ app.get('/api/staff/submissions', requireAuth, requireStaff, async (req, res) =>
     const { data, error } = await selectSubs(cols => {
       let q = supabase.from('staff_submissions').select(cols);
       if (!scope) q = q.eq('user_id', req.user.id);
-      else if (scope !== 'all') q = q.eq('department', scope);
+      else if (scope !== 'all') q = q.in('department', scope);
       return after > 0 ? q.gt('id', after).order('id', { ascending: true }).limit(50) : q.order('id', { ascending: false }).limit(100);
     });
     if (error) throw error;
@@ -2533,8 +2744,8 @@ const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toI
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
 // Who approves a request: owner, president and the head of HR (everyone); a vice president (their wing and the
 // central units); the head of the requester's department. Nobody approves their own.
-const leaveAllApprover = (req) => isOwnerId(req.user.id) || req.staffRank <= 1 || req.staff?.position === 'head_hr';
-const leaveDeptsOf = (row) => wingDeptsOf(row) || (HEAD_OF[row?.position] ? [HEAD_OF[row.position]] : []);
+const leaveAllApprover = (req) => isOwnerId(req.user.id) || req.staffRank <= 1 || holds(req.staff, 'head_hr');
+const leaveDeptsOf = (row) => [...new Set(seatsOf(row).flatMap(s => VP_WING[s.position] ? WING_DEPTS[VP_WING[s.position]] : HEAD_OF[s.position] ? [HEAD_OF[s.position]] : []))];
 const mayApproveLeave = (req, l) => l.user_id !== req.user.id && (leaveAllApprover(req) || (!!l.department && leaveDeptsOf(req.staff).includes(l.department)));
 const leaveOut = (l, req) => ({
   id: l.id, userId: l.user_id, name: l.name, department: l.department, departmentTh: DEPARTMENTS[l.department]?.th || null,
@@ -2547,7 +2758,7 @@ const leaveOut = (l, req) => ({
 });
 async function leaveApprovers(l) {
   const ids = new Set((await allStaff()).filter(m => m.user_id !== l.user_id &&
-    (rankOf(m.position) <= 1 || m.position === 'head_hr' || (l.department && leaveDeptsOf(m).includes(l.department)))).map(m => m.user_id));
+    (bestRank(m) <= 1 || holds(m, 'head_hr') || (l.department && leaveDeptsOf(m).includes(l.department)))).map(m => m.user_id));
   if (OWNER_USER_ID && OWNER_USER_ID !== l.user_id) ids.add(OWNER_USER_ID);
   return [...ids];
 }
@@ -2823,7 +3034,7 @@ async function cleanMinuteFiles(body, req, existing = []) {
   }
   return out;
 }
-const canWriteMinutes = (req) => isExecMember(req.staffRank, req.staff) && req.staff?.position !== 'intern';
+const canWriteMinutes = (req) => isExecOfficer(req.staffRank, req.staff);
 const minutesOut = (r, m, req) => ({
   id: r.id, meetingId: r.meeting_id, meeting: m ? meetingOut(m) : null,
   summary: r.summary, decisions: r.decisions || '',
@@ -3225,15 +3436,22 @@ app.post('/api/revenue/company-slip', requireAuth, requireRevenueAdmin, upload.s
   try {
     if (!req.file) throw new HttpError(400, 'แนบรูปสลิปการโอน');
     const accounts = await companyReceiverAccounts();
-    if (!accounts.length) throw new HttpError(409, 'ใส่เลขบัญชีรับเงินของบริษัทก่อน (กระเป๋าบริษัท → ใส่เลขบัญชี)');
-    const slip = await readSlip(req.file);
-    if (!receiverMatches(slip.receiver, accounts, [])) throw new HttpError(400, 'บัญชีผู้รับในสลิปไม่ใช่บัญชีของบริษัท');
+    if (!accounts.length) { slipRejected('company-slip', 'no-company-account'); throw new HttpError(409, 'ใส่เลขบัญชีรับเงินของบริษัทก่อน (กระเป๋าบริษัท → ใส่เลขบัญชี)'); }
+    const slip = await readSlip(req.file, null, 'company-slip');
+    if (!receiverMatches(slip.receiver, accounts, [])) {
+      const seen = slipReceiverOf(slip.receiver), want = [...new Set(accounts.map(a => a.slice(-4)))];
+      slipRejected('company-slip', 'receiver', { receiver: seen, configured: want.map(a => '…' + a) });
+      throw new HttpError(400, `บัญชีผู้รับในสลิป${seen.length ? ` (${seen.join(' / ')})` : ''} ไม่ตรงกับบัญชีบริษัทที่ตั้งไว้ (ลงท้าย ${want.join(', ')}) — ถ้าโอนเข้าบัญชีบริษัทจริง ให้แก้เลขบัญชีในกระเป๋าบริษัทให้ตรงกับบัญชีที่รับเงิน`);
+    }
     const transRef = String(slip.transRef || '').trim();
-    if (!transRef) throw new HttpError(400, 'อ่านเลขอ้างอิงในสลิปไม่ได้ ลองรูปอื่น');
+    if (!transRef) { slipRejected('company-slip', 'no-trans-ref'); throw new HttpError(400, 'อ่านเลขอ้างอิงในสลิปไม่ได้ ลองรูปอื่น'); }
     const amount = money(slip.amount);
-    if (!(amount > 0)) throw new HttpError(400, 'อ่านยอดเงินในสลิปไม่ได้');
+    if (!(amount > 0)) { slipRejected('company-slip', 'no-amount'); throw new HttpError(400, 'อ่านยอดเงินในสลิปไม่ได้'); }
     const bal = await balanceOf(COMPANY_HOLDER);
-    if (amount > bal.balance) throw new HttpError(409, `ยอดในสลิป ฿${amount.toFixed(2)} มากกว่ายอดที่บริษัทรอรับ ฿${bal.balance.toFixed(2)}`);
+    if (amount > bal.balance) {
+      slipRejected('company-slip', 'over-balance', { slip: amount, balance: bal.balance });
+      throw new HttpError(409, `ยอดในสลิป ฿${amount.toFixed(2)} มากกว่ายอดที่บริษัทรอรับ ฿${bal.balance.toFixed(2)}`);
+    }
     await claimSlip(transRef, req.user.id, 'company_share', amount);
     const sender = String(slip.sender?.displayName || slip.sender?.name || '').slice(0, 80);
     const note = [sender && `โอนโดย ${sender}`, String(req.body?.note || '').trim().slice(0, 200)].filter(Boolean).join(' · ') || 'ยืนยันด้วยสลิป';
@@ -3398,16 +3616,16 @@ const publicApp = (a, full = true) => ({
 // 'all', a list of departments, or null (no access).
 const appScopeOf = (row, owner) => {
   if (!canReviewApps(row, owner)) return null;
-  if (owner || row?.position === 'head_stp') return 'all';
-  const own = ownDeptOnly({ staff: row });
-  return wingDeptsOf(row) || (own ? [own] : 'all');
+  if (owner || holds(row, 'head_stp')) return 'all';
+  return scopeOf(grantsOf(row, false)) || 'all';
 };
 const appScope = (req) => appScopeOf(req.staff, isOwnerId(req.user.id));
 const inAppScope = (scope, dept) => scope === 'all' || (Array.isArray(scope) && scope.includes(dept));
-// Open positions per department for the application form (taken seats are listed but closed).
+// Open positions per department for the application form (taken seats are listed but closed). The executive
+// department is not listed: its seats are filled by appointment only.
 async function openPositions() {
-  const taken = new Set((await allStaff()).filter(m => !isMulti(m.position)).map(m => m.position));
-  return DEPT_ORDER.map(id => ({
+  const taken = takenSeats(await allStaff());
+  return APPLY_DEPTS.map(id => ({
     id, th: DEPARTMENTS[id].th, en: DEPARTMENTS[id].en, execOnly: id === 'exec', wing: DEPARTMENTS[id].wing, wingTh: WINGS[DEPARTMENTS[id].wing] || 'ผู้บริหาร',
     positions: DEPARTMENTS[id].positions.filter(p => APPLY_POSITIONS.includes(p)).map(p => ({
       id: p, th: positionTh({ position: p, department: id }), en: POSITIONS[p].en, duty: POSITIONS[p].duty || null, open: isMulti(p) || !taken.has(p)
@@ -3448,9 +3666,10 @@ app.post('/api/applications', requireAuth, async (req, res) => {
     const b = req.body || {};
     const department = String(b.department || '');
     if (!DEPARTMENTS[department]) throw new HttpError(400, 'เลือกแผนกที่ต้องการสมัคร');
+    if (!APPLY_DEPTS.includes(department)) throw new HttpError(403, EXEC_CLOSED_MSG);
     const position = String(b.position || 'staff');
     if (!APPLY_POSITIONS.includes(position) || !DEPARTMENTS[department].positions.includes(position)) throw new HttpError(400, 'เลือกตำแหน่งที่ต้องการสมัคร');
-    if (!isMulti(position) && (await allStaff()).some(m => m.position === position)) throw new HttpError(409, 'ตำแหน่งนี้มีคนดำรงอยู่แล้ว');
+    if (!isMulti(position) && takenSeats(await allStaff()).has(position)) throw new HttpError(409, 'ตำแหน่งนี้มีคนดำรงอยู่แล้ว');
     const fullName = cleanText(b.fullName, 60);
     if (fullName.length < 2) throw new HttpError(400, 'กรอกชื่อ-นามสกุล หรือชื่อเล่น');
     const age = b.age === '' || b.age == null ? null : Number(b.age);

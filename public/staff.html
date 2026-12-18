@@ -85,6 +85,8 @@
   const clock = s => { s = Math.max(0, Math.floor(s)); return [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map(n => String(n).padStart(2, '0')).join(':'); };
   const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
   const byId = id => members.find(m => m.userId === id);
+  // "position · ควบ other positions" for a staff card (main seat first, then concurrent ones).
+  const seatLine = m => [m.positionTh || '', ...(m.extras || []).map(x => 'ควบ' + x.positionTh)].filter(Boolean).join(' · ');
   const deptTh = id => (me.departments.find(d => d.id === id) || {}).th || '';
   const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('wx-' + k)) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('wx-' + k, JSON.stringify(v)); } catch (e) {} } };
 
@@ -153,7 +155,7 @@
           <div class="dd">
             <button class="user-btn" data-dd aria-expanded="false">${avatar(me.staff.name, me.staff.avatarUrl, 'sm')}<span class="hide-s">${esc(me.staff.name)}</span>${ic('chevron', 'chev')}</button>
             <div class="dd-menu right">
-              <div class="dd-head">${avatar(me.staff.name, me.staff.avatarUrl)}<div><b>${esc(me.staff.name)}</b><small>${esc(me.staff.positionTh || '')}</small></div></div>
+              <div class="dd-head">${avatar(me.staff.name, me.staff.avatarUrl)}<div><b>${esc(me.staff.name)}</b><small>${esc(seatLine(me.staff))}</small></div></div>
               <a href="/account">${ic('user')}บัญชีของฉัน</a>
               <a href="/team">${ic('tree')}แผนผังองค์กร</a>
               <a href="/shop">${ic('store')}ร้านค้า</a>
@@ -245,7 +247,7 @@
   function greeting() { const h = new Date().getHours(); return h < 12 ? 'อรุณสวัสดิ์' : h < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'; }
   async function showHome() {
     view = 'home'; markNav('home');
-    setHead(`${greeting()}, ${esc(me.staff.name)}`, `${me.staff.positionTh || ''} · ${new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`,
+    setHead(`${greeting()}, ${esc(me.staff.name)}`, `${esc(seatLine(me.staff))} · ${new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`,
       `<button class="btn btn-white" id="hNew">${ic('plus')}ส่งงานใหม่</button>`);
     $('#hNew').addEventListener('click', newSubmission);
     $('#vBody').innerHTML = `<div class="dash"><div class="skel" style="height:170px"></div><div class="skel" style="height:170px"></div><div class="skel" style="height:170px"></div></div>`;
@@ -652,7 +654,7 @@
   }
   async function showApps() {
     view = 'apps'; markNav('apps');
-    setHead('ใบสมัครงาน', `${me.manageWing ? `ผู้สมัครแผนก${me.manageWingTh}และหน่วยส่วนกลาง` : me.manageDepartment ? 'ผู้สมัครแผนกของคุณ' : 'ผู้สมัครทุกแผนก'} · รับเข้าทำงานแล้วระบบจะแต่งตั้งเป็นพนักงานของแผนกให้ทันที`,
+    setHead('ใบสมัครงาน', `${me.appScopeTh ? `ผู้สมัคร${esc(me.appScopeTh)}` : me.manageWing ? `ผู้สมัครแผนก${me.manageWingTh}และหน่วยส่วนกลาง` : me.manageDepartment ? 'ผู้สมัครแผนกของคุณ' : 'ผู้สมัครทุกแผนก'} · รับเข้าทำงานแล้วระบบจะแต่งตั้งเป็นพนักงานของแผนกให้ทันที`,
       `<a class="btn" href="/apply" target="_blank" rel="noopener">${ic('link')}เปิดหน้าสมัครงาน</a>`);
     $('#vBody').innerHTML = `
       <div class="toolbar">
@@ -882,10 +884,9 @@
 
   // ---------- manage positions ----------
   let mQuery = '', mDept = '';
-  const rankOf = id => (me.positions.find(p => p.id === id) || {}).rank ?? 99;
   function showManage() {
     view = 'manage'; markNav('manage');
-    setHead('จัดการตำแหน่ง', me.canManage ? 'แต่งตั้ง ย้าย ปลด หรือเลื่อนขั้นพนักงาน' : 'เลื่อนขั้นเด็กฝึกงานเป็นพนักงาน หรือลดขั้น', me.canManage ? `<button class="btn btn-white" id="appointBtn">${ic('plus')}แต่งตั้งพนักงาน</button>` : '');
+    setHead('จัดการตำแหน่ง', me.canManage ? 'แต่งตั้ง ย้าย ปลด เลื่อนขั้น หรือให้ตำแหน่งควบ' : 'เลื่อนขั้นเด็กฝึกงานเป็นพนักงาน หรือลดขั้น', me.canManage ? `<button class="btn btn-white" id="appointBtn">${ic('plus')}แต่งตั้งพนักงาน</button>` : '');
     $('#appointBtn')?.addEventListener('click', () => appoint());
     $('#vBody').innerHTML = `
       <div class="toolbar">
@@ -893,7 +894,7 @@
         <select id="mDept" class="select-sm" aria-label="แผนก"><option value="">ทุกแผนก</option>${me.departments.map(d => `<option value="${d.id}">${esc(d.th)}</option>`).join('')}</select>
       </div>
       <div id="mList"></div>
-      <p class="muted small rules">ประธานกรรมการบริหารและเจ้าของเว็บแต่งตั้งได้ทุกตำแหน่ง · <b>แผนกบริหารทุกตำแหน่ง แต่งตั้ง ย้าย หรือปลดได้โดยประธานหรือเจ้าของเว็บเท่านั้น</b> · <b>รองประธานฝ่ายซ้ายดูแลแผนกฝ่ายซ้าย รองประธานฝ่ายขวาดูแลแผนกฝ่ายขวา</b> ส่วนหน่วยส่วนกลาง (เลขานุการ STP ตรวจสอบ) ดูแลได้ทั้งสองคน · รองประธานและหัวหน้าแผนก HR แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนก/หน่วยอื่นจัดการได้เฉพาะคนในแผนกตัวเอง · <b>ผู้บริหาร (ประธาน รองประธาน และตำแหน่งในแผนกบริหาร) เลื่อนขั้นเด็กฝึกงานเป็นพนักงาน หรือลดขั้นได้ทันที</b> · ตำแหน่งหัวหน้ามีได้ตำแหน่งละ 1 คน</p>`;
+      <p class="muted small rules">ประธานกรรมการบริหารและเจ้าของเว็บแต่งตั้งได้ทุกตำแหน่ง · <b>แผนกบริหารทุกตำแหน่ง แต่งตั้ง ย้าย หรือปลดได้โดยประธานหรือเจ้าของเว็บเท่านั้น</b> · <b>รองประธานฝ่ายซ้ายดูแลแผนกฝ่ายซ้าย รองประธานฝ่ายขวาดูแลแผนกฝ่ายขวา</b> ส่วนหน่วยส่วนกลาง (เลขานุการ STP ตรวจสอบ) ดูแลได้ทั้งสองคน · รองประธานและหัวหน้าแผนก HR แต่งตั้งได้เฉพาะตำแหน่งที่ต่ำกว่าตัวเอง · หัวหน้าแผนก/หน่วยอื่นจัดการได้เฉพาะคนในแผนกตัวเอง · <b>ผู้บริหาร (ประธาน รองประธาน และตำแหน่งในแผนกบริหาร) เลื่อนขั้นเด็กฝึกงานเป็นพนักงาน หรือลดขั้นได้ทันที</b> · ตำแหน่งหัวหน้ามีได้ตำแหน่งละ 1 คน · <b>ตำแหน่งควบ:</b> พนักงานหนึ่งคนถือตำแหน่งเพิ่มได้สูงสุด ${me.maxExtras || 3} ตำแหน่งนอกจากตำแหน่งหลัก และได้สิทธิ์ของทุกตำแหน่งที่ถือ ให้หรือยกเลิกได้ตามกฎเดียวกับการแต่งตั้ง (ตำแหน่งประธานควบไม่ได้) · ตำแหน่งผู้บริหารไม่เปิดรับสมัคร แต่งตั้งจากหน้านี้เท่านั้น</p>`;
     $('#mDept').value = mDept;
     $('#mQ').addEventListener('input', e => { mQuery = e.target.value; renderMemberList(); });
     $('#mDept').addEventListener('change', e => { mDept = e.target.value; renderMemberList(); });
@@ -903,36 +904,59 @@
     if (view !== 'manage') return;
     const q = mQuery.trim().toLowerCase();
     const groups = [...me.departments.map(d => [d.id, d.th]), [null, 'ไม่มีแผนก']];
+    const hit = m => !q || `${m.name} ${m.positionTh} ${m.title || ''} ${(m.extras || []).map(x => x.positionTh).join(' ')}`.toLowerCase().includes(q);
     const html = groups.filter(([id]) => !mDept || id === mDept).map(([id, th]) => {
-      const list = members.filter(m => (m.department || null) === id && (!q || `${m.name} ${m.positionTh} ${m.title || ''}`.toLowerCase().includes(q)));
-      return list.length ? `<section class="card m-group"><div class="card-h"><h2>${esc(th)}</h2><span class="muted mono">${list.length}</span></div>` + list.map(m => `
-        <div class="m-row">${avatar(m.name, m.avatarUrl)}
-          <div class="grow"><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small></div>
-          <small class="muted hide-s">ตั้งแต่ ${new Date(m.since).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</small>
-          ${m.position === 'intern' ? '<span class="pill intern-pill">ฝึกงาน</span>' : ''}
-          ${m.userId === me.staff.userId ? '<span class="pill">คุณ</span>' : levelBtn(m) + (mayTouch(m) ? `<div class="dd"><button class="icon-btn" data-dd aria-label="ตัวเลือก">${ic('more')}</button>
-            <div class="dd-menu right"><button type="button" data-move="${m.userId}">${ic('users')}ย้าย / เปลี่ยนตำแหน่ง</button><button type="button" class="danger" data-remove="${m.userId}">${ic('x')}ปลดออก</button></div></div>` : '')}
-        </div>`).join('') + '</section>' : '';
+      const list = members.filter(m => (m.department || null) === id && hit(m));
+      // People holding a concurrent seat in this department (their main seat is listed in its own department).
+      const cc = id ? members.flatMap(m => (m.extras || []).filter(x => x.department === id).map(x => ({ m, x }))).filter(({ m }) => hit(m)) : [];
+      const n = list.length + cc.length;
+      return n ? `<section class="card m-group"><div class="card-h"><h2>${esc(th)}</h2><span class="muted mono">${n}</span></div>` + list.map(memberRow).join('') + cc.map(ccRow).join('') + '</section>' : '';
     }).join('');
     $('#mList').innerHTML = html || emptyState('users', members.length ? 'ไม่พบพนักงาน' : 'ยังไม่มีพนักงาน', members.length ? 'ลองเปลี่ยนคำค้นหรือแผนก' : 'เริ่มจากแต่งตั้งประธานบริษัท');
     $$('[data-move]').forEach(b => b.addEventListener('click', () => appoint(byId(b.dataset.move))));
+    $$('[data-extra]').forEach(b => b.addEventListener('click', () => addExtra(byId(b.dataset.extra))));
     $$('[data-level]').forEach(b => b.addEventListener('click', () => changeLevel(byId(b.dataset.level), b.dataset.to, b)));
+    $$('[data-unextra]').forEach(b => b.addEventListener('click', () => {
+      const m = byId(b.dataset.unextra), x = (m?.extras || []).find(e => String(e.id) === b.dataset.id);
+      if (m && x) removeExtra(m, x, b);
+    }));
     $$('[data-remove]').forEach(b => b.addEventListener('click', async () => {
       const m = byId(b.dataset.remove);
-      if (!await confirmModal('ปลดออกจากตำแหน่ง', `ปลด ${m.name} (${m.positionTh}) ออกจากการเป็นพนักงาน? เขาจะเข้าหน้าพนักงานไม่ได้อีก`, 'ปลดออก')) return;
+      const extra = m.extras?.length ? ` และตำแหน่งควบทั้งหมด (${m.extras.map(x => x.positionTh).join(', ')})` : '';
+      if (!await confirmModal('ปลดออกจากตำแหน่ง', `ปลด ${m.name} (${m.positionTh})${extra} ออกจากการเป็นพนักงาน? เขาจะเข้าหน้าพนักงานไม่ได้อีก`, 'ปลดออก')) return;
       try { await api(`/api/staff/members/${m.userId}`, { method: 'DELETE' }); await reloadMembers(); renderMemberList(); toast(`ปลด ${m.name} แล้ว`); }
       catch (err) { toast(err.message); }
     }));
   }
-  // Promote an intern to staff or move staff back to intern (executives; executive-department people: top only;
-  // a vice president only inside their wing and the central units).
-  const myRankNow = () => me.owner ? 0 : rankOf(me.staff.position);
-  const inMyScope = (list, m) => !list || list.includes(m.department);
-  const mayLevel = m => me.canPromote && ['staff', 'intern'].includes(m.position) && (m.department !== 'exec' || me.canAppointExec) && inMyScope(me.wingDepartments, m);
-  // Move / remove: the president and owner anyone; others only people below them, outside the executive department,
-  // inside their wing (vice presidents) or department (heads).
-  const mayTouch = m => me.canManage && (myRankNow() <= 1 || (m.department !== 'exec' && rankOf(m.position) > myRankNow() && inMyScope(me.manageDepartments, m)));
-  const levelBtn = m => !mayLevel(m) ? '' : m.position === 'intern'
+  // A member under their main department: concurrent seats as chips under the name, actions on the right.
+  function memberRow(m) {
+    const can = m.can || {}, self = m.userId === me.staff.userId;
+    const chips = (m.extras || []).length ? `<div class="cc-chips">${m.extras.map(x => `<span class="cc-chip">ควบ ${esc(x.positionTh)}${can.extras?.[x.id] ? `<button type="button" data-unextra="${m.userId}" data-id="${x.id}" aria-label="ยกเลิกตำแหน่งควบ ${esc(x.positionTh)}" title="ยกเลิกตำแหน่งควบ">${ic('x', 'xs')}</button>` : ''}</span>`).join('')}</div>` : '';
+    const menu = [
+      can.move ? `<button type="button" data-move="${m.userId}">${ic('users')}ย้าย / เปลี่ยนตำแหน่งหลัก</button>` : '',
+      can.extra ? `<button type="button" data-extra="${m.userId}">${ic('plus')}เพิ่มตำแหน่งควบ</button>` : '',
+      can.remove ? `<button type="button" class="danger" data-remove="${m.userId}">${ic('x')}ปลดออก</button>` : ''
+    ].join('');
+    return `
+        <div class="m-row">${avatar(m.name, m.avatarUrl)}
+          <div class="grow"><b>${esc(m.name)}</b><small>${esc(m.positionTh)}${m.title ? ' · ' + esc(m.title) : ''}</small>${chips}</div>
+          <small class="muted hide-s">ตั้งแต่ ${new Date(m.since).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</small>
+          ${m.position === 'intern' ? '<span class="pill intern-pill">ฝึกงาน</span>' : ''}
+          ${self ? '<span class="pill">คุณ</span>' : levelBtn(m)}
+          ${menu ? `<div class="dd"><button class="icon-btn" data-dd aria-label="ตัวเลือก">${ic('more')}</button><div class="dd-menu right">${menu}</div></div>` : ''}
+        </div>`;
+  }
+  // A concurrent seat listed under its own department.
+  function ccRow({ m, x }) {
+    const may = m.can?.extras?.[x.id];
+    return `
+        <div class="m-row cc-row">${avatar(m.name, m.avatarUrl)}
+          <div class="grow"><b>${esc(m.name)}</b><small>${esc(x.positionTh)} · ตำแหน่งหลัก: ${esc(m.positionTh)}</small></div>
+          <span class="pill cc-pill">ควบ</span>
+          ${may ? `<button class="btn btn-sm" data-unextra="${m.userId}" data-id="${x.id}">${ic('x', 'xs')}ยกเลิก</button>` : ''}
+        </div>`;
+  }
+  const levelBtn = m => !m.can?.level ? '' : m.position === 'intern'
     ? `<button class="btn btn-sm btn-white" data-level="${m.userId}" data-to="staff">${ic('check', 'xs')}เลื่อนเป็นพนักงาน</button>`
     : `<button class="btn btn-sm" data-level="${m.userId}" data-to="intern">ลดเป็นเด็กฝึกงาน</button>`;
   async function changeLevel(m, to, btn) {
@@ -945,32 +969,33 @@
       toast(up ? `🎉 เลื่อน ${r.member.name} เป็น${r.member.positionTh}แล้ว` : `ปรับ ${r.member.name} เป็น${r.member.positionTh}แล้ว`);
     } catch (err) { btn.disabled = false; toast(err.message); }
   }
+  const posTh = (dept, id) => id === 'staff' || id === 'intern' ? (id === 'staff' ? 'พนักงาน' : 'เด็กฝึกงาน') + deptTh(dept) : (me.positions.find(p => p.id === id) || {}).th;
+  // Department → positions this person may put someone into, from the API (main or concurrent seat).
+  const appointable = () => me.appointable || {};
+  // Department, then a position of that department. opts.pick filters the positions (concurrent seats).
+  function seatChoice(form, depts, opts) {
+    const renderPos = () => {
+      const d = depts.find(x => x.id === form.dept.value);
+      const ps = d ? d.positions : [];
+      $('#posChoice').innerHTML = ps.map(p => `<label><input type="radio" name="pos" value="${p}" required><span>${esc(posTh(d.id, p))}</span></label>`).join('') || '<small class="muted">เลือกแผนกก่อน</small>';
+      if (ps.length === 1) form.pos.checked = true;
+      const cur = opts.current && opts.current.department === d?.id && form.querySelector(`input[name="pos"][value="${opts.current.position}"]`); if (cur) cur.checked = true;
+    };
+    $$('input[name="dept"]', form).forEach(r => r.addEventListener('change', renderPos));
+    const curDept = opts.current && form.querySelector(`input[name="dept"][value="${opts.current.department}"]`);
+    if (curDept) { curDept.checked = true; renderPos(); } else if (depts.length === 1) { form.dept.checked = true; renderPos(); }
+  }
   function appoint(member) {
-    const own = me.manageDepartment;
-    const myRank = me.owner ? 0 : rankOf(me.staff.position);
-    const top = myRank <= 1;
-    const posTh = (dept, id) => id === 'staff' || id === 'intern' ? (id === 'staff' ? 'พนักงาน' : 'เด็กฝึกงาน') + deptTh(dept) : (me.positions.find(p => p.id === id) || {}).th;
-    const depts = me.departments.filter(d => !own || d.id === own).filter(d => !me.manageDepartments || d.id === 'exec' || me.manageDepartments.includes(d.id))
-      .filter(d => top || d.id !== 'exec').filter(d => top || d.positions.some(p => rankOf(p) > myRank));
-    openModal({ title: member ? `ย้าย / เปลี่ยนตำแหน่ง: ${member.name}` : 'แต่งตั้งพนักงาน', submit: 'บันทึก',
+    const depts = me.departments.filter(d => appointable()[d.id]).map(d => ({ ...d, positions: appointable()[d.id] }));
+    openModal({ title: member ? `ย้าย / เปลี่ยนตำแหน่งหลัก: ${member.name}` : 'แต่งตั้งพนักงาน', submit: 'บันทึก',
       body: `
-        ${member ? `<div class="who-card">${avatar(member.name, member.avatarUrl)}<div><b>${esc(member.name)}</b><small>ตอนนี้: ${esc(member.positionTh)}</small></div></div><input type="hidden" name="user" value="${esc(member.userId)}">`
+        ${member ? `<div class="who-card">${avatar(member.name, member.avatarUrl)}<div><b>${esc(member.name)}</b><small>ตอนนี้: ${esc(seatLine(member))}</small></div></div><input type="hidden" name="user" value="${esc(member.userId)}">`
           : `<label class="field"><span>ผู้ใช้ <i>*</i></span><input name="user" required autocomplete="off" placeholder="อีเมล รหัสลูกค้า C-XXXXXXXX หรือ Discord ID / @แท็ก"><small>ผู้ใช้ต้องสมัครสมาชิกเว็บไซต์ก่อน · ใส่ Discord ID หรือ &lt;@ID&gt; ได้ถ้าเขาล็อกอินด้วย Discord</small></label>`}
         <div class="field"><span>1. แผนก <i>*</i></span><div class="choice" id="deptChoice">${depts.map(d => `<label><input type="radio" name="dept" value="${d.id}" required><span>${esc(d.th)}</span></label>`).join('')}</div></div>
         <div class="field"><span>2. ตำแหน่ง <i>*</i></span><div class="choice" id="posChoice"><small class="muted">เลือกแผนกก่อน</small></div></div>
-        <label class="field"><span>ตำแหน่งย่อย (ไม่บังคับ)</span><input name="title" maxlength="60" placeholder="เช่น นักพัฒนาแอดออน" value="${esc(member?.title || '')}"></label>`,
-      onOpen: form => {
-        const renderPos = () => {
-          const d = me.departments.find(x => x.id === form.dept.value);
-          const ps = d ? d.positions.filter(p => top || rankOf(p) > myRank) : [];
-          $('#posChoice').innerHTML = ps.map(p => `<label><input type="radio" name="pos" value="${p}" required><span>${esc(posTh(d.id, p))}</span></label>`).join('') || '<small class="muted">เลือกแผนกก่อน</small>';
-          if (ps.length === 1) form.pos.checked = true;
-          const cur = member && member.department === d?.id && form.querySelector(`input[name="pos"][value="${member.position}"]`); if (cur) cur.checked = true;
-        };
-        $$('input[name="dept"]', form).forEach(r => r.addEventListener('change', renderPos));
-        const curDept = member && form.querySelector(`input[name="dept"][value="${member.department}"]`);
-        if (curDept) { curDept.checked = true; renderPos(); } else if (depts.length === 1) { form.dept.checked = true; renderPos(); }
-      },
+        <label class="field"><span>ตำแหน่งย่อย (ไม่บังคับ)</span><input name="title" maxlength="60" placeholder="เช่น นักพัฒนาแอดออน" value="${esc(member?.title || '')}"></label>
+        ${member?.extras?.length ? `<p class="muted small" style="margin:0">${ic('bell', 'xs')} ตำแหน่งควบยังอยู่เหมือนเดิม ถ้าตำแหน่งใหม่ซ้ำกับตำแหน่งควบ ระบบจะยกเลิกตำแหน่งควบนั้นให้</p>` : ''}`,
+      onOpen: form => seatChoice(form, depts, { current: member }),
       onSubmit: async (form, setMsg) => {
         const pos = form.querySelector('input[name="pos"]:checked')?.value;
         if (!pos) { setMsg('เลือกตำแหน่ง', 'err'); return false; }
@@ -978,6 +1003,36 @@
         await reloadMembers(); renderMemberList();
         toast(`แต่งตั้ง ${r.member.name} เป็น${r.member.positionTh}แล้ว`);
       } });
+  }
+  // Concurrent seat: positions the caller may give, minus the president's, the person's own seats, seats
+  // someone already holds, and a second staff/intern seat in a department where the person has one.
+  function addExtra(member) {
+    const seats = [{ position: member.position, department: member.department }, ...(member.extras || [])];
+    const taken = new Set(members.flatMap(m => [m.position, ...(m.extras || []).map(x => x.position)]).filter(p => !['staff', 'intern'].includes(p)));
+    const multiIn = new Set(seats.filter(x => ['staff', 'intern'].includes(x.position)).map(x => x.department));
+    const depts = me.departments.map(d => ({ ...d, positions: (appointable()[d.id] || []).filter(p => p !== 'president'
+      && (['staff', 'intern'].includes(p) ? !multiIn.has(d.id) : !taken.has(p))) })).filter(d => d.positions.length);
+    if (!depts.length) { toast('ไม่มีตำแหน่งว่างที่คุณให้ควบได้'); return; }
+    openModal({ title: `เพิ่มตำแหน่งควบ: ${member.name}`, submit: 'เพิ่มตำแหน่งควบ',
+      body: `
+        <div class="who-card">${avatar(member.name, member.avatarUrl)}<div><b>${esc(member.name)}</b><small>ตอนนี้: ${esc(seatLine(member))}</small></div></div>
+        <div class="field"><span>1. แผนก <i>*</i></span><div class="choice" id="deptChoice">${depts.map(d => `<label><input type="radio" name="dept" value="${d.id}" required><span>${esc(d.th)}</span></label>`).join('')}</div></div>
+        <div class="field"><span>2. ตำแหน่งที่ควบ <i>*</i></span><div class="choice" id="posChoice"><small class="muted">เลือกแผนกก่อน</small></div></div>
+        <p class="muted small" style="margin:0">${ic('bell', 'xs')} ตำแหน่งหลักไม่เปลี่ยน · ได้สิทธิ์ของตำแหน่งที่ควบเพิ่ม · ควบได้สูงสุด ${me.maxExtras || 3} ตำแหน่ง</p>`,
+      onOpen: form => seatChoice(form, depts, {}),
+      onSubmit: async (form, setMsg) => {
+        const pos = form.querySelector('input[name="pos"]:checked')?.value;
+        if (!pos) { setMsg('เลือกตำแหน่ง', 'err'); return false; }
+        const r = await api(`/api/staff/members/${member.userId}/extras`, { method: 'POST', body: JSON.stringify({ department: form.querySelector('input[name="dept"]:checked').value, position: pos }) });
+        await reloadMembers(); renderMemberList();
+        toast(`${r.member.name} ควบตำแหน่ง${r.extra.positionTh}แล้ว`);
+      } });
+  }
+  async function removeExtra(m, x, btn) {
+    if (!await confirmModal('ยกเลิกตำแหน่งควบ', `ยกเลิกตำแหน่งควบ ${x.positionTh} ของ ${m.name}? ตำแหน่งหลัก (${m.positionTh}) ยังอยู่เหมือนเดิม`, 'ยกเลิกตำแหน่งควบ')) return;
+    btn.disabled = true;
+    try { await api(`/api/staff/members/${m.userId}/extras/${x.id}`, { method: 'DELETE' }); await reloadMembers(); renderMemberList(); toast(`ยกเลิกตำแหน่งควบ ${x.positionTh} ของ ${m.name} แล้ว`); }
+    catch (err) { btn.disabled = false; toast(err.message); }
   }
   async function reloadMembers() { members = (await api('/api/staff/members')).members; }
 

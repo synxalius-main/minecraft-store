@@ -58,7 +58,6 @@
   const { sb, $, esc, storeApi } = App;
   // [name, what the department does, wing]
   const DEPT_INFO = {
-    exec: ['แผนกบริหาร', 'ดูแลภาพรวมบริษัท ตรวจงาน วางแผน และประสานงานทุกแผนก', 'ผู้บริหาร'],
     hr: ['แผนก HR', 'รับสมัคร ดูแลพนักงาน เวลาทำงาน และกิจกรรมในบริษัท', 'ฝ่ายซ้าย'],
     story: ['แผนกสตอรี่', 'เขียนเนื้อเรื่อง ตัวละคร และโลกของเกมและแมพ', 'ฝ่ายซ้าย'],
     creative: ['แผนก Creative Ideas', 'คิดไอเดีย กิจกรรม และคอนเทนต์ใหม่ ๆ ให้บริษัท', 'ฝ่ายซ้าย'],
@@ -117,6 +116,7 @@
     return `
       <form class="box app-form" id="appForm" novalidate>
         <h2>1. เลือกแผนก</h2>
+        <p class="note exec-closed">ตำแหน่งผู้บริหาร (ประธาน รองประธาน และแผนกบริหาร) ไม่เปิดรับสมัคร — ได้รับการแต่งตั้งผ่านการจัดการตำแหน่งเท่านั้น</p>
         ${Object.entries(groupByWing(data.departments)).map(([w, list]) => `<p class="wing-label">${esc(w)}</p>
         <div class="dept-pick">${list.map(d => `
           <label class="dept-opt"><input type="radio" name="department" value="${d.id}" ${d.id === 'game_dev' ? 'checked' : ''}>
@@ -124,7 +124,6 @@
         </div>`).join('')}
         <h2 style="margin-top:32px">2. เลือกตำแหน่ง</h2>
         <div class="pos-pick" id="posPick"></div>
-        <p class="note" id="posNote"></p>
         <h2 style="margin-top:32px">3. ข้อมูลผู้สมัคร</h2>
         <div class="f-grid">
           <label class="f"><span>ชื่อ-นามสกุล หรือชื่อเล่น <i>*</i></span><input name="fullName" maxlength="60" required value="${esc(data.name || '')}"></label>
@@ -220,7 +219,6 @@
         <span><b>${esc(p.th)}</b><small>${esc(p.open ? (p.duty || (p.id === 'staff' ? 'ทำงานร่วมกับทีมในแผนกนี้' : p.id === 'intern' ? 'เริ่มจากฝึกงาน ผู้บริหารพิจารณาเลื่อนขั้นเป็นพนักงานได้' : p.en)) : 'มีผู้ดำรงตำแหน่งแล้ว')}</small></span></label>`).join('');
     const pick = d.positions.find(p => p.id === prev && p.open) || d.positions.find(p => p.id === 'staff');
     const el = pick && f.querySelector(`input[name="position"][value="${pick.id}"]`); if (el) el.checked = true;
-    $('#posNote').textContent = d.execOnly ? 'ตำแหน่งฝ่ายบริหารต้องได้รับการแต่งตั้งจากประธานหรือเจ้าของเว็บเท่านั้น ใบสมัครจะถูกส่งให้ประธานพิจารณา' : '';
   }
 
   function bind() {
@@ -261,7 +259,8 @@
         <section class="box apply-login"><h2>เข้าสู่ระบบก่อนสมัคร</h2>
         <p class="muted" style="margin:0 0 20px">ใช้บัญชีเดียวกับร้านค้า สมัครด้วย Discord หรืออีเมลได้ภายในไม่ถึงนาที แล้วกลับมากรอกใบสมัครที่หน้านี้</p>
         <a class="btn btn-white" href="/login?next=/apply" data-icon="discord">เข้าสู่ระบบเพื่อสมัครงาน</a></section>
-        ${Object.entries(groupByWing(Object.entries(DEPT_INFO).map(([id]) => ({ id })))).map(([w, list]) => `<p class="wing-label">${esc(w)}</p><div class="dept-pick">${list.map(({ id }) => `<div class="dept-opt static"><span><b>${esc(DEPT_INFO[id][0])}</b><small>${esc(DEPT_INFO[id][1])}</small></span></div>`).join('')}</div>`).join('')}`;
+        <p class="note exec-closed">ตำแหน่งผู้บริหาร (ประธาน รองประธาน และแผนกบริหาร) ไม่เปิดรับสมัคร — ได้รับการแต่งตั้งผ่านการจัดการตำแหน่งเท่านั้น</p>
+        ${Object.entries(groupByWing(Object.keys(DEPT_INFO).filter(id => id !== 'exec').map(id => ({ id })))).map(([w, list]) => `<p class="wing-label">${esc(w)}</p><div class="dept-pick">${list.map(({ id }) => `<div class="dept-opt static"><span><b>${esc(DEPT_INFO[id][0])}</b><small>${esc(DEPT_INFO[id][1])}</small></span></div>`).join('')}</div>`).join('')}`;
       App.fillIcons($('#app'));
       return;
     }
