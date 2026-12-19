@@ -3119,21 +3119,31 @@ app.post('/api/staff/leaves/:id/:action', requireAuth, requireStaff, async (req,
 });
 
 // ---------- meetings (opened by the executive department; everyone is told in #general and by push) ----------
-const MEETING_COLS = 'id, title, agenda, starts_at, status, created_by, creator_name, created_at, started_at, ended_at, remind_notified, start_notified';
+const MEETING_COLS = 'id, title, agenda, starts_at, status, created_by, creator_name, created_at, started_at, ended_at, remind_notified, start_notified, kind, join_url';
+// Two kinds: a staff meeting (staff only) and a server meeting, open to staff and players, shown on the home page.
+const MEETING_KIND = { staff: 'ประชุมพนักงาน', server: 'ประชุมเซิร์ฟ' };
+const meetKind = (m) => m?.kind === 'server' ? 'server' : 'staff';
+const JOIN_URL_RE = /^https:\/\/[^\s<>"']{4,490}$/;
 const MEETING_MAX_HOURS = 6; // a live meeting nobody ended closes itself after this long
 const MEETING_TH = { scheduled: 'นัดไว้', live: 'กำลังประชุม', ended: 'จบแล้ว', cancelled: 'ยกเลิก' };
 const meetingOut = (m) => ({
   id: m.id, title: m.title, agenda: m.agenda, startsAt: m.starts_at, status: m.status, statusTh: MEETING_TH[m.status],
-  host: m.creator_name, hostId: m.created_by, createdAt: m.created_at, startedAt: m.started_at, endedAt: m.ended_at
+  host: m.creator_name, hostId: m.created_by, createdAt: m.created_at, startedAt: m.started_at, endedAt: m.ended_at,
+  kind: meetKind(m), kindTh: MEETING_KIND[meetKind(m)], joinUrl: m.join_url || null
 });
+// What anyone may see of a server meeting (no ids of people).
+const publicMeetingOut = (m) => ({ id: m.id, title: m.title, agenda: m.agenda, startsAt: m.starts_at, startedAt: m.started_at, status: m.status,
+  statusTh: MEETING_TH[m.status], host: m.creator_name, joinUrl: m.join_url || null });
 const fmtThai = (iso) => new Date(iso).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short' });
-let liveCache = { at: 0, value: null };
-async function liveMeeting(fresh = false) {
-  if (!fresh && Date.now() - liveCache.at < 5000) return liveCache.value;
-  const { data, error } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('status', 'live').order('started_at', { ascending: false }).limit(1);
-  if (error) throw error;
-  liveCache = { at: Date.now(), value: data?.[0] || null };
-  return liveCache.value;
+// One live meeting of each kind at a time: a staff meeting and a server meeting may run together.
+let liveCache = { at: 0, value: [] };
+async function liveMeeting(fresh = false, kind = 'staff') {
+  if (fresh || Date.now() - liveCache.at >= 5000) {
+    const { data, error } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('status', 'live').order('started_at', { ascending: false }).limit(10);
+    if (error) throw error;
+    liveCache = { at: Date.now(), value: data || [] };
+  }
+  return liveCache.value.find(m => meetKind(m) === kind) || null;
 }
 // Everyone who should hear about a meeting: all staff and the owner.
 async function meetingAudience() {
@@ -3144,11 +3154,12 @@ async function meetingAudience() {
 async function announceMeeting(m, kind) {
   const when = fmtThai(m.starts_at);
   if (kind === 'ended') return;
+  const srv = meetKind(m) === 'server' ? 'ประชุมเซิร์ฟ' : 'ประชุม';
   const push = {
-    scheduled: { title: '📅 นัดประชุมใหม่', body: `${m.title}\n${when}` },
-    reminder: { title: '⏰ ใกล้ถึงเวลาประชุม', body: `${m.title} เริ่ม ${when}` },
-    live: { title: '🔴 เริ่มประชุมแล้ว', body: `${m.title}\nแตะเพื่อดูรายละเอียด` },
-    cancelled: { title: 'ยกเลิกการประชุม', body: m.title }
+    scheduled: { title: `📅 นัด${srv}ใหม่`, body: `${m.title}\n${when}` },
+    reminder: { title: `⏰ ใกล้ถึงเวลา${srv}`, body: `${m.title} เริ่ม ${when}` },
+    live: { title: `🔴 เริ่ม${srv}แล้ว`, body: `${m.title}\nแตะเพื่อดูรายละเอียด` },
+    cancelled: { title: `ยกเลิก${srv}`, body: m.title }
   }[kind];
   const ids = await meetingAudience();
   await Promise.allSettled([...ids.map(id => sendPush(id, { ...push, url: '/staff#meetings', tag: `meeting-${m.id}` })), discord.meeting(m, kind)]);
@@ -3188,6 +3199,18 @@ async function meetingById(id) {
   return data;
 }
 
+// Server meetings anyone can see (the home page): live ones and the next ones in the coming 60 days.
+app.get('/api/meetings/server', async (req, res) => {
+  try {
+    const until = new Date(Date.now() + 60 * 86400e3).toISOString();
+    const { data, error } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('kind', 'server').in('status', ['scheduled', 'live'])
+      .lte('starts_at', until).order('starts_at', { ascending: true }).limit(6);
+    if (error) throw error;
+    res.set('Cache-Control', 'public, max-age=20, stale-while-revalidate=40');
+    res.json({ now: new Date().toISOString(), meetings: (data || []).map(publicMeetingOut) });
+  } catch (error) { sendError(res, error, 'Could not load meetings.'); }
+});
+
 app.get('/api/staff/meetings', requireAuth, requireStaff, async (req, res) => {
   try {
     await meetingTick().catch(e => console.error('meeting tick:', e.message));
@@ -3218,9 +3241,13 @@ app.post('/api/staff/meetings', requireAuth, requireStaff, async (req, res) => {
       if (t > Date.now() + 90 * 86400e3) throw new HttpError(400, 'นัดล่วงหน้าได้ไม่เกิน 90 วัน');
       startsAt = new Date(t);
     }
-    if (startNow && await liveMeeting(true)) throw new HttpError(409, 'มีการประชุมที่กำลังดำเนินอยู่ จบการประชุมนั้นก่อน');
+    const kind = req.body.kind === 'server' ? 'server' : 'staff';
+    const joinUrl = String(req.body.joinUrl || '').trim();
+    if (joinUrl && !JOIN_URL_RE.test(joinUrl)) throw new HttpError(400, 'ลิงก์ห้องประชุมต้องขึ้นต้นด้วย https:// เช่น ลิงก์ห้องเสียงใน Discord');
+    if (kind === 'server' && !joinUrl) throw new HttpError(400, 'ประชุมเซิร์ฟต้องมีลิงก์ห้องประชุม ให้ผู้เล่นกดเข้าร่วมได้ (เช่น ลิงก์ห้องเสียงหรือ Stage ใน Discord)');
+    if (startNow && await liveMeeting(true, kind)) throw new HttpError(409, `มี${MEETING_KIND[kind]}ที่กำลังดำเนินอยู่ จบการประชุมนั้นก่อน`);
     const row = { title, agenda, starts_at: startsAt.toISOString(), status: 'scheduled', created_by: req.user.id, creator_name: req.staff.display_name || nameFromUser(req.user),
-      remind_notified: !startNow && startsAt.getTime() - Date.now() <= 10 * 60e3 };
+      remind_notified: !startNow && startsAt.getTime() - Date.now() <= 10 * 60e3, kind, join_url: joinUrl || null };
     const { data, error } = await supabase.from('staff_meetings').insert([row]).select(MEETING_COLS).single();
     if (error) throw error;
     const out = startNow ? await goLive(data, startsAt.toISOString()) : (await announceMeeting(data, 'scheduled'), data);
@@ -3238,7 +3265,7 @@ app.post('/api/staff/meetings/:id/:action', requireAuth, requireStaff, async (re
     let out;
     if (action === 'start') {
       if (m.status !== 'scheduled') throw new HttpError(409, 'การประชุมนี้เริ่มหรือปิดไปแล้ว');
-      if (await liveMeeting(true)) throw new HttpError(409, 'มีการประชุมที่กำลังดำเนินอยู่ จบการประชุมนั้นก่อน');
+      if (await liveMeeting(true, meetKind(m))) throw new HttpError(409, `มี${MEETING_KIND[meetKind(m)]}ที่กำลังดำเนินอยู่ จบการประชุมนั้นก่อน`);
       out = await goLive(m, now);
       if (!out) throw new HttpError(409, 'การประชุมนี้เริ่มไปแล้ว');
     } else if (action === 'end') {
@@ -3778,9 +3805,9 @@ app.put('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) 
 // One webhook per kind of notice (submissions, leave, meetings, minutes); a kind without one uses STAFF_WEBHOOK_URL.
 // The addresses are kept in the private staff bucket and are never sent back to a browser in full.
 const DISCORD_PATH = '_site/discord.json';
-const DISCORD_KINDS = { submissions: 'การส่งงาน', leaves: 'การขอลา', meetings: 'การนัดประชุม', minutes: 'สรุปการประชุม' };
+const DISCORD_KINDS = { submissions: 'การส่งงาน', leaves: 'การขอลา', meetings: 'ประชุมพนักงาน', serverMeetings: 'ประชุมเซิร์ฟ', minutes: 'สรุปการประชุม' };
 const DISCORD_HOOK_RE = /^https:\/\/(?:(?:ptb|canary)\.)?(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{15,21}\/[A-Za-z0-9_-]{30,100}$/;
-const DISCORD_COLOR = { submissions: 0x3f8f4e, leaves: 0xd99a2b, meetings: 0x3b7fd4, minutes: 0x8a5cd6, ok: 0x2fa36b, no: 0xd2493f, off: 0x7d8590 };
+const DISCORD_COLOR = { submissions: 0x3f8f4e, leaves: 0xd99a2b, meetings: 0x3b7fd4, serverMeetings: 0x23a38f, minutes: 0x8a5cd6, ok: 0x2fa36b, no: 0xd2493f, off: 0x7d8590 };
 const SITE_ORIGIN = 'https://worlex-group.maythawin-sae.workers.dev';
 let discordCache = null;
 async function readDiscord(fresh = false) {
@@ -3797,9 +3824,10 @@ const clip = (s, n) => { s = String(s || '').trim(); return s.length > n ? s.sli
 async function discordPost(kind, embed, { mention = false, url: forced } = {}) {
   try {
     const cfg = await readDiscord();
-    const url = forced || cfg.hooks[kind] || fallbackHook();
+    // Server meetings without a channel of their own go to the meetings channel.
+    const url = forced || cfg.hooks[kind] || (kind === 'serverMeetings' && cfg.hooks.meetings) || fallbackHook();
     if (!url) return { ok: false, reason: 'none' };
-    const ping = mention && kind === 'meetings' && cfg.mentionMeetings;
+    const ping = mention && (kind === 'meetings' || kind === 'serverMeetings') && cfg.mentionMeetings;
     const body = {
       username: 'Worlex Group', avatar_url: SITE_ORIGIN + '/icon-192.png',
       content: ping ? '@everyone' : undefined,
@@ -3837,13 +3865,16 @@ const discord = {
   },
   meeting(m, kind) {
     const when = fmtThai(m.starts_at);
-    const head = { scheduled: '📅 นัดประชุมใหม่', reminder: '⏰ อีกไม่ถึง 10 นาทีจะเริ่มประชุม', live: '🔴 เริ่มประชุมแล้ว', cancelled: '🚫 ยกเลิกการประชุม' }[kind];
+    const srv = meetKind(m) === 'server', w = srv ? 'ประชุมเซิร์ฟ' : 'ประชุม';
+    const head = { scheduled: `📅 นัด${w}ใหม่`, reminder: `⏰ อีกไม่ถึง 10 นาทีจะเริ่ม${w}`, live: `🔴 เริ่ม${w}แล้ว`, cancelled: `🚫 ยกเลิก${w}` }[kind];
     if (!head) return null;
-    return discordPost('meetings', {
-      title: `${head}: ${m.title}`, url: `${SITE_ORIGIN}/staff#meetings`,
+    return discordPost(srv ? 'serverMeetings' : 'meetings', {
+      // A server meeting's card opens the home page, where players see it; a staff meeting's opens the staff portal.
+      title: `${head}: ${m.title}`, url: srv ? `${SITE_ORIGIN}/#server-meeting` : `${SITE_ORIGIN}/staff#meetings`,
       color: kind === 'cancelled' ? DISCORD_COLOR.off : kind === 'live' ? DISCORD_COLOR.no : undefined,
       description: kind === 'scheduled' ? clip(m.agenda, 600) : undefined,
-      fields: [{ name: 'เวลา', value: when }, { name: 'ผู้นัด', value: m.creator_name || '' }]
+      fields: [{ name: 'เวลา', value: when }, { name: 'ผู้นัด', value: m.creator_name || '' },
+        { name: srv ? 'เข้าร่วม (ทุกคน)' : 'เข้าร่วม', value: kind !== 'cancelled' && m.join_url ? m.join_url : '', inline: false }]
     }, { mention: kind !== 'cancelled' });
   },
   minutes(row, meeting, edited) {

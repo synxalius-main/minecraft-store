@@ -826,3 +826,21 @@ html[data-theme="light"] .sum-table td.warn{color:#a35f00}
 .dc-in input:focus{border-color:var(--muted)}
 .dc-check{display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0 6px}
 @media (max-width:560px){.dc-in{flex-wrap:wrap}.dc-in input{flex-basis:100%}}
+
+/* meeting kinds */
+.kind-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:2px 9px;border-radius:99px;background:color-mix(in srgb, currentColor 8%, transparent);white-space:nowrap}
+.kind-pill .ic{width:13px;height:13px}
+.kind-pill.server{background:rgba(35,163,143,.15);color:#1f9a86}
+.meet-card.server{box-shadow:inset 3px 0 0 #23a38f}
+.meet-seg{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:color-mix(in srgb, currentColor 6%, transparent);margin:0 0 14px;flex-wrap:wrap}
+.meet-seg button{border:0;background:transparent;color:inherit;font:inherit;font-size:.88rem;padding:7px 12px;border-radius:9px;cursor:pointer;opacity:.75}
+.meet-seg button.on{background:var(--s1, #fff);opacity:1;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.meet-seg .seg-n{font-size:11px;opacity:.7;margin-left:2px}
+.kind-choice label span{flex-direction:column;align-items:flex-start}
+.kind-choice small{font-size:11.5px;opacity:.7;font-weight:400}
+/* the store's .card is a tall column; meeting cards are a row: date on the left */
+.card.meet-card{flex-direction:row;min-height:0}
+@media (max-width:640px){.card.meet-card{flex-direction:column}}
+.kind-choice label span{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.kind-choice label span .ic{position:absolute;opacity:0}
+.kind-choice small{display:block}

@@ -129,6 +129,14 @@
   </section>
   <div class="ground" data-guest aria-hidden="true"></div>
 
+  <!-- Server meetings: open to staff and players. Hidden while none is coming up. -->
+  <section class="srvm" id="server-meeting" aria-labelledby="srvmTitle" hidden>
+    <div class="wrap">
+      <div class="shelf-head"><h2 id="srvmTitle">ประชุมเซิร์ฟ</h2><span class="srvm-note">ผู้เล่นและทีมงานเข้าร่วมได้ทุกคน</span></div>
+      <div id="srvmBody"></div>
+    </div>
+  </section>
+
   <section class="make" data-guest>
     <div class="wrap">
       <h2 class="make-title">สิ่งที่เราทำ</h2>
@@ -220,6 +228,45 @@
     const b = $('#newest [data-retry]'); b.dataset.wired = '1'; b.addEventListener('click', () => { b.disabled = true; loadNewest(); });
   });
   loadNewest();
+
+  // ---------- server meetings (anyone can see and join) ----------
+  let srv = [], srvSkew = 0;
+  const thWhen = iso => new Date(iso).toLocaleString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' น.';
+  const until = ms => {
+    if (ms <= 60e3) return 'กำลังจะเริ่ม';
+    const m = Math.round(ms / 60e3), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+    return 'อีก ' + (d ? `${d} วัน ` : '') + (h ? `${h} ชม. ` : '') + (!d ? `${mm} นาที` : '');
+  };
+  function drawSrv() {
+    const sec = $('#server-meeting');
+    sec.hidden = !srv.length;
+    if (!srv.length) return;
+    const [m, ...rest] = srv, live = m.status === 'live', t = new Date(m.startsAt);
+    $('#srvmBody').innerHTML = `
+      <article class="srvm-card${live ? ' live' : ''}">
+        <div class="srvm-date" aria-hidden="true">${live ? '<span class="srvm-live"><i></i>LIVE</span>' : `<b>${t.getDate()}</b><span>${t.toLocaleDateString('th-TH', { month: 'short' })}</span>`}</div>
+        <div class="srvm-main">
+          <p class="srvm-when">${live ? `กำลังประชุมอยู่ตอนนี้ · เริ่ม ${new Date(m.startedAt || m.startsAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.` : `${thWhen(m.startsAt)} · <span data-srv-until="${t.getTime()}">${until(t - Date.now() - srvSkew)}</span>`}</p>
+          <h3>${esc(m.title)}</h3>
+          <p class="srvm-agenda">${esc(m.agenda)}</p>
+          <p class="srvm-host">นัดโดย ${esc(m.host || 'Worlex Group')}</p>
+        </div>
+        ${m.joinUrl ? `<a class="btn ${live ? 'btn-white' : ''} btn-lg srvm-join" href="${esc(m.joinUrl)}" target="_blank" rel="noopener">${live ? 'เข้าร่วมประชุม' : 'ลิงก์ห้องประชุม'}</a>` : ''}
+      </article>
+      ${rest.length ? `<ul class="srvm-next">${rest.map(r => `<li><b>${esc(r.title)}</b><span>${r.status === 'live' ? 'กำลังประชุม' : thWhen(r.startsAt)}</span>${r.joinUrl ? `<a href="${esc(r.joinUrl)}" target="_blank" rel="noopener">ลิงก์</a>` : ''}</li>`).join('')}</ul>` : ''}`;
+  }
+  const loadSrv = () => fetch('/api/meetings/server').then(r => r.ok ? r.json() : null).then(d => {
+    if (!d) return;
+    srvSkew = new Date(d.now) - Date.now();
+    // live first, then the soonest
+    srv = (d.meetings || []).sort((a, b) => (b.status === 'live') - (a.status === 'live') || a.startsAt.localeCompare(b.startsAt));
+    drawSrv();
+  }).catch(() => {});
+  loadSrv();
+  setInterval(() => { document.querySelectorAll('[data-srv-until]').forEach(el => { el.textContent = until(Number(el.dataset.srvUntil) - Date.now() - srvSkew); }); }, 20000);
+  // Check again now and then (a meeting starting or ending), and when coming back to the tab.
+  setInterval(() => { if (!document.hidden) loadSrv(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadSrv(); });
 
   const DAY = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
   async function hub() {
