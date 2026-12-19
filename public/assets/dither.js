@@ -32,11 +32,11 @@
   // Palettes go from shadow to highlight, in one family of Worlex greens per theme.
   var PAL = {
     dark: [[12, 17, 20], [17, 33, 31], [27, 61, 54], [58, 101, 88], [143, 168, 155]],
-    light: [[214, 224, 218], [228, 236, 231], [239, 244, 241], [247, 250, 248], [255, 255, 255]]
+    light: [[198, 213, 205], [222, 232, 226], [239, 244, 241], [247, 250, 248], [255, 255, 255]]
   };
   var BEAMS = [ // where a shaft sits, how wide, how slanted, how fast it sways
-    [0.16, 0.07, 0.22, 0.11, 0.0], [0.38, 0.12, 0.30, 0.08, 1.7], [0.55, 0.05, 0.18, 0.13, 3.1],
-    [0.71, 0.10, 0.34, 0.07, 4.4], [0.90, 0.06, 0.26, 0.10, 5.6]];
+    [0.16, 0.06, 0.22, 0.11, 0.0], [0.38, 0.10, 0.30, 0.08, 1.7], [0.55, 0.05, 0.18, 0.13, 3.1],
+    [0.71, 0.085, 0.34, 0.07, 4.4], [0.90, 0.06, 0.26, 0.10, 5.6]];
   var bg, bctx, img, W = 0, H = 0, pal, raf = 0, last = 0, t0 = performance.now(), running = false;
   function size() {
     W = innerWidth < 700 ? 72 : 144; H = Math.max(40, Math.round(W * innerHeight / innerWidth));
@@ -63,7 +63,7 @@
         // folds in a curtain, rippling slowly
         var fold = Math.sin(nx * 15 + Math.sin(ny * 2.2 + t * 0.31) * 2.1 + t * 0.12) * 0.5 + 0.5;
         var vx = nx - 0.5, vy = ny - 0.42, vig = 1 - (vx * vx * 1.3 + vy * vy * 1.6);
-        var v = (0.12 + light * 0.62 * fall + fold * 0.1) * vig;
+        var v = (0.08 + light * 0.88 * fall + fold * 0.1) * vig;
         shade(v, (y * W + x) << 2, d);
       }
     }
