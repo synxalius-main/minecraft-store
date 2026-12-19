@@ -40,7 +40,7 @@
 
   // ---------- helpers ----------
   // One file to its one-time signed storage URL, with upload progress. Falls back to the Supabase client.
-  async function putSigned(up, f, onProgress) {
+  async function putSigned(up, f, onProgress, onXhr) {
     const S = window.SITE || {};
     if (window.WXUI && S.SUPABASE_URL) {
       try {
@@ -48,19 +48,51 @@
         url.searchParams.set('token', up.token);
         const fd = new FormData(); fd.append('cacheControl', '3600'); fd.append('', f);
         const tok = (await sb.auth.getSession()).data.session?.access_token || S.SUPABASE_ANON_KEY;
-        const r = await WXUI.send('PUT', url.toString(), fd, { headers: { apikey: S.SUPABASE_ANON_KEY, Authorization: `Bearer ${tok}`, 'x-upsert': 'false' }, onProgress });
+        const r = await WXUI.send('PUT', url.toString(), fd, { headers: { apikey: S.SUPABASE_ANON_KEY, Authorization: `Bearer ${tok}`, 'x-upsert': 'false' }, onProgress, onXhr });
         if (r.ok) return;
-      } catch (e) { /* network or CORS: try the client below */ }
+      } catch (e) { if (e.aborted) throw e; /* network or CORS: try the client below */ }
     }
     const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
     if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
   }
-  // A cracking block in a modal's message line that follows the uploads.
-  function uploadBar() {
-    const msg = $('#modalMsg'); if (!window.WXUI || !msg) return null;
-    const ld = WXUI.block({ label: 'กำลังอัปโหลด', size: 28 }); ld.classList.add('inline');
-    msg.className = 'form-msg'; msg.replaceChildren(ld);
-    return ld;
+  // Picked and already-attached files as cards (WXUI.fileCard): photos and videos show a strip of frames that
+  // fills with colour as they upload. upload() sends the new ones one by one and returns every attachment.
+  function fileTray({ list, drop, input, kept = [], limits, setMsg }) {
+    const items = [];
+    const drop1 = card => { const i = items.findIndex(x => x.card === card); if (i >= 0) { items[i].card.release?.(); items.splice(i, 1); } card.remove(); };
+    const add = (o, att) => { const card = WXUI.fileCard({ ...o, onRemove: drop1 }); list.append(card); items.push({ card, file: o.file || null, att }); };
+    for (const a of kept) add({ name: a.name, size: a.size, type: a.type, url: a.url, done: true }, { path: a.path, name: a.name });
+    const pick = files => {
+      setMsg('');
+      for (const f of files) {
+        if (items.length >= limits.maxFiles) { setMsg(`แนบได้ไม่เกิน ${limits.maxFiles} ไฟล์`, 'err'); break; }
+        if (f.size > limits.maxFileMb * 1048576) { setMsg(`${f.name} ใหญ่เกิน ${limits.maxFileMb} MB — อัปโหลดไว้ที่อื่นแล้วใส่เป็นลิงก์แทน`, 'err'); continue; }
+        if (f.size) add({ file: f });
+      }
+    };
+    input.addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => pick([...(e.dataTransfer?.files || [])]));
+    async function upload() {
+      for (const it of items.slice()) {
+        if (it.att) continue;
+        const f = it.file, card = it.card;
+        card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        try {
+          const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
+          let xhr = null; card.abort = () => xhr?.abort();
+          card.setProgress(0);
+          await putSigned(up, f, p => card.setProgress(p), x => { xhr = x; });
+          card.done(); it.att = { path: up.path, name: f.name };
+        } catch (e) {
+          if (e.aborted) { drop1(card); throw new Error(`ยกเลิกการอัปโหลด ${f.name} แล้ว — กดอีกครั้งเพื่อส่งต่อ`); }
+          card.fail(e.message); throw e;
+        }
+      }
+      return items.map(i => i.att);
+    }
+    return { pick, upload, count: () => items.length };
   }
   async function api(path, opts = {}) {
     const { data } = await sb.auth.getSession();
@@ -666,7 +698,6 @@
   const notified = new Set(), reviewedSeen = new Map();
   const STATUS = { submitted: ['รอตรวจ', ''], reviewed: ['รับทราบแล้ว', 'pill-dim'], approved: ['อนุมัติ', 'pill-white'], revise: ['ให้แก้ไข', 'pill-warn'] };
   const statusPill = s => `<span class="pill ${STATUS[s.status]?.[1] || ''}">${esc(STATUS[s.status]?.[0] || s.statusTh)}</span>`;
-  const fileIcon = f => /^image\//.test(f.type) ? '🖼' : /^video\//.test(f.type) ? '🎬' : /^audio\//.test(f.type) ? '🎵' : '📄';
   // Notifications: reviewers get new submissions; everyone gets reviews of their own work.
   const seenAt = () => store.get('seen-' + me.staff.userId, 0);
   const markSeen = () => { store.set('seen-' + me.staff.userId, Date.now()); updateBadges(); };
@@ -741,6 +772,18 @@
     $('#subList').innerHTML = list.length ? list.map(subCard).join('')
       : emptyState('upload', subs.length ? 'ไม่พบงานที่ตรงกับตัวกรอง' : 'ยังไม่มีงานที่ส่ง', subs.length ? 'ลองเปลี่ยนตัวกรองหรือคำค้นหา' : 'กด "ส่งงานใหม่" เพื่อเริ่ม');
     $$('[data-review]').forEach(b => b.addEventListener('click', () => review(Number(b.dataset.review), b.dataset.status)));
+    $$('[data-edit]').forEach(b => b.addEventListener('click', () => submissionForm(subs.find(s => s.id === Number(b.dataset.edit)))));
+    $$('[data-del]').forEach(b => b.addEventListener('click', () => deleteSubmission(subs.find(s => s.id === Number(b.dataset.del)))));
+  }
+  async function deleteSubmission(s) {
+    if (!s) return;
+    const files = s.attachments?.length ? ` และไฟล์แนบ ${s.attachments.length} ไฟล์` : '';
+    if (!await confirmModal('ลบงานนี้?', `"${s.title}"${files} จะถูกลบถาวร ผู้ตรวจจะไม่เห็นงานนี้อีก`, 'ลบงาน')) return;
+    try {
+      await api(`/api/staff/submissions/${s.id}`, { method: 'DELETE' });
+      subs = subs.filter(x => x.id !== s.id); renderSubList(); updateBadges();
+      toast('ลบงานแล้ว');
+    } catch (e) { toast(e.message); }
   }
   async function review(id, status) {
     const doIt = async note => {
@@ -776,57 +819,41 @@
       ${link}
       ${attachmentsHtml(s.attachments)}
       ${s.reviewNote ? `<div class="review-note"><b>ความเห็นผู้ตรวจ</b>${esc(s.reviewNote)}</div>` : ''}
+      ${s.mine ? `<footer class="sub-actions sub-own">
+        <button class="btn btn-sm" data-edit="${s.id}">${ic('pencil', 'xs')}แก้ไข</button>
+        <button class="btn btn-sm btn-del" data-del="${s.id}">${ic('trash', 'xs')}ลบ</button></footer>` : ''}
       ${me.canReview && !s.mine ? `<footer class="sub-actions">
         <button class="btn btn-sm ${s.status === 'approved' ? 'btn-white' : ''}" data-review="${s.id}" data-status="approved">${ic('check', 'xs')}อนุมัติ</button>
         <button class="btn btn-sm" data-review="${s.id}" data-status="reviewed">รับทราบ</button>
         <button class="btn btn-sm" data-review="${s.id}" data-status="revise">ให้แก้ไข</button></footer>` : ''}
     </article>`;
   }
-  function newSubmission() {
-    let pending = [];
-    openModal({ title: 'ส่งงานใหม่', submit: 'ส่งงาน', wide: true,
+  function newSubmission() { submissionForm(null); }
+  // New work, or the sender's own work to change. Saving an edit sends it back to "waiting for review".
+  function submissionForm(cur) {
+    let tray = null;
+    openModal({ title: cur ? 'แก้ไขงาน' : 'ส่งงานใหม่', submit: cur ? 'บันทึกและส่งตรวจอีกครั้ง' : 'ส่งงาน', wide: true,
       body: `
-        <label class="field"><span>หัวข้องาน <i>*</i></span><input name="title" required maxlength="120" autofocus placeholder="เช่น แอดออนดาบเพลิง v1.2"></label>
-        <label class="field"><span>รายละเอียด</span><textarea name="body" rows="4" maxlength="4000" placeholder="อธิบายงานที่ทำ สิ่งที่เปลี่ยน หรือสิ่งที่อยากให้ตรวจ"></textarea></label>
-        <label class="field"><span>ลิงก์ (ไม่บังคับ)</span><input name="link" maxlength="500" inputmode="url" placeholder="https://drive.google.com/..."></label>
+        ${cur && cur.status !== 'submitted' ? `<p class="form-note">เมื่อบันทึก งานนี้จะกลับไปเป็น "รอตรวจ" และแจ้งผู้ตรวจอีกครั้ง</p>` : ''}
+        <label class="field"><span>หัวข้องาน <i>*</i></span><input name="title" required maxlength="120" autofocus placeholder="เช่น แอดออนดาบเพลิง v1.2" value="${esc(cur?.title || '')}"></label>
+        <label class="field"><span>รายละเอียด</span><textarea name="body" rows="4" maxlength="4000" placeholder="อธิบายงานที่ทำ สิ่งที่เปลี่ยน หรือสิ่งที่อยากให้ตรวจ">${esc(cur?.body || '')}</textarea></label>
+        <label class="field"><span>ลิงก์ (ไม่บังคับ)</span><input name="link" maxlength="500" inputmode="url" placeholder="https://drive.google.com/..." value="${esc(cur?.link || '')}"></label>
         <label class="drop" id="drop"><input type="file" id="sFiles" multiple hidden>${ic('clip')}<b>แนบรูปภาพ วิดีโอ หรือไฟล์</b><small>ลากมาวาง หรือคลิกเพื่อเลือก · สูงสุด ${fileLimits.maxFiles} ไฟล์ ไฟล์ละไม่เกิน ${fileLimits.maxFileMb} MB</small></label>
-        <div class="pending" id="pendingList"></div>`,
+        <div class="fc-list" id="pendingList"></div>`,
       onOpen: (form, setMsg) => {
-        const renderPending = () => {
-          $('#pendingList').innerHTML = pending.map((f, i) => `<div class="pfile"><span>${fileIcon(f)}</span><span class="pname">${esc(f.name)}</span><small class="muted">${fmtSize(f.size)}</small><button type="button" class="icon-btn sm" data-unpick="${i}" aria-label="เอาออก">${ic('x')}</button></div>`).join('');
-          $$('[data-unpick]').forEach(b => b.addEventListener('click', () => { pending.splice(Number(b.dataset.unpick), 1); renderPending(); }));
-        };
-        const pick = list => {
-          setMsg('');
-          for (const f of list) {
-            if (pending.length >= fileLimits.maxFiles) { setMsg(`แนบได้ไม่เกิน ${fileLimits.maxFiles} ไฟล์`, 'err'); break; }
-            if (f.size > fileLimits.maxFileMb * 1048576) { setMsg(`${f.name} ใหญ่เกิน ${fileLimits.maxFileMb} MB — อัปโหลดไว้ที่อื่นแล้วใส่เป็นลิงก์แทน`, 'err'); continue; }
-            if (f.size) pending.push(f);
-          }
-          renderPending();
-        };
-        $('#sFiles').addEventListener('change', e => { pick([...e.target.files]); e.target.value = ''; });
-        const drop = $('#drop');
-        ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
-        ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-        drop.addEventListener('drop', e => pick([...(e.dataTransfer?.files || [])]));
+        tray = fileTray({ list: $('#pendingList'), drop: $('#drop'), input: $('#sFiles'), kept: cur?.attachments || [], limits: fileLimits, setMsg });
       },
       onSubmit: async (form, setMsg) => {
-        if (!form.body.value.trim() && !form.link.value.trim() && !pending.length) { setMsg('ใส่รายละเอียด ลิงก์ หรือแนบไฟล์อย่างน้อยหนึ่งอย่าง', 'err'); return false; }
+        if (!form.body.value.trim() && !form.link.value.trim() && !tray.count()) { setMsg('ใส่รายละเอียด ลิงก์ หรือแนบไฟล์อย่างน้อยหนึ่งอย่าง', 'err'); return false; }
         // Each file goes straight to storage with a one-time signed URL, then the submission lists them.
-        const attachments = [], bar = pending.length ? uploadBar() : null, n = pending.length;
-        for (const [i, f] of pending.entries()) {
-          const say = p => `กำลังอัปโหลด ${i + 1}/${n}: ${f.name} ${Math.round(p * 100)}%`;
-          if (bar) bar.setProgress(i / n, say(0)); else setMsg(say(0));
-          const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
-          await putSigned(up, f, p => bar?.setProgress((i + p) / n, say(p)));
-          attachments.push({ path: up.path, name: f.name });
-        }
-        setMsg('กำลังส่ง...');
-        const r = await api('/api/staff/submissions', { method: 'POST', body: JSON.stringify({ title: form.title.value, link: form.link.value, body: form.body.value, attachments }) });
+        const attachments = await tray.upload();
+        setMsg(cur ? 'กำลังบันทึก...' : 'กำลังส่ง...');
+        const payload = JSON.stringify({ title: form.title.value, link: form.link.value, body: form.body.value, attachments });
+        const r = cur ? await api(`/api/staff/submissions/${cur.id}`, { method: 'PATCH', body: payload })
+          : await api('/api/staff/submissions', { method: 'POST', body: payload });
         notified.add(r.submission.id); reviewedSeen.set(r.submission.id, null);
-        toast('ส่งงานแล้ว แผนกบริหารได้รับแจ้งเตือนแล้ว');
-        await loadSubs();
+        if (cur) { subs = subs.map(x => x.id === r.submission.id ? r.submission : x); toast('บันทึกการแก้ไขแล้ว ส่งให้ผู้ตรวจอีกครั้งแล้ว'); }
+        else { toast('ส่งงานแล้ว แผนกบริหารได้รับแจ้งเตือนแล้ว'); await loadSubs(); }
         if (view === 'submit') renderSubList(); else location.hash = '#submit';
       } });
   }
@@ -1347,7 +1374,7 @@
     const people = members.slice().sort((a, b) => a.name.localeCompare(b.name, 'th'));
     let acts = cur ? cur.actions.map(a => ({ text: a.text, ownerId: a.ownerId || '', due: a.due || '' })) : [];
     const chosen = new Set(cur ? cur.attendees.map(a => a.id) : []);
-    let kept = cur ? (cur.attachments || []).slice() : [], pending = [];
+    let tray = null;
     const lim = { maxFiles: minutesData?.maxFiles || fileLimits.maxFiles, maxFileMb: minutesData?.maxFileMb || fileLimits.maxFileMb };
     const opt = m => `<option value="${m.id}" ${m.hasMinutes ? 'disabled' : ''} ${meetingId === m.id ? 'selected' : ''}>${esc(m.title)} — ${fmtMeet(m.startsAt)} · ${esc(m.statusTh)}${m.hasMinutes ? ' (มีสรุปแล้ว)' : ''}</option>`;
     openModal({ title: cur ? 'แก้ไขสรุปประชุม' : 'เขียนสรุปประชุม', submit: cur ? 'บันทึก' : 'บันทึกสรุป', wide: true,
@@ -1359,7 +1386,7 @@
         <label class="field"><span>มติที่ประชุม</span><textarea name="decisions" rows="3" maxlength="4000" placeholder="สิ่งที่ตกลงกัน (ไม่บังคับ)">${esc(cur?.decisions || '')}</textarea></label>
         <div class="field"><span>เอกสารสรุป (ไม่บังคับ)</span>
           <label class="drop" id="mDrop"><input type="file" id="mFiles" multiple hidden>${ic('clip')}<b>แนบไฟล์เอกสารสรุป</b><small>PDF, Word, สไลด์, รูปภาพ ฯลฯ · ลากมาวางหรือคลิกเพื่อเลือก · สูงสุด ${lim.maxFiles} ไฟล์ ไฟล์ละไม่เกิน ${lim.maxFileMb} MB</small></label>
-          <div class="pending" id="mPending"></div></div>
+          <div class="fc-list" id="mPending"></div></div>
         <div class="field"><span>งานที่ต้องทำ</span><div id="actRows" class="act-rows"></div><button type="button" class="btn btn-sm" id="addAct" style="justify-self:start">${ic('plus', 'xs')}เพิ่มงาน</button></div>
         <div class="field"><span>ผู้เข้าร่วม <button type="button" class="link small" id="pickAll">เลือกทั้งหมด</button></span>
           <div class="min-pick">${people.map(p => `<label><input type="checkbox" name="att" value="${esc(p.userId)}" ${chosen.has(p.userId) ? 'checked' : ''}><span>${avatar(p.name, p.avatarUrl, 'xs')}${esc(p.name)}</span></label>`).join('')}</div></div>`,
@@ -1377,27 +1404,7 @@
         draw();
         $('#addAct').addEventListener('click', () => { if (acts.length >= 30) return; acts.push({ text: '', ownerId: '', due: '' }); draw(); $$('#actRows [data-k="text"]').pop()?.focus(); });
         $('#pickAll').addEventListener('click', () => { const boxes = $$('[name="att"]', form); const all = boxes.every(b => b.checked); boxes.forEach(b => { b.checked = !all; }); });
-        const drawFiles = () => {
-          $('#mPending').innerHTML = kept.map((a, i) => `<div class="pfile"><span>${fileIcon(a)}</span><span class="pname">${esc(a.name)}</span><small class="muted">${fmtSize(a.size || 0)} · แนบไว้แล้ว</small><button type="button" class="icon-btn sm" data-unkeep="${i}" aria-label="เอาไฟล์นี้ออก">${ic('x')}</button></div>`).join('')
-            + pending.map((f, i) => `<div class="pfile"><span>${fileIcon(f)}</span><span class="pname">${esc(f.name)}</span><small class="muted">${fmtSize(f.size)}</small><button type="button" class="icon-btn sm" data-unpick="${i}" aria-label="เอาไฟล์นี้ออก">${ic('x')}</button></div>`).join('');
-          $$('#mPending [data-unkeep]').forEach(b => b.addEventListener('click', () => { kept.splice(Number(b.dataset.unkeep), 1); drawFiles(); }));
-          $$('#mPending [data-unpick]').forEach(b => b.addEventListener('click', () => { pending.splice(Number(b.dataset.unpick), 1); drawFiles(); }));
-        };
-        const pickFiles = list => {
-          setMsg('');
-          for (const f of list) {
-            if (kept.length + pending.length >= lim.maxFiles) { setMsg(`แนบได้ไม่เกิน ${lim.maxFiles} ไฟล์`, 'err'); break; }
-            if (f.size > lim.maxFileMb * 1048576) { setMsg(`${f.name} ใหญ่เกิน ${lim.maxFileMb} MB`, 'err'); continue; }
-            if (f.size) pending.push(f);
-          }
-          drawFiles();
-        };
-        $('#mFiles').addEventListener('change', e => { pickFiles([...e.target.files]); e.target.value = ''; });
-        const mDrop = $('#mDrop');
-        ['dragenter', 'dragover'].forEach(ev => mDrop.addEventListener(ev, e => { e.preventDefault(); mDrop.classList.add('over'); }));
-        ['dragleave', 'drop'].forEach(ev => mDrop.addEventListener(ev, e => { e.preventDefault(); mDrop.classList.remove('over'); }));
-        mDrop.addEventListener('drop', e => pickFiles([...(e.dataTransfer?.files || [])]));
-        drawFiles();
+        tray = fileTray({ list: $('#mPending'), drop: $('#mDrop'), input: $('#mFiles'), kept: cur?.attachments || [], limits: lim, setMsg });
         const sel = form.meeting;
         const showAgenda = () => { const m = meetings.find(x => x.id === Number(sel.value)); $('#minAgenda').textContent = m ? `วาระ: ${m.agenda.slice(0, 160)}${m.agenda.length > 160 ? '…' : ''} · โดย ${m.host}` : ''; };
         sel?.addEventListener('change', showAgenda); if (sel) showAgenda();
@@ -1407,18 +1414,8 @@
           attendees: $$('[name="att"]:checked', form).map(b => b.value), actions: acts.filter(a => a.text.trim()).map(a => ({ text: a.text.trim(), ownerId: a.ownerId || null, due: a.due || null })) };
         if (!cur) { if (!form.meeting?.value) { setMsg('เลือกการประชุมจากประวัติ', 'err'); return false; } body.meetingId = Number(form.meeting.value); }
         if (!body.summary) { setMsg('ใส่สรุปการประชุม', 'err'); return false; }
-        body.attachments = kept.map(a => ({ path: a.path, name: a.name }));
-        // Upload one by one; a file that made it is moved to "kept", so a retry after an error doesn't send it twice.
-        const total = pending.length, bar = total ? uploadBar() : null;
-        while (pending.length) {
-          const f = pending[0], i = total - pending.length;
-          const say = p => `กำลังอัปโหลด ${i + 1}/${total}: ${f.name} ${Math.round(p * 100)}%`;
-          if (bar) bar.setProgress(i / total, say(0)); else setMsg(say(0));
-          const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
-          await putSigned(up, f, p => bar?.setProgress((i + p) / total, say(p)));
-          kept.push({ path: up.path, name: f.name, size: f.size, type: f.type }); body.attachments.push({ path: up.path, name: f.name });
-          pending.shift();
-        }
+        // Upload one by one; a file that made it stays uploaded, so a retry after an error doesn't send it twice.
+        body.attachments = await tray.upload();
         setMsg('กำลังบันทึก...');
         const r = await api(cur ? `/api/staff/minutes/${cur.id}` : '/api/staff/minutes', { method: cur ? 'PUT' : 'POST', body: JSON.stringify(body) });
         toast(cur ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกสรุปประชุมแล้ว · แจ้งเตือนพนักงานแล้ว');

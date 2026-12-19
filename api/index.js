@@ -2887,17 +2887,7 @@ app.post('/api/staff/submissions', requireAuth, requireStaff, async (req, res) =
     if (body.length > 4000) throw new HttpError(400, 'รายละเอียดยาวเกิน 4000 ตัวอักษร');
     if (link && (!/^https?:\/\/\S+$/i.test(link) || link.length > 500)) throw new HttpError(400, 'ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://');
     // Files were uploaded straight to storage (POST /api/staff/uploads); check each one is the caller's and really there.
-    const files = Array.isArray(req.body.attachments) ? req.body.attachments : [];
-    if (files.length > MAX_STAFF_FILES) throw new HttpError(400, `แนบได้ไม่เกิน ${MAX_STAFF_FILES} ไฟล์`);
-    const attachments = [];
-    for (const f of files) {
-      const p = String(f?.path || '');
-      if (!p.startsWith(`staff/${req.user.id}/`) || p.includes('..')) throw new HttpError(400, 'ไฟล์แนบไม่ถูกต้อง');
-      const info = await objectInfo(STAFF_BUCKET, p);
-      if (!info) throw new HttpError(400, 'ไม่พบไฟล์ที่อัปโหลด ลองอัปโหลดใหม่');
-      if (info.size > MAX_STAFF_FILE_BYTES) { await removeObjects(STAFF_BUCKET, [p]); throw new HttpError(400, 'ไฟล์ใหญ่เกินกำหนด'); }
-      attachments.push({ path: p, name: String(f.name || p.split('/').pop()).slice(0, 150), size: info.size, type: info.mimetype || 'application/octet-stream' });
-    }
+    const attachments = await cleanSubFiles(Array.isArray(req.body.attachments) ? req.body.attachments : [], req);
     if (!body && !link && !attachments.length) throw new HttpError(400, 'ใส่รายละเอียด ลิงก์ หรือแนบไฟล์อย่างน้อยหนึ่งอย่าง');
     const row = { user_id: req.user.id, sender_name: req.staff.display_name || nameFromUser(req.user), department: deptOf(req.staff), title, body, link: link || null };
     if (attachments.length) row.attachments = attachments;
@@ -2911,6 +2901,76 @@ app.post('/api/staff/submissions', requireAuth, requireStaff, async (req, res) =
     await signAttachments([out]);
     res.json({ success: true, submission: out });
   } catch (error) { sendError(res, error, 'Could not submit the work.'); }
+});
+
+// Attachments sent with a new or edited submission: files already on it stay, new ones must be the
+// caller's own uploads and really be in storage.
+async function cleanSubFiles(files, req, had = []) {
+  if (!Array.isArray(files)) return had;
+  if (files.length > MAX_STAFF_FILES) throw new HttpError(400, `แนบได้ไม่เกิน ${MAX_STAFF_FILES} ไฟล์`);
+  const old = new Map(had.map(a => [a.path, a]));
+  const out = [];
+  for (const f of files) {
+    const p = String(f?.path || '');
+    if (old.has(p)) { if (!out.some(a => a.path === p)) out.push(old.get(p)); continue; }
+    if (!p.startsWith(`staff/${req.user.id}/`) || p.includes('..')) throw new HttpError(400, 'ไฟล์แนบไม่ถูกต้อง');
+    const info = await objectInfo(STAFF_BUCKET, p);
+    if (!info) throw new HttpError(400, 'ไม่พบไฟล์ที่อัปโหลด ลองอัปโหลดใหม่');
+    if (info.size > MAX_STAFF_FILE_BYTES) { await removeObjects(STAFF_BUCKET, [p]); throw new HttpError(400, 'ไฟล์ใหญ่เกินกำหนด'); }
+    out.push({ path: p, name: String(f.name || p.split('/').pop()).slice(0, 150), size: info.size, type: info.mimetype || 'application/octet-stream' });
+  }
+  return out;
+}
+// The sender's own submission, or a 403/404.
+async function ownSubmission(req) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'รหัสงานไม่ถูกต้อง');
+  const { data, error } = await selectSubs(cols => supabase.from('staff_submissions').select(cols).eq('id', id).maybeSingle());
+  if (error) throw error;
+  if (!data) throw new HttpError(404, 'ไม่พบงานนี้');
+  if (data.user_id !== req.user.id) throw new HttpError(403, 'แก้ไขหรือลบได้เฉพาะงานที่คุณส่งเอง');
+  return data;
+}
+
+// The sender edits their work. An edit goes back to "waiting for review" and the reviewers are told again.
+app.patch('/api/staff/submissions/:id', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const cur = await ownSubmission(req);
+    const title = String(req.body.title ?? cur.title).trim();
+    const body = String(req.body.body ?? cur.body ?? '').replace(/\r\n/g, '\n').trim();
+    const link = String(req.body.link ?? cur.link ?? '').trim();
+    if (!title) throw new HttpError(400, 'ใส่หัวข้องาน');
+    if (title.length > 120) throw new HttpError(400, 'หัวข้อยาวเกิน 120 ตัวอักษร');
+    if (body.length > 4000) throw new HttpError(400, 'รายละเอียดยาวเกิน 4000 ตัวอักษร');
+    if (link && (!/^https?:\/\/\S+$/i.test(link) || link.length > 500)) throw new HttpError(400, 'ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://');
+    const hasCol = 'attachments' in cur;
+    const had = Array.isArray(cur.attachments) ? cur.attachments : [];
+    const attachments = hasCol ? await cleanSubFiles(req.body.attachments, req, had) : [];
+    if (!hasCol && Array.isArray(req.body.attachments) && req.body.attachments.length) throw new HttpError(503, 'ระบบแนบไฟล์ยังไม่พร้อม (ฐานข้อมูลยังไม่อัปเดต) ส่งเป็นลิงก์ไปก่อน');
+    if (!body && !link && !attachments.length) throw new HttpError(400, 'ใส่รายละเอียด ลิงก์ หรือแนบไฟล์อย่างน้อยหนึ่งอย่าง');
+    const upd = { title, body, link: link || null, status: 'submitted', review_note: null, reviewed_by: null, reviewed_at: null };
+    if (hasCol) upd.attachments = attachments;
+    const { data, error } = await selectSubs(cols => supabase.from('staff_submissions').update(upd).eq('id', cur.id).eq('user_id', req.user.id).select(cols).maybeSingle());
+    if (error) throw error;
+    if (!data) throw new HttpError(404, 'ไม่พบงานนี้');
+    const kept = new Set(attachments.map(a => a.path));
+    removeObjects(STAFF_BUCKET, had.map(a => a.path).filter(p => !kept.has(p))).catch(() => {});
+    notifyExecutives({ ...data, title: `${data.title} (แก้ไข)` }).catch(() => {});
+    const out = subOut(data, req.user.id);
+    await signAttachments([out]);
+    res.json({ success: true, submission: out });
+  } catch (error) { sendError(res, error, 'Could not edit the work.'); }
+});
+
+// The sender removes their work, and its files go with it.
+app.delete('/api/staff/submissions/:id', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const cur = await ownSubmission(req);
+    const { error } = await supabase.from('staff_submissions').delete().eq('id', cur.id).eq('user_id', req.user.id);
+    if (error) throw error;
+    removeObjects(STAFF_BUCKET, (Array.isArray(cur.attachments) ? cur.attachments : []).map(a => a.path)).catch(() => {});
+    res.json({ success: true, id: cur.id });
+  } catch (error) { sendError(res, error, 'Could not delete the work.'); }
 });
 
 app.post('/api/staff/submissions/:id/review', requireAuth, requireStaff, async (req, res) => {

@@ -803,3 +803,7 @@ a.card:hover,.meet-card:hover,.vroom:hover{border-color:color-mix(in srgb,var(--
 .sum-who small{font-size:.74rem}
 @media (max-width:700px){.sum-tiles{grid-template-columns:1fr 1fr}.fix-times{grid-template-columns:1fr}}
 html[data-theme="light"] .sum-table td.warn{color:#a35f00}
+.sub-own{justify-content:flex-end}
+.btn-del{color:var(--err)}
+.btn-del:hover{border-color:color-mix(in srgb,var(--err) 55%,var(--line));background:color-mix(in srgb,var(--err) 10%,transparent)}
+.form-note{margin:0;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--s1);color:var(--muted);font-size:.85rem}
