@@ -968,6 +968,31 @@ nav.site-links a[aria-current]::after{display:none}
   /* Worlex identity: square Chakra Petch for headings, the hero's art and copy carry the page */
   h1,h2,h3,.store-hero h1,.section-title,.detail-title{font-family:'Chakra Petch','Anuphan',sans-serif;letter-spacing:-.005em}
   .store-hero h1{font-weight:700;line-height:1.2}
+  /* Overworld layout: open hero on the page, a strip of ground, quiet product tiles */
+  .store-hero{border:0;border-radius:0;background:none;box-shadow:none;min-height:0;margin:10px 0 0;overflow:visible;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+  .store-hero::before,.store-hero .sh-glow{display:none}
+  .sh-copy{padding:28px 0 30px}
+  .store-hero h1{font-size:clamp(1.8rem,3.4vw,2.7rem)}
+  .store-hero p{font-size:1.02rem;line-height:1.65}
+  .hero-points span{border-radius:var(--pill);background:var(--surface);border-color:var(--line)}
+  .sh-art{border-left:0;min-height:220px}
+  .sh-ground{height:24px;margin:0 0 26px;background:url(/assets/ground.svg) repeat-x 0 0/82px 24px;image-rendering:pixelated;border-radius:var(--r-sm)}
+  .thumb{background:var(--surface-2);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:16px 16px;background-position:-1px -1px}
+  .thumb::before{opacity:.5}
+  .thumb .fallback{opacity:.55}
+  .card-body .creator{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .price{font-family:'Chakra Petch','Anuphan',sans-serif;font-weight:700;font-size:1.12rem}
+  .price.is-free{color:var(--accent)}
+  .marketplace-head{margin:22px 0 14px;align-items:center}
+  .marketplace-head h2{font-size:1.35rem;font-weight:700}
+  .marketplace-count{color:var(--muted);font-size:.85rem}
+  @media (max-width:760px){
+    .store-hero{grid-template-columns:minmax(0,1fr)}
+    .sh-art{height:150px;min-height:0;border-bottom:0}
+    .sh-copy{padding:8px 0 18px}
+    .store-hero h1{font-size:1.5rem}
+    .sh-ground{height:20px;background-size:69px 20px;margin-bottom:18px}
+  }
 </style>
 </head>
 <body>
@@ -992,7 +1017,6 @@ nav.site-links a[aria-current]::after{display:none}
 </header>
 <div class="subnav">
   <nav class="store-tabs" aria-label="Shop">
-    <span class="subnav-label">SHOP</span>
     <button data-view="store" class="active" onclick="switchView('store',this)" data-i18n="nav_explore">สำรวจ</button>
     <button data-view="dashboard" id="navDashboard" style="display:none" onclick="switchView('dashboard',this)" data-i18n="nav_studio">เจ้าของร้าน</button>
     <button data-view="profile" id="navProfile" style="display:none" onclick="switchView('profile',this)" data-i18n="nav_library">คลัง</button>
@@ -1147,6 +1171,7 @@ nav.site-links a[aria-current]::after{display:none}
         </div>
         <div class="sh-art" data-voxel="crate" aria-hidden="true"></div>
       </div>
+      <div class="sh-ground" aria-hidden="true"></div>
       <div id="exploreTop" class="toolbar">
         <div class="search">
           <input id="searchInput" data-i18n-placeholder="search_placeholder" placeholder="ค้นหาแอดออน..." oninput="queueFilter()">
@@ -1177,7 +1202,7 @@ nav.site-links a[aria-current]::after{display:none}
       </div>
       <div class="marketplace-shell">
         <div class="marketplace-head">
-          <div><h2 data-i18n="marketplace_title">Minecraft Addons</h2><p data-i18n="marketplace_subtitle">ค้นหาแอดออนและคอนเทนต์สำหรับโลกของคุณ</p></div>
+          <div><h2 data-i18n="marketplace_title">แอดออนทั้งหมด</h2></div>
           <span id="productsCount" class="marketplace-count" aria-live="polite"></span>
         </div>
         <div id="productsGrid" class="grid"><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div></div>
@@ -1764,7 +1789,7 @@ nav.site-links a[aria-current]::after{display:none}
       how_3_title: "ดาวน์โหลด", how_3_desc: "รับไฟล์ทันทีหลังตรวจสอบเสร็จ นำไปใส่ใน Minecraft และเริ่มเล่น!",
       stat_addons: "แอดออนในร้าน", stat_free: "แอดออนฟรี", stat_downloads: "ยอดดาวน์โหลด", stat_reviews: "รีวิว",
       feat_preview_title: "แอดออนล่าสุด", feat_preview_subtitle: "ของใหม่ที่เพิ่งลงร้าน",
-      favorites_title: "รายการโปรด", favorites_subtitle: "สินค้าที่คุณบันทึกไว้", recent_title: "ดูล่าสุด", recent_subtitle: "กลับไปดูสินค้าที่คุณสนใจ",
+      marketplace_title: "แอดออนทั้งหมด", favorites_title: "รายการโปรด", favorites_subtitle: "สินค้าที่คุณบันทึกไว้", recent_title: "ดูล่าสุด", recent_subtitle: "กลับไปดูสินค้าที่คุณสนใจ",
       cta_title: "พร้อมเริ่มผจญภัยหรือยัง?", cta_desc: "เลือกแอดออนที่ชอบ แล้วอัปเกรดโลก Minecraft ของคุณได้เลย", cta_btn: "เข้าสู่ MC Store",
       search_placeholder: "ค้นหาแอดออน...", sort_new: "ใหม่ล่าสุด", sort_price_asc: "ราคา ↑", sort_price_desc: "ราคา ↓",
       dash_revenue: "รายได้รวม", dash_revenue_desc: "รายได้สะสมทั้งหมด", dash_downloads: "ยอดดาวน์โหลด", dash_downloads_desc: "คำสั่งซื้อที่ตรวจสอบแล้ว", dash_active: "แอดออนที่ขายอยู่", dash_active_desc: "เปิดขายในร้าน", dash_weekly_sales: "ยอดขาย 7 วันล่าสุด", dash_weekly_sales_sub: "ดูแนวโน้มคำสั่งซื้อรายวัน", dash_top_products: "สินค้าขายดี", dash_top_products_sub: "จัดอันดับจากยอดขายทั้งหมด",
@@ -1832,7 +1857,7 @@ nav.site-links a[aria-current]::after{display:none}
       how_3_title: "Download", how_3_desc: "Get the file instantly after verification, put it in Minecraft, and start playing!",
       stat_addons: "Add-ons", stat_free: "Free add-ons", stat_downloads: "Downloads", stat_reviews: "Reviews",
       feat_preview_title: "Latest add-ons", feat_preview_subtitle: "Fresh in the store",
-      favorites_title: "Favorites", favorites_subtitle: "Products you saved", recent_title: "Recently viewed", recent_subtitle: "Pick up where you left off",
+      marketplace_title: "All add-ons", favorites_title: "Favorites", favorites_subtitle: "Products you saved", recent_title: "Recently viewed", recent_subtitle: "Pick up where you left off",
       cta_title: "Ready for an adventure?", cta_desc: "Pick the add-ons you like and upgrade your Minecraft world.", cta_btn: "Enter MC Store",
       search_placeholder: "Search addons...", sort_new: "Newest", sort_price_asc: "Price ↑", sort_price_desc: "Price ↓",
       dash_revenue: "Total Revenue", dash_revenue_desc: "All-time earnings", dash_downloads: "Downloads", dash_downloads_desc: "Verified orders", dash_active: "Active Addons", dash_active_desc: "Currently selling", dash_weekly_sales: "Last 7 days", dash_weekly_sales_sub: "Daily order trend", dash_top_products: "Top products", dash_top_products_sub: "Ranked by total sales",
@@ -2294,7 +2319,7 @@ async function initAuth() {
           </div>
           <div class="card-body">
             <h3>${esc(p.name)}</h3>
-            <p class="creator">${esc(p.description || (currentLang === 'th' ? 'ไม่มีคำอธิบาย' : 'No description'))}</p>
+            ${p.description ? `<p class="creator">${esc(p.description)}</p>` : ''}
             <div class="card-foot">
               <span class="price">${parseFloat(p.price) === 0 ? (currentLang === 'th' ? 'ฟรี' : 'Free') : `฿${parseFloat(p.price).toFixed(2)}`}</span>
             </div>
@@ -2791,7 +2816,7 @@ async function initAuth() {
         <div class="card-body">
           <div>
             <div class="title-row"><h3>${esc(p.name)}</h3></div>
-            <p class="creator">${esc(p.description || (currentLang === 'th' ? 'ไม่มีคำอธิบาย' : 'No description'))}</p>
+            ${p.description ? `<p class="creator">${esc(p.description)}</p>` : ''}
             <div class="rating-line">
               ${p.rating_count ? `<span class="stars" title="${Number(p.rating_avg).toFixed(1)}">${starText(p.rating_avg)}</span><span>${Number(p.rating_avg).toFixed(1)} (${p.rating_count})</span>` : ''}
               ${p.download_count ? `<span>⬇ ${Number(p.download_count).toLocaleString()}</span>` : ''}

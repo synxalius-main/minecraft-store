@@ -344,50 +344,58 @@
     const pendingReview = subs.filter(s => s.status === 'submitted' && !s.mine).length;
     const mine = subs.filter(s => s.mine);
     const recent = subs.slice(0, 5);
+    const onDuty = attOverview ? attOverview.onDuty : null;
     $('#vBody').innerHTML = `
-      <div class="dash">
-        <section class="card stat-card ${open ? 'on' : ''}" id="hClock">
+      <div class="home-top">
+        <section class="card stat-card today ${open ? 'on' : ''}" id="hClock">
           <div class="card-k">${ic('clock')}${open?.status === 'break' ? 'พักงานอยู่' : open ? 'กำลังทำงาน' : 'เวลาทำงานวันนี้'}</div>
           ${today ? `<div class="big-num mono ${open?.status === 'work' ? '' : 'dim'}" ${open?.status === 'work' ? liveTotal(today) : ''}>${clock(today.workSeconds)}</div>${dayBar(today)}
                      <p class="muted">${open?.status === 'break' ? `พักตั้งแต่ ${time(openSince(open))} น.` : open ? `เข้างานเมื่อ ${time(today.clockIn)} น.` : `ออกงานเมื่อ ${time(today.clockOut)} น.`}</p>`
-                 : `<div class="big-num mono dim">--:--:--</div><p class="muted">ยังไม่ได้เข้างานวันนี้</p>`}
+                 : `<div class="big-num mono dim">00:00:00</div><p class="muted">ยังไม่ได้เข้างานวันนี้</p>`}
           <div class="card-foot"><span class="btn-row">${clockActions(open || today)}</span><span class="muted small">เดือนนี้ ${dur(att?.monthSeconds || 0)}</span></div>
         </section>
-        <section class="card stat-card">
-          <div class="card-k">${ic('upload')}${me.canReview ? 'งานรอตรวจ' : 'งานของฉัน'}</div>
-          <div class="big-num">${me.canReview ? pendingReview : mine.length}</div>
-          <p class="muted">${me.canReview ? 'งานที่ยังไม่ได้ตรวจ' : `รอตรวจ ${mine.filter(s => s.status === 'submitted').length} · ให้แก้ไข ${mine.filter(s => s.status === 'revise').length}`}</p>
-          <div class="card-foot"><a class="btn" href="#submit${me.canReview ? '' : ''}">ดูทั้งหมด</a></div>
-        </section>
-        <section class="card stat-card">
-          <div class="card-k">${ic('users')}${attOverview ? 'กำลังทำงานตอนนี้' : 'ทีม'}</div>
-          <div class="big-num">${attOverview ? attOverview.onDuty.length : members.length}</div>${attOverview?.onBreak?.length ? `<p class="muted">พักงานอยู่ ${attOverview.onBreak.length} คน</p>` : ''}
-          <div class="av-stack">${(attOverview ? attOverview.onDuty.map(s => byId(s.userId) || { name: s.name }) : members).slice(0, 8).map(m => avatar(m.name, m.avatarUrl, 'sm')).join('')}</div>
-          <div class="card-foot"><a class="btn" href="${attOverview ? '#attend' : '/team'}">${attOverview ? 'ดูเวลาทำงาน' : 'แผนผังองค์กร'}</a></div>
-        </section>
+        <div class="home-stats">
+          <a class="card stat-tile" href="#submit">
+            <span class="st-k">${ic('upload')}${me.canReview ? 'งานรอตรวจ' : 'งานของฉัน'}</span>
+            <b class="big-num">${me.canReview ? pendingReview : mine.length}</b>
+            <small class="muted">${me.canReview ? 'ยังไม่ได้ตรวจ' : `รอตรวจ ${mine.filter(s => s.status === 'submitted').length} · ให้แก้ไข ${mine.filter(s => s.status === 'revise').length}`}</small>
+          </a>
+          <a class="card stat-tile" href="${onDuty ? '#attend' : '/team'}">
+            <span class="st-k">${ic('users')}${onDuty ? 'กำลังทำงานตอนนี้' : 'ทีม'}</span>
+            <b class="big-num">${onDuty ? onDuty.length : members.length}</b>
+            <span class="av-stack">${(onDuty ? onDuty.map(s => byId(s.userId) || { name: s.name }) : members).slice(0, 6).map(m => avatar(m.name, m.avatarUrl, 'sm')).join('')}${attOverview?.onBreak?.length ? `<small class="muted">พักอยู่ ${attOverview.onBreak.length}</small>` : ''}</span>
+          </a>
+        </div>
       </div>
-      <a class="card apps-strip meet-strip" href="#meetings" id="homeMeet" hidden></a>
-      ${me.canReviewApps ? `<a class="card apps-strip" href="#apps">${ic('file')}<div class="grow"><b>ใบสมัครงาน</b><small class="muted" id="hApps">${appsLoaded ? appsSummary() : 'กำลังโหลด...'}</small></div><span class="btn btn-sm">ดูใบสมัคร</span></a>` : ''}
       <div class="dash-2">
         <section class="card">
-          <div class="card-h"><h2>งานล่าสุด</h2><a class="link" href="#submit">ทั้งหมด</a></div>
+          <div class="card-h"><h2>งานล่าสุด</h2><a class="link" href="#submit">ดูทั้งหมด</a></div>
           ${recent.length ? `<div class="list">${recent.map(s => `<a class="list-row" href="#submit">${avatar(s.name, byId(s.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(s.title)}</b><small>${esc(s.name)} · ${ago(s.at)}${s.attachments?.length ? ` · ${ic('clip', 'xs')}${s.attachments.length}` : ''}</small></div>${statusPill(s)}</a>`).join('')}</div>`
             : emptyState('upload', 'ยังไม่มีงานที่ส่ง', 'ส่งงานแรกได้จากปุ่ม "ส่งงานใหม่"')}
         </section>
-        <section class="card">
-          <div class="card-h"><h2>ไปที่</h2></div>
-          <div class="list">
-            <a class="list-row" href="#attend">${ic('clock')}<div class="grow"><b>เข้างาน / ออกงาน</b><small>ตารางงานและเวลาทำงาน</small></div></a>
-            <a class="list-row" href="#submit">${ic('upload')}<div class="grow"><b>ส่งงาน</b><small>ส่งงานและติดตามผลตรวจ</small></div></a>
-            <a class="list-row" href="#leave">${ic('cal')}<div class="grow"><b>ลางาน</b><small>ยื่นใบลาและติดตามผลอนุมัติ</small></div></a>
-            <a class="list-row" href="#meetings">${ic('cal')}<div class="grow"><b>ประชุม</b><small>นัดประชุมของบริษัท</small></div></a>
-            <a class="list-row" href="/team">${ic('tree')}<div class="grow"><b>แผนผังองค์กร</b><small>ดูทีมทั้งหมด</small></div></a>
-          </div>
-        </section>
+        <div class="home-side">
+          <section class="card" id="hTodo">
+            <div class="card-h"><h2>รอคุณอยู่</h2></div>
+            <div class="list">
+              <a class="list-row" href="#meetings" id="homeMeet" hidden></a>
+              ${me.canReviewApps ? `<a class="list-row" href="#apps">${ic('file')}<div class="grow"><b>ใบสมัครงาน</b><small id="hApps">${appsLoaded ? appsSummary() : 'กำลังโหลด...'}</small></div></a>` : ''}
+            </div>
+          </section>
+          <section class="card">
+            <div class="card-h"><h2>ไปที่</h2></div>
+            <div class="go-grid">
+              <a href="#attend">${ic('clock')}เข้างาน / ออกงาน</a>
+              <a href="#submit">${ic('upload')}ส่งงาน</a>
+              <a href="#leave">${ic('cal')}ลางาน</a>
+              <a href="#meetings">${ic('cal')}ประชุม</a>
+              <a href="/team">${ic('tree')}แผนผังองค์กร</a>
+            </div>
+          </section>
+        </div>
       </div>`;
     renderHomeMeeting();
     bindClock($('#hClock'), showHome);
-    if (window.FX?.enter($('#vBody'), 'home')) $$('.dash .big-num:not(.mono)').forEach(el => FX.tick(el));
+    if (window.FX?.enter($('#vBody'), 'home')) $$('.home-stats .big-num').forEach(el => FX.tick(el));
     clockFx($('#hClock'));
   }
   const emptyState = (icon, title, text) => `<div class="empty">${ic(icon)}<b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</div>`;
@@ -1534,8 +1542,10 @@
     const live = meetings.find(m => m.status === 'live'), next = meetings.find(m => m.status === 'scheduled');
     const m = live || next;
     el.hidden = !m && !me.canHostMeetings;
-    el.innerHTML = m ? `${live ? '<span class="rec"></span>' : ic('cal')}<div class="grow"><b>${live ? 'กำลังประชุม: ' : 'ประชุมถัดไป: '}${esc(m.title)}</b><small class="muted">${live ? `เริ่ม ${time(m.startedAt || m.startsAt)} · โดย ${esc(m.host)}` : `${fmtMeet(m.startsAt)} · ${untilText(new Date(m.startsAt) - Date.now() - meetSkew)}`}</small></div><span class="btn btn-sm ${live ? 'btn-white' : ''}">${live ? 'ดูรายละเอียด' : 'ดูนัดประชุม'}</span>`
-      : `${ic('cal')}<div class="grow"><b>ประชุม</b><small class="muted">ยังไม่มีนัดประชุม</small></div><span class="btn btn-sm">เปิดประชุม</span>`;
+    el.innerHTML = m ? `${live ? '<span class="rec"></span>' : ic('cal')}<div class="grow"><b>${live ? 'กำลังประชุม: ' : 'ประชุมถัดไป: '}${esc(m.title)}</b><small class="muted">${live ? `เริ่ม ${time(m.startedAt || m.startsAt)} · โดย ${esc(m.host)}` : `${fmtMeet(m.startsAt)} · ${untilText(new Date(m.startsAt) - Date.now() - meetSkew)}`}</small></div>${live ? '<span class="btn btn-sm btn-white">เข้าร่วม</span>' : ''}`
+      : `${ic('cal')}<div class="grow"><b>ประชุม</b><small class="muted">ยังไม่มีนัดประชุม</small></div>`;
+    const todo = $('#hTodo');
+    if (todo) todo.hidden = !$$('.list-row', todo).some(r => !r.hidden);
   }
 
   // ---------- push notifications on this device ----------
