@@ -17,6 +17,10 @@
   if (!document.querySelector('link[href^="/assets/ui.css"]')) {
     var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/assets/ui.css'; document.head.appendChild(css);
   }
+  // The pixel light-wave background and the dithered theme wipe.
+  if (!document.querySelector('script[src^="/assets/dither.js"]')) {
+    var dj = document.createElement('script'); dj.src = '/assets/dither.js'; dj.defer = true; document.head.appendChild(dj);
+  }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function current() { var s = saved(); return s === 'light' || s === 'dark' ? s : (mq && mq.matches ? 'light' : 'dark'); }
@@ -41,7 +45,14 @@
     apply(t);
     clearTimeout(set._t); set._t = setTimeout(function () { root.classList.remove('theme-anim'); }, 350);
   }
-  function toggle() { set(root.dataset.theme === 'light' ? 'dark' : 'light'); }
+  // From the switch: the new colours wash out from the switch itself in a dither wave.
+  function toggle(e) {
+    var t = root.dataset.theme === 'light' ? 'dark' : 'light';
+    var el = e && e.currentTarget && e.currentTarget.getBoundingClientRect ? e.currentTarget : null;
+    if (!window.WXDither) return set(t);
+    var r = el ? el.getBoundingClientRect() : { left: innerWidth - 40, top: 30, width: 0, height: 0 };
+    WXDither.wipe(t, r.left + r.width / 2, r.top + r.height / 2, function () { set(t); });
+  }
   function button() {
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'theme-toggle';
