@@ -211,6 +211,112 @@
     document.body.classList.add('has-tabbar');
   }
 
+  // Top bar: a glass bar that turns into a floating pill once the page scrolls (its height never
+  // changes, so nothing below jumps). Desktop: "แผนผังองค์กร" and "สมัครงาน" fold into a "บริษัท"
+  // mega menu. Phones: a menu button opens a full-screen menu whose lines rise one after another.
+  const PROXVOICE = 'https://proxvoice.maythawin-sae.workers.dev';
+  const I_MENU = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h10"/></svg>';
+  const I_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  const I_OUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>';
+  function siteNav() {
+    const header = document.querySelector('header.nav'), links = header?.querySelector('.nav-links');
+    if (!links || header.classList.contains('nav-pro')) return;
+    header.classList.add('nav-pro');
+    const here = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
+    const cur = (href) => here === href ? 'aria-current="page"' : '';
+    const ext = (href) => /^https?:/.test(href) ? 'target="_blank" rel="noopener"' : '';
+
+    // Scroll: pill on, pill off. One rAF per frame at most.
+    let ticking = false;
+    const onScroll = () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { header.classList.toggle('scrolled', scrollY > 24); ticking = false; }); };
+    addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+    // Desktop mega menu
+    const team = links.querySelector('a[href="/team"]'), apply = links.querySelector('a[href="/apply"]');
+    if (team) {
+      const items = [
+        ['/team', 'tree', 'แผนผังองค์กร', 'ผู้บริหารและทุกแผนกของบริษัท'],
+        ['/apply', 'brief', 'สมัครงาน', 'ดูตำแหน่งที่เปิดรับและส่งใบสมัคร'],
+        ['/shop', 'bag', 'ร้านค้า', 'แอดออนมายคราฟจากครีเอเตอร์ของเรา'],
+        [PROXVOICE, 'mic', 'ProxVoice', 'คุยเสียงตามระยะในเกม เปิดในเบราว์เซอร์ได้เลย']
+      ];
+      const mega = document.createElement('div');
+      mega.className = 'mega';
+      const on = here === '/team' || here === '/apply';
+      mega.innerHTML = `<button type="button" class="mega-btn" aria-expanded="false" aria-controls="megaPanel" ${on ? 'data-current' : ''}>บริษัท${ICONS.chev.replace('<svg', '<svg class="mega-chev"')}</button>
+        <div class="mega-panel" id="megaPanel" role="region" aria-label="บริษัท">
+          <div class="mega-list">${items.map(([h, ic, t, d], i) => `<a class="mega-item" href="${h}" ${cur(h)} ${ext(h)} style="--i:${i}"><span class="mega-ic">${ICONS[ic]}</span><span><b>${t}${ext(h) ? I_OUT : ''}</b><small>${d}</small></span></a>`).join('')}</div>
+          <a class="mega-feature" href="/apply" style="--i:4"><span class="mega-tag">เปิดรับสมัคร</span><b>ร่วมงานกับ ${esc(S.COMPANY_NAME || 'WORLEX GROUP')}</b><small>เลือกแผนกที่ใช่ ส่งใบสมัครได้ในไม่กี่นาที</small><span class="mega-go">ดูตำแหน่งว่าง ${ICONS.arrow}</span></a>
+        </div>`;
+      team.before(mega); team.remove(); apply?.remove();
+      const btn = mega.querySelector('.mega-btn');
+      let t = 0;
+      const set = (open) => { clearTimeout(t); mega.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); };
+      btn.addEventListener('click', () => set(!mega.classList.contains('open')));
+      const hover = matchMedia('(hover: hover) and (pointer: fine)');
+      mega.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && hover.matches) { clearTimeout(t); t = setTimeout(() => set(true), 80); } });
+      mega.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { clearTimeout(t); t = setTimeout(() => set(false), 220); } });
+      document.addEventListener('pointerdown', (e) => { if (!mega.contains(e.target)) set(false); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mega.classList.contains('open')) { set(false); btn.focus(); } });
+      mega.addEventListener('focusout', (e) => { if (!mega.contains(e.relatedTarget)) set(false); });
+    }
+
+    // Phone full-screen menu
+    const burger = document.createElement('button');
+    burger.type = 'button'; burger.className = 'nav-burger'; burger.setAttribute('aria-label', 'เปิดเมนู');
+    burger.setAttribute('aria-expanded', 'false'); burger.setAttribute('aria-controls', 'navSheet');
+    burger.innerHTML = I_MENU;
+    links.append(burger);
+    const rows = [
+      ['/', 'หน้าแรก', ''],
+      ['/shop', 'ร้านค้า', ''],
+      ['/team', 'แผนผังองค์กร', ''],
+      ['/apply', 'สมัครงาน', ''],
+      [PROXVOICE, 'ProxVoice', ''],
+      ['/staff', 'พื้นที่พนักงาน', 'data-staff'],
+      ['/account', 'บัญชีของฉัน', 'data-member'],
+      ['/login', 'เข้าสู่ระบบ', 'data-guest']
+    ];
+    const sheet = document.createElement('div');
+    sheet.className = 'nav-sheet'; sheet.id = 'navSheet'; sheet.hidden = true;
+    sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-label', 'เมนู');
+    sheet.innerHTML = `<div class="ns-top"><a class="logo" href="/" aria-label="หน้าแรก"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"></a>
+        <button type="button" class="ns-close" aria-label="ปิดเมนู">${I_X}</button></div>
+      <nav class="ns-links" aria-label="เมนูหลัก">${rows.map(([h, t, a], i) => `<a href="${h}" ${a} ${cur(h)} ${ext(h)} style="--i:${i}"><span>${t}</span>${ext(h) ? I_OUT : ICONS.arrow}</a>`).join('')}</nav>
+      <p class="ns-foot" style="--i:${rows.length}">© <span>${new Date().getFullYear()}</span> ${esc(S.COMPANY_NAME || 'WORLEX GROUP')}</p>`;
+    document.body.append(sheet);
+    const close = sheet.querySelector('.ns-close');
+    let shut = 0;
+    const openSheet = () => {
+      clearTimeout(shut); sheet.hidden = false; sheet.classList.remove('closing');
+      requestAnimationFrame(() => sheet.classList.add('open'));
+      document.documentElement.classList.add('ns-lock'); burger.setAttribute('aria-expanded', 'true'); close.focus();
+    };
+    const closeSheet = (refocus = true) => {
+      if (sheet.hidden) return;
+      sheet.classList.remove('open'); sheet.classList.add('closing');
+      document.documentElement.classList.remove('ns-lock'); burger.setAttribute('aria-expanded', 'false');
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      shut = setTimeout(() => { sheet.hidden = true; sheet.classList.remove('closing'); }, reduce ? 0 : 260);
+      if (refocus) burger.focus();
+    };
+    burger.addEventListener('click', openSheet);
+    close.addEventListener('click', () => closeSheet());
+    sheet.addEventListener('click', (e) => { if (e.target.closest('.ns-links a')) closeSheet(false); });
+    sheet.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeSheet(); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...sheet.querySelectorAll('a,button')].filter(el => el.offsetParent !== null);
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+    // Rotating a tablet past the phone width closes it, so it never sits over the desktop bar.
+    matchMedia('(min-width: 721px)').addEventListener('change', (m) => { if (m.matches) closeSheet(false); });
+    // Back from a page restored out of the bfcache: no stale open menu.
+    addEventListener('pageshow', () => closeSheet(false));
+  }
+
   // Small notices at the bottom of the screen (company pages). kind: '' | 'ok' | 'err'.
   function toast(text, kind = '') {
     let box = document.querySelector('.toasts');
@@ -234,7 +340,7 @@
 
   window.App = { sb, S, $, esc, ICONS, storeApi, storeSend, fillIcons, nextPath, countUp, toast };
   document.addEventListener('DOMContentLoaded', () => {
-    tabbar(); fillIcons(); navState(); navMe(); reveal(); watchStagger(); if (document.querySelector('[data-discord-invite]')) loadSettings();
+    tabbar(); siteNav(); fillIcons(); navState(); navMe(); reveal(); watchStagger(); if (document.querySelector('[data-discord-invite]')) loadSettings();
     const y = $('[data-year]'); if (y) y.textContent = new Date().getFullYear();
   });
 })();
