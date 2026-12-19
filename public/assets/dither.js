@@ -34,9 +34,12 @@
     dark: [[12, 17, 20], [17, 33, 31], [27, 61, 54], [58, 101, 88], [143, 168, 155]],
     light: [[198, 213, 205], [222, 232, 226], [239, 244, 241], [247, 250, 248], [255, 255, 255]]
   };
-  var BEAMS = [ // where a shaft sits, how wide, how slanted, how fast it sways
-    [0.16, 0.06, 0.22, 0.11, 0.0], [0.38, 0.10, 0.30, 0.08, 1.7], [0.55, 0.05, 0.18, 0.13, 3.1],
-    [0.71, 0.085, 0.34, 0.07, 4.4], [0.90, 0.06, 0.26, 0.10, 5.6]];
+  // Each shaft drifts across the screen and wraps round, leaning one way then the other, brightening and fading.
+  // start x, width, lean, drift speed (screens a second, + right / - left), phase
+  var BEAMS = [
+    [0.05, 0.055, 0.32, 0.034, 0.0], [0.30, 0.09, 0.42, 0.022, 1.7], [0.52, 0.045, 0.22, -0.028, 3.1],
+    [0.70, 0.075, 0.48, 0.040, 4.4], [0.92, 0.05, 0.28, -0.019, 5.6], [1.15, 0.11, 0.36, 0.026, 2.4],
+    [-0.15, 0.04, -0.30, 0.031, 0.9]];
   var bg, bctx, img, W = 0, H = 0, pal, raf = 0, last = 0, t0 = performance.now(), running = false;
   function size() {
     W = innerWidth < 700 ? 72 : 144; H = Math.max(40, Math.round(W * innerHeight / innerWidth));
@@ -50,21 +53,31 @@
   }
   function frame(now) {
     var t = (now - t0) / 1000, d = img.data, n = BEAMS.length;
-    var cx = new Float32Array(n);
-    for (var k = 0; k < n; k++) cx[k] = BEAMS[k][0] + 0.06 * Math.sin(t * BEAMS[k][3] + BEAMS[k][4]);
+    var cx = new Float32Array(n), lean = new Float32Array(n), glow = new Float32Array(n), iw = new Float32Array(n);
+    for (var k = 0; k < n; k++) {
+      var bm = BEAMS[k], x = bm[0] + bm[3] * t + 0.05 * Math.sin(t * 0.55 + bm[4]);
+      cx[k] = ((x + 0.35) % 1.7 + 1.7) % 1.7 - 0.35;           // wrap round, off-screen on both sides
+      lean[k] = bm[2] + 0.12 * Math.sin(t * 0.37 + bm[4] * 1.3);  // the angle sways
+      glow[k] = 0.35 + 0.65 * Math.pow(Math.sin(t * 0.42 + bm[4]) * 0.5 + 0.5, 1.6); // brightens and fades
+      iw[k] = 1 / (bm[1] * bm[1]);
+    }
+    var ribbon = 0.14 + 0.06 * Math.sin(t * 0.33);
     for (var y = 0; y < H; y++) {
-      var ny = y / H, fall = Math.pow(1 - ny, 0.7); // light enters from the top and thins out going down
-      for (var x = 0; x < W; x++) {
-        var nx = x / W, light = 0;
+      var ny = y / H, fall = Math.pow(1 - ny, 0.6); // light enters from the top and thins out going down
+      for (var x2 = 0; x2 < W; x2++) {
+        var nx = x2 / W, light = 0;
         for (k = 0; k < n; k++) {
-          var bm = BEAMS[k], dx = nx - cx[k] - (ny - 0.2) * bm[2]; // slanted shafts
-          light += Math.exp(-dx * dx / (bm[1] * bm[1])) * (0.55 + 0.45 * Math.sin(t * 0.23 + k * 1.3));
+          var dx = nx - cx[k] - (ny - 0.15) * lean[k];
+          var g = dx * dx * iw[k]; if (g < 9) light += Math.exp(-g) * glow[k];
         }
-        // folds in a curtain, rippling slowly
-        var fold = Math.sin(nx * 15 + Math.sin(ny * 2.2 + t * 0.31) * 2.1 + t * 0.12) * 0.5 + 0.5;
+        // a silk ribbon of light rippling across the top
+        var ry = ny - (ribbon + 0.09 * Math.sin(nx * 3.4 + t * 0.62) + 0.04 * Math.sin(nx * 7.1 - t * 0.9));
+        var silk = Math.exp(-ry * ry * 260) * (0.5 + 0.5 * Math.sin(nx * 2.3 - t * 0.47));
+        // folds in a curtain, rippling
+        var fold = Math.sin(nx * 15 + Math.sin(ny * 2.2 + t * 0.6) * 2.1 + t * 0.35) * 0.5 + 0.5;
         var vx = nx - 0.5, vy = ny - 0.42, vig = 1 - (vx * vx * 1.3 + vy * vy * 1.6);
-        var v = (0.08 + light * 0.88 * fall + fold * 0.1) * vig;
-        shade(v, (y * W + x) << 2, d);
+        var v = (0.08 + light * 0.8 * fall + silk * 0.28 + fold * 0.09) * vig;
+        shade(v, (y * W + x2) << 2, d);
       }
     }
     bctx.putImageData(img, 0, 0);
@@ -72,7 +85,7 @@
   function loop(now) {
     raf = 0;
     if (!running) return;
-    if (now - last > 40) { last = now; frame(now); } // about 25 frames a second; the sway is slow
+    if (now - last > 32) { last = now; frame(now); } // about 30 frames a second
     raf = requestAnimationFrame(loop);
   }
   function start() {
