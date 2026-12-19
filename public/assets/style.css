@@ -502,6 +502,14 @@ header.nav{view-transition-name:site-nav}
 .tabbar{view-transition-name:site-tabbar}
 ::view-transition-old(root){animation:vtOut .16s ease both}
 ::view-transition-new(root){animation:vtIn .32s cubic-bezier(.2,.7,.2,1) backwards}
+html:active-view-transition-type(fwd)::view-transition-old(root){animation:vtOutL .2s cubic-bezier(.4,0,1,1) both}
+html:active-view-transition-type(fwd)::view-transition-new(root){animation:vtInR .38s cubic-bezier(.2,.7,.2,1) both}
+html:active-view-transition-type(back)::view-transition-old(root){animation:vtOutR .2s cubic-bezier(.4,0,1,1) both}
+html:active-view-transition-type(back)::view-transition-new(root){animation:vtInL .38s cubic-bezier(.2,.7,.2,1) both}
+@keyframes vtOutL{to{opacity:0;transform:translateX(-36px)}}
+@keyframes vtOutR{to{opacity:0;transform:translateX(36px)}}
+@keyframes vtInR{from{opacity:0;transform:translateX(44px)}}
+@keyframes vtInL{from{opacity:0;transform:translateX(-44px)}}
 @keyframes vtOut{to{opacity:0}}
 @keyframes vtIn{from{opacity:0;transform:translateY(10px)}}
 @keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}

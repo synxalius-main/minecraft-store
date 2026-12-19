@@ -5,6 +5,13 @@
     root.classList.add('fx-wait');
     setTimeout(function () { root.classList.remove('fx-wait'); }, 1500);
   }
+  // Page to page: slide forward on a new page, backward on the browser's back (CSS in style.css).
+  window.addEventListener('pagereveal', function (e) {
+    if (!e.viewTransition) return;
+    var a = window.navigation && navigation.activation;
+    var back = a && a.navigationType === 'traverse' && a.from && a.entry && a.entry.index < a.from.index;
+    try { e.viewTransition.types.add(back ? 'back' : 'fwd'); } catch (x) {}
+  });
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function current() { var s = saved(); return s === 'light' || s === 'dark' ? s : (mq && mq.matches ? 'light' : 'dark'); }

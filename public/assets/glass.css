@@ -87,7 +87,7 @@ html[data-theme="light"] .btn-white::before{background:linear-gradient(180deg,rg
 .nav-me.open .nm-chev{transform:rotate(-90deg)}
 .nm-menu{position:absolute;right:0;top:calc(100% + 10px);min-width:250px;padding:6px;border-radius:18px;background:var(--mat-thick);-webkit-backdrop-filter:var(--mat-blur);backdrop-filter:var(--mat-blur);border:1px solid var(--mat-edge);box-shadow:var(--hl),var(--sh-2);display:none;z-index:60;transform-origin:top right}
 .nav-me.open .nm-menu{display:block;animation:pop .22s var(--spring)}
-@keyframes pop{from{opacity:0;transform:scale(.94) translateY(-4px)}}
+@keyframes pop{from{opacity:0;transform:scale(.9) translateY(-6px);filter:blur(6px)}}
 .nm-head{display:flex;align-items:center;gap:10px;padding:10px 10px 12px;border-bottom:1px solid var(--card-line);margin-bottom:6px}
 .nm-head .avatar{width:40px;height:40px;font-size:.95rem}
 .nm-head b{display:block;font-size:.92rem}
@@ -447,10 +447,10 @@ header.nav.nav-pro .wordmark{transform-origin:left center;transition:transform .
 .mega.open .mega-chev{transform:rotate(-90deg)}
 .mega-panel{position:absolute;top:calc(100% - 2px);left:50%;width:min(660px,calc(100% - 32px));display:grid;grid-template-columns:1.25fr 1fr;gap:8px;padding:8px;
   border-radius:26px;background:var(--mat-thick);-webkit-backdrop-filter:var(--mat-blur);backdrop-filter:var(--mat-blur);border:1px solid var(--mat-edge);box-shadow:var(--hl),var(--sh-2);
-  opacity:0;visibility:hidden;transform:translateX(-50%) translateY(-8px) scale(.98);transform-origin:top center;
-  transition:opacity .2s,transform .4s var(--spring),visibility 0s .2s;z-index:60}
+  opacity:0;visibility:hidden;transform:translateX(-50%) translateY(-8px) scale(.96);filter:blur(6px);transform-origin:top center;
+  transition:opacity .2s,transform .4s var(--spring),filter .25s,visibility 0s .2s;z-index:60}
 header.nav.scrolled .mega-panel{top:calc(100% + 2px)}
-.mega.open .mega-panel{opacity:1;visibility:visible;transform:translateX(-50%);transition:opacity .2s,transform .4s var(--spring),visibility 0s}
+.mega.open .mega-panel{opacity:1;visibility:visible;transform:translateX(-50%);filter:none;transition:opacity .2s,transform .4s var(--spring),filter .25s,visibility 0s}
 .mega-list{display:grid;gap:2px}
 .mega-item,.mega-feature{opacity:0;transform:translateY(6px);transition:opacity .25s,transform .4s var(--spring),background .15s}
 .mega.open .mega-item,.mega.open .mega-feature{opacity:1;transform:none;transition-delay:calc(var(--i) * 35ms),calc(var(--i) * 35ms),0s}
