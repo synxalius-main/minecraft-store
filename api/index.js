@@ -3189,6 +3189,40 @@ export async function meetingTick() {
     }
   }
 }
+// The usual meeting rooms (for example two Discord voice channels), set once in the staff portal's settings.
+// A new meeting without a link of its own uses the room of its kind.
+const ROOMS_PATH = '_site/meeting-rooms.json';
+let roomsCache = null;
+async function meetingRooms(fresh = false) {
+  if (!fresh && roomsCache && Date.now() - roomsCache.at < 30_000) return roomsCache.value;
+  const saved = await readJson(ROOMS_PATH).catch(() => null) || {};
+  const value = { staff: JOIN_URL_RE.test(saved.staff || '') ? saved.staff : '', server: JOIN_URL_RE.test(saved.server || '') ? saved.server : '' };
+  roomsCache = { at: Date.now(), value };
+  return value;
+}
+app.get('/api/staff/meeting-rooms', requireAuth, requireStaff, async (req, res) => {
+  try {
+    requireHost(req);
+    res.set('Cache-Control', 'no-store');
+    res.json(await meetingRooms(true));
+  } catch (error) { sendError(res, error, 'Could not load the meeting rooms.'); }
+});
+app.put('/api/staff/meeting-rooms', requireAuth, requireStaff, async (req, res) => {
+  try {
+    requireHost(req);
+    const value = { ...(await meetingRooms(true)) };
+    for (const k of ['staff', 'server']) {
+      if (typeof req.body?.[k] !== 'string') continue;
+      const u = req.body[k].trim();
+      if (u && !JOIN_URL_RE.test(u)) throw new HttpError(400, `ลิงก์ห้อง${MEETING_KIND[k]}ต้องขึ้นต้นด้วย https:// เช่น https://discord.com/channels/…`);
+      value[k] = u;
+    }
+    await writeJson(ROOMS_PATH, { ...value, updatedBy: req.user.id, updatedAt: new Date().toISOString() });
+    roomsCache = { at: Date.now(), value };
+    res.json({ success: true, ...value });
+  } catch (error) { sendError(res, error, 'Could not save the meeting rooms.'); }
+});
+
 function requireHost(req) {
   if (!isExecMember(req.staffRank, req.staff)) throw new HttpError(403, 'เปิดหรือจัดการประชุมได้เฉพาะแผนกบริหาร');
 }
@@ -3221,7 +3255,8 @@ app.get('/api/staff/meetings', requireAuth, requireStaff, async (req, res) => {
     if (open.error) throw open.error;
     if (past.error) throw past.error;
     res.set('Cache-Control', 'no-store');
-    res.json({ meetings: (open.data || []).map(meetingOut), past: (past.data || []).map(meetingOut), canHost: isExecMember(req.staffRank, req.staff), now: new Date().toISOString() });
+    const canHost = isExecMember(req.staffRank, req.staff);
+    res.json({ meetings: (open.data || []).map(meetingOut), past: (past.data || []).map(meetingOut), canHost, rooms: canHost ? await meetingRooms() : undefined, now: new Date().toISOString() });
   } catch (error) { sendError(res, error, 'Could not load meetings.'); }
 });
 
@@ -3242,9 +3277,9 @@ app.post('/api/staff/meetings', requireAuth, requireStaff, async (req, res) => {
       startsAt = new Date(t);
     }
     const kind = req.body.kind === 'server' ? 'server' : 'staff';
-    const joinUrl = String(req.body.joinUrl || '').trim();
+    const joinUrl = String(req.body.joinUrl || '').trim() || (await meetingRooms())[kind];
     if (joinUrl && !JOIN_URL_RE.test(joinUrl)) throw new HttpError(400, 'ลิงก์ห้องประชุมต้องขึ้นต้นด้วย https:// เช่น ลิงก์ห้องเสียงใน Discord');
-    if (kind === 'server' && !joinUrl) throw new HttpError(400, 'ประชุมเซิร์ฟต้องมีลิงก์ห้องประชุม ให้ผู้เล่นกดเข้าร่วมได้ (เช่น ลิงก์ห้องเสียงหรือ Stage ใน Discord)');
+    if (kind === 'server' && !joinUrl) throw new HttpError(400, 'ประชุมเซิร์ฟต้องมีลิงก์ห้องประชุม ให้ผู้เล่นกดเข้าร่วมได้ — ใส่ลิงก์ในช่องนี้ หรือตั้งห้องประชุมเซิร์ฟไว้ที่ ตั้งค่า › ห้องประชุม');
     if (startNow && await liveMeeting(true, kind)) throw new HttpError(409, `มี${MEETING_KIND[kind]}ที่กำลังดำเนินอยู่ จบการประชุมนั้นก่อน`);
     const row = { title, agenda, starts_at: startsAt.toISOString(), status: 'scheduled', created_by: req.user.id, creator_name: req.staff.display_name || nameFromUser(req.user),
       remind_notified: !startNow && startsAt.getTime() - Date.now() <= 10 * 60e3, kind, join_url: joinUrl || null };

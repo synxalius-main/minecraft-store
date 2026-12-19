@@ -979,8 +979,10 @@
         <p class="muted small" style="margin:0">รูปโปรไฟล์ ชื่อ Gamertag อีเมล รหัสผ่าน และการเชื่อมบัญชี ใช้ร่วมกันทั้งร้านค้าและพื้นที่พนักงาน</p>
       </section>
       <section class="card settings-card"><div class="card-h"><h2>รูปลักษณ์และเสียง</h2></div><div id="prefsBox"></div></section>
+      ${me.canHostMeetings ? `<div id="roomsBox"></div>` : ''}
       ${me.canEditSite ? `<div id="siteBox"><section class="card settings-card"><div class="wxb" data-label="กำลังโหลดการตั้งค่าเว็บ"></div></section></div><div id="discordBox"></div>` : ''}`;
     window.WXPrefs?.mount($('#prefsBox'));
+    if (me.canHostMeetings) showRoomSettings();
     if (!me.canEditSite) return;
     let cur;
     try { cur = await api('/api/staff/site-settings'); }
@@ -1014,6 +1016,47 @@
       finally { btn.disabled = false; }
     });
     showDiscordSettings();
+  }
+
+  // ---------- usual meeting rooms (executive department) ----------
+  async function showRoomSettings() {
+    const box = $('#roomsBox'); if (!box) return;
+    let r;
+    try { r = await api('/api/staff/meeting-rooms'); }
+    catch (e) { box.innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
+    if (view !== 'settings') return;
+    const field = (k, label, note) => `
+      <label class="field"><span>${label}</span>
+        <div class="dc-in"><input name="${k}" type="url" inputmode="url" spellcheck="false" autocomplete="off" maxlength="500" placeholder="https://discord.com/channels/…" value="${esc(r[k] || '')}">
+          <a class="btn btn-sm" data-open="${k}" target="_blank" rel="noopener" ${r[k] ? `href="${esc(r[k])}"` : 'hidden'}>${ic('link', 'xs')}ทดลองเปิด</a></div>
+        <small>${note}</small></label>`;
+    box.innerHTML = `
+      <form class="card settings-card" id="roomForm">
+        <div class="card-h"><h2>ห้องประชุม</h2></div>
+        <p class="form-note">ตั้งไว้ครั้งเดียว ทุกครั้งที่เปิดประชุมจะใช้ลิงก์นี้ให้เอง (ยังเปลี่ยนเป็นลิงก์อื่นเฉพาะครั้งได้ในหน้าต่างเปิดประชุม)</p>
+        ${field('staff', 'ห้องประชุมพนักงาน', 'เห็นเฉพาะพนักงาน')}
+        ${field('server', 'ห้องประชุมเซิร์ฟ', 'แสดงที่หน้าแรกให้ทุกคนกดเข้า · ควรเป็นห้องที่ผู้เล่นเข้าได้ เช่น ห้อง Stage ในเซิร์ฟ Discord')}
+        <details class="room-how"><summary>คัดลอกลิงก์ห้องเสียงใน Discord ยังไง</summary>
+          <ol>
+            <li><b>คอมพิวเตอร์:</b> คลิกขวาที่ห้องเสียงหรือห้อง Stage › <b>คัดลอกลิงก์</b></li>
+            <li><b>มือถือ:</b> กดค้างที่ห้อง › <b>คัดลอกลิงก์</b> (หรือเปิดห้อง › ปุ่มเชิญ › คัดลอกลิงก์)</li>
+            <li>วางในช่องด้านบน ลิงก์จะหน้าตาแบบ https://discord.com/channels/ตัวเลข/ตัวเลข</li>
+            <li>ผู้เล่นต้องอยู่ในเซิร์ฟ Discord ก่อนถึงจะเข้าห้องได้ ปุ่ม Discord บนหน้าแรกพาเข้าเซิร์ฟได้</li>
+          </ol></details>
+        <div class="settings-actions"><button class="btn btn-white" id="roomSave">${ic('check')}บันทึก</button><span class="muted small" id="roomMsg"></span></div>
+      </form>`;
+    $('#roomForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target, btn = $('#roomSave'), msg = $('#roomMsg');
+      btn.disabled = true; msg.textContent = 'กำลังบันทึก...';
+      try {
+        const out = await api('/api/staff/meeting-rooms', { method: 'PUT', body: JSON.stringify({ staff: f.staff.value.trim(), server: f.server.value.trim() }) });
+        ['staff', 'server'].forEach(k => { const a = $(`[data-open="${k}"]`); a.hidden = !out[k]; if (out[k]) a.href = out[k]; });
+        meetRooms = { staff: out.staff, server: out.server };
+        msg.textContent = ''; toast('บันทึกห้องประชุมแล้ว');
+      } catch (err) { msg.textContent = err.message; }
+      finally { btn.disabled = false; }
+    });
   }
 
   // ---------- company notices in Discord (president and vice presidents) ----------
@@ -1610,7 +1653,7 @@
   }
 
   // ---------- meetings ----------
-  let meetings = [], pastMeetings = [], meetSkew = 0, meetLoaded = false, meetFilter = 'all';
+  let meetings = [], pastMeetings = [], meetSkew = 0, meetLoaded = false, meetFilter = 'all', meetRooms = null;
   const fmtMeet = iso => new Date(iso).toLocaleString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   function untilText(ms) {
     if (ms <= 0) return 'ถึงเวลาแล้ว';
@@ -1620,7 +1663,7 @@
   setInterval(() => $$('[data-until]').forEach(el => { el.textContent = untilText(Number(el.dataset.until) - Date.now() - meetSkew); }), 15000);
   async function loadMeetings() {
     const r = await api('/api/staff/meetings');
-    meetings = r.meetings; pastMeetings = r.past; meetSkew = new Date(r.now) - Date.now(); meetLoaded = true;
+    meetings = r.meetings; pastMeetings = r.past; meetSkew = new Date(r.now) - Date.now(); meetLoaded = true; if (r.rooms) meetRooms = r.rooms;
     const live = meetings.find(m => m.status === 'live');
     $('#meetLive') && ($('#meetLive').hidden = !live);
     const soon = meetings.filter(m => m.status === 'scheduled').length;
@@ -1707,12 +1750,18 @@
       onOpen: form => {
         const sync = () => {
           $('#whenField').hidden = form.when.value !== 'later';
-          const srv = form.kind.value === 'server';
+          const srv = form.kind.value === 'server', saved = meetRooms?.[form.kind.value] || '';
+          // Switching kind swaps in that kind's saved room, unless a link was typed by hand.
+          if (!form.joinUrl.dataset.typed) form.joinUrl.value = saved;
           $('#joinReq').hidden = !srv; form.joinUrl.required = srv;
-          $('#joinHint').textContent = srv ? 'ผู้เล่นจะกดลิงก์นี้จากหน้าแรกเพื่อเข้าร่วม · เช่น ลิงก์ห้องเสียงหรือ Stage ใน Discord (คลิกขวาที่ห้อง › คัดลอกลิงก์)' : 'ไม่บังคับ · เช่น ลิงก์ห้องเสียงใน Discord (คลิกขวาที่ห้อง › คัดลอกลิงก์)';
+          $('#joinHint').innerHTML = (saved && form.joinUrl.value === saved ? 'ใช้ห้องที่ตั้งไว้ใน <a href="#settings">ตั้งค่า › ห้องประชุม</a> · แก้เป็นลิงก์อื่นเฉพาะครั้งนี้ได้'
+            : `${srv ? 'ผู้เล่นจะกดลิงก์นี้จากหน้าแรกเพื่อเข้าร่วม' : 'ไม่บังคับ'} · คลิกขวาที่ห้องใน Discord › คัดลอกลิงก์ · ตั้งไว้ใช้ทุกครั้งได้ที่ <a href="#settings">ตั้งค่า › ห้องประชุม</a>`);
           $('#meetWho').innerHTML = `${ic('bell', 'xs')} ${srv ? 'แสดงที่หน้าแรกให้ทุกคนเห็น · แจ้งเตือนพนักงานทุกคนและประกาศใน Discord' : 'พนักงานทุกคนจะได้รับแจ้งเตือนบนอุปกรณ์ที่เปิดการแจ้งเตือนไว้'}`;
         };
         $$('input[name="when"], input[name="kind"]', form).forEach(r => r.addEventListener('change', sync));
+        form.joinUrl.addEventListener('input', () => { form.joinUrl.dataset.typed = form.joinUrl.value ? '1' : ''; });
+        $('#joinHint').addEventListener('click', e => { if (e.target.closest('a[href="#settings"]')) e.target.closest('dialog')?.close(); });
+        sync();
         if (meetFilter === 'server') { form.kind.value = 'server'; sync(); }
       },
       onSubmit: async form => {
