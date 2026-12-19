@@ -49,6 +49,7 @@
     return body;
   }
   const I = {
+    download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
     home: '<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     upload: '<path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 15V4M7 9l5-5 5 5"/>',
@@ -244,7 +245,7 @@
   async function loadAtt() {
     att = await api('/api/staff/attendance/me');
     attSkew = new Date(att.now) - Date.now();
-    const duty = $('#navDuty'); if (duty) { duty.hidden = !att.open; duty.title = att.open ? 'กำลังทำงาน' : ''; }
+    const duty = $('#navDuty'); if (duty) { const on = att.open && !att.open.stale; duty.hidden = !on; duty.title = on ? 'กำลังทำงาน' : ''; }
     return att;
   }
   const CLOCK_MSG = { in: 'เข้างานแล้ว', break: 'เริ่มพักงานแล้ว', resume: 'กลับมาทำงานแล้ว', out: 'ออกงานแล้ว' };
@@ -256,15 +257,17 @@
     FX.pop([$('.card-k', card), $('.big-clock, .big-num', card)]);
     const bars = $$('.dseg', card); if (bars.length) FX.grow(bars[bars.length - 1]);
   }
-  async function clockDo(action, note = '') {
-    const r = await api('/api/staff/attendance/clock', { method: 'POST', body: JSON.stringify({ action, note }) });
+  async function clockDo(action, note = '', at = '') {
+    const r = await api('/api/staff/attendance/clock', { method: 'POST', body: JSON.stringify(at ? { action, note, at } : { action, note }) });
     justClocked = action;
-    toast(action === 'out' ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.workSeconds)}` : `${CLOCK_MSG[action]} ${time(Date.now() + attSkew)} น.`);
+    toast(at ? `บันทึกเวลาออกงาน ${at} น. แล้ว · วันนั้นทำงาน ${dur(r.shift.workSeconds)}`
+      : action === 'out' ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.workSeconds)}` : `${CLOCK_MSG[action]} ${time(Date.now() + attSkew)} น.`);
     await loadAtt();
   }
   // Buttons for the current state: none/off -> in, working -> break + out, on break -> resume + out.
   const clockActions = (d, big) => {
     const st = d?.status || 'none', b = big ? 'btn-lg' : '';
+    if (d?.stale) return `<label class="stale-at"><span>ออกงานจริงเวลา</span><input type="time" id="staleAt" required></label><button class="btn btn-white ${b}" data-clock="out">${ic('leave')}บันทึกเวลาออก</button>`;
     if (st === 'work') return `<button class="btn ${b}" data-clock="break">${ic('pause')}พักงาน</button><button class="btn ${b}" data-clock="out">${ic('leave')}ออกงาน</button>`;
     if (st === 'break') return `<button class="btn btn-white ${b}" data-clock="resume">${ic('play')}กลับมาทำงาน</button><button class="btn ${b}" data-clock="out">${ic('leave')}ออกงาน</button>`;
     return `<button class="btn btn-white ${b}" data-clock="in">${ic('check')}${st === 'off' ? 'กลับเข้างาน' : 'เข้างาน'}</button>`;
@@ -287,10 +290,10 @@
     const t0 = Date.parse(d.date + 'T00:00:00+07:00'), now = Date.now() + attSkew;
     const pct = ms => Math.min(100, Math.max(0, (ms - t0) / DAY_MS * 100));
     const segs = (d.segments || []).map(x => {
-      const s = Date.parse(x.s), e = x.e ? Date.parse(x.e) : now;
+      const s = Date.parse(x.s), e = x.e ? Date.parse(x.e) : d.stale ? s : now;
       if (e <= t0 || s >= t0 + DAY_MS) return '';
       const l = pct(s), w = Math.max(pct(e) - l, 0.4);
-      return `<i class="dseg ${x.k === 'b' ? 'brk' : 'wrk'}${x.e ? '' : ' live'}" style="left:${l.toFixed(3)}%;width:${w.toFixed(3)}%" title="${x.k === 'b' ? 'พัก' : 'ทำงาน'} ${time(x.s)}–${x.e ? time(x.e) : 'ตอนนี้'}"></i>`;
+      return `<i class="dseg ${x.k === 'b' ? 'brk' : 'wrk'}${x.e || d.stale ? '' : ' live'}" style="left:${l.toFixed(3)}%;width:${w.toFixed(3)}%" title="${x.k === 'b' ? 'พัก' : 'ทำงาน'} ${time(x.s)}–${x.e ? time(x.e) : d.stale ? 'ไม่ได้กดออก' : 'ตอนนี้'}"></i>`;
     }).join('');
     const ss = hmPct(d.schedStart), se = hmPct(d.schedEnd);
     const sch = ss != null && se != null && se > ss ? `<b class="dsch" style="left:${ss}%;width:${se - ss}%" title="ตามตาราง ${d.schedStart}–${d.schedEnd}"></b>` : '';
@@ -306,9 +309,68 @@
     const who = withName ? `<div class="drow-who">${avatar(d.name, byId(d.userId)?.avatarUrl, 'sm')}<div><b>${esc(d.name || '-')}</b><small>${esc(deptTh(d.department))}</small></div></div>`
       : `<div class="drow-who"><div><b>${dayDate(d.date)}</b><small>${time(d.clockIn)}${d.clockOut ? `–${time(d.clockOut)}` : ''} น.</small></div></div>`;
     return `<div class="drow">${who}<div class="drow-bar">${dayBar(d)}</div>
-      <div class="drow-meta"><b class="mono" ${d.status === 'work' ? liveTotal(d) : ''}>${dur(d.workSeconds)}</b>${d.breakSeconds ? `<small class="muted">พัก ${dur(d.breakSeconds)}</small>` : ''}
-        <div class="drow-pills">${d.status !== 'off' ? STATUS_PILL[d.status] : ''}${shiftStatus(d)}</div>${d.note ? `<small class="muted drow-note">${esc(d.note)}</small>` : ''}</div></div>`;
+      <div class="drow-meta"><b class="mono" ${d.status === 'work' && !d.stale ? liveTotal(d) : ''}>${dur(d.workSeconds)}</b>${d.breakSeconds ? `<small class="muted">พัก ${dur(d.breakSeconds)}</small>` : ''}
+        <div class="drow-pills">${d.stale ? '<span class="pill pill-warn">ลืมออกงาน</span>' : d.status !== 'off' ? STATUS_PILL[d.status] : ''}${shiftStatus(d)}${d.backfilled ? '<span class="pill pill-dim" title="พนักงานระบุเวลาออกงานเองภายหลัง">ระบุเวลาออกเอง</span>' : ''}${d.edited ? '<span class="pill pill-dim">แก้เวลาแล้ว</span>' : ''}</div>${d.note ? `<small class="muted drow-note" title="${esc(d.note)}">${esc(d.note)}</small>` : ''}
+        ${withName && canFixAtt(d) ? `<button class="btn btn-sm" type="button" data-attfix="${esc(d.id)}">${ic('pencil')}แก้เวลา</button>` : ''}</div></div>`;
   }
+  // Managers correct other people's finished (or forgotten) days; never their own.
+  const attRows = new Map();
+  const canFixAtt = d => { attRows.set(String(d.id), d); return !!me.attendanceScope && (d.userId !== me.staff.userId || me.owner) && (!!d.clockOut || d.stale); };
+  const hhmm = iso => iso ? new Date(Date.parse(iso) + 7 * 3600e3).toISOString().slice(11, 16) : '';
+  function fixAttendance(id, after) {
+    const d = attRows.get(String(id)); if (!d) return;
+    openModal({
+      title: `แก้เวลาทำงาน · ${d.name || ''}`, submit: 'บันทึกเวลา',
+      body: `<p class="muted" style="margin:0 0 12px">${dayDate(d.date)} · ตอนนี้ ${time(d.clockIn)}–${d.clockOut ? time(d.clockOut) + ' น.' : 'ยังไม่ออกงาน'}${d.schedStart ? ` · ตาราง ${d.schedStart}–${d.schedEnd}` : ''}</p>
+        <div class="fix-times"><label class="field"><span>เข้างาน</span><input type="time" name="clockIn" required value="${hhmm(d.clockIn)}"></label>
+        <label class="field"><span>ออกงาน</span><input type="time" name="clockOut" required value="${hhmm(d.clockOut)}"></label></div>
+        <label class="field"><span>เหตุผล</span><input name="reason" required minlength="3" maxlength="120" placeholder="เช่น ลืมกดออกงาน แจ้งทางแชต"></label>
+        <small class="muted">ถ้าเวลาออกน้อยกว่าเวลาเข้า จะนับเป็นวันถัดไป ช่วงพักที่อยู่ในช่วงใหม่ยังเก็บไว้ เหตุผลและชื่อคุณจะบันทึกไว้ในหมายเหตุ</small>`,
+      async onSubmit(form) {
+        await api('/api/staff/attendance/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ clockIn: form.clockIn.value, clockOut: form.clockOut.value, reason: form.reason.value.trim() }) });
+        toast('แก้เวลาแล้ว'); after();
+      }
+    });
+  }
+  // ---------- monthly summary (managers) ----------
+  let attMonth = '', attSummary = null;
+  const hrs = sec => (sec / 3600).toFixed(1);
+  const monthTh = m => new Date(m + '-15T12:00:00+07:00').toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+  const lastMonths = () => { const [y, m] = todayBkk().split('-').map(Number); return Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(y, m - 1 - i, 1)); return d.toISOString().slice(0, 7); }); };
+  function summaryTable(sm) {
+    if (!sm.people.length) return emptyState('users', 'ไม่มีพนักงานในขอบเขตที่คุณดูแล', '');
+    const tot = k => sm.people.reduce((t, p) => t + p[k], 0);
+    return `<div class="sum-tiles">
+        <div><small>ชั่วโมงทำงานรวม</small><b>${hrs(tot('workSeconds'))}</b></div>
+        <div><small>มาสาย</small><b>${tot('lateDays')} <span>ครั้ง</span></b></div>
+        <div><small>ขาดตามตาราง</small><b>${tot('missedDays')} <span>วัน</span></b></div>
+        <div><small>ลืมออกงาน</small><b>${tot('forgot')} <span>ครั้ง</span></b></div>
+      </div>
+      <div class="table-wrap"><table class="sum-table">
+        <thead><tr><th>พนักงาน</th><th class="num">วันทำงาน</th><th class="num">ชั่วโมง</th><th class="num">เฉลี่ย/วัน</th><th class="num">สาย</th><th class="num">ขาด</th><th class="num">ลา</th><th class="num">ลืมออก</th><th class="num">ถูกแก้</th></tr></thead>
+        <tbody>${sm.people.map(p => `<tr><td><span class="sum-who">${avatar(p.name, byId(p.userId)?.avatarUrl, 'sm')}<span><b>${esc(p.name || '-')}</b><small>${esc(deptTh(p.department))}</small></span></span></td>
+          <td class="num">${p.days}</td><td class="num"><b>${hrs(p.workSeconds)}</b></td><td class="num">${p.days ? hrs(p.workSeconds / p.days) : '-'}</td>
+          <td class="num ${p.lateDays ? 'warn' : ''}">${p.lateDays ? `${p.lateDays} <small>(${lateText(p.lateMinutes)})</small>` : '0'}</td>
+          <td class="num ${p.missedDays ? 'warn' : ''}">${p.hasSchedule ? p.missedDays : '<small class="muted" title="ไม่มีตารางเวลา">-</small>'}</td>
+          <td class="num">${p.leaveDays || 0}</td><td class="num ${p.forgot ? 'warn' : ''}">${p.forgot}</td><td class="num">${p.edited}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="muted small">ขาด = วันที่มีตารางทำงานแต่ไม่ได้เข้างานและไม่ได้ลา นับถึงเมื่อวาน · ชั่วโมงไม่รวมเวลาพัก</p>`;
+  }
+  function summaryCsv(sm) {
+    const head = ['ชื่อ', 'แผนก', 'วันทำงาน', 'ชั่วโมงทำงาน', 'ชั่วโมงพัก', 'มาสาย (ครั้ง)', 'มาสาย (นาที)', 'ออกก่อน (ครั้ง)', 'ขาดตามตาราง (วัน)', 'ลา (วัน)', 'ลืมออกงาน', 'ถูกแก้เวลา'];
+    const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""')}"` : t; };
+    const rows = sm.people.map(p => [p.name, deptTh(p.department), p.days, hrs(p.workSeconds), hrs(p.breakSeconds), p.lateDays, p.lateMinutes, p.earlyDays, p.hasSchedule ? p.missedDays : '', p.leaveDays, p.forgot, p.edited]);
+    const blob = new Blob(['\ufeff' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `attendance-${sm.month}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  // Personal numbers for the "mine" tab and the plain history card.
+  const myStats = () => att?.month ? `<div class="sum-tiles mine">
+      <div><small>สัปดาห์นี้</small><b>${hrs(att.month.weekSeconds)} <span>ชม.</span></b></div>
+      <div><small>เดือนนี้</small><b>${hrs(att.monthSeconds)} <span>ชม.</span></b></div>
+      <div><small>วันทำงานเดือนนี้</small><b>${att.month.days} <span>วัน</span></b></div>
+      <div><small>มาสายเดือนนี้</small><b>${att.month.lateDays} <span>ครั้ง</span></b></div>
+    </div>` : '';
   // data-base + data-since: a running total; data-since alone: time since.
   setInterval(() => $$('[data-since]').forEach(el => {
     const sec = (Date.now() + attSkew - Number(el.dataset.since)) / 1000;
@@ -326,7 +388,9 @@
     $$('[data-clock]', root).forEach(b => b.addEventListener('click', async e => {
       e.preventDefault();
       const all = $$('[data-clock]', root); all.forEach(x => { x.disabled = true; }); b.classList.add('busy');
-      try { await clockDo(b.dataset.clock, $('#clockNote', root)?.value || ''); after(); }
+      const at = $('#staleAt', root);
+      if (at && !at.value) { toast('ใส่เวลาที่ออกงานจริงก่อน'); at.focus(); all.forEach(x => { x.disabled = false; }); b.classList.remove('busy'); return; }
+      try { await clockDo(b.dataset.clock, $('#clockNote', root)?.value || '', at?.value || ''); after(); }
       catch (err) { toast(err.message); all.forEach(x => { x.disabled = false; }); b.classList.remove('busy'); }
     }));
   }
@@ -347,9 +411,10 @@
     const onDuty = attOverview ? attOverview.onDuty : null;
     $('#vBody').innerHTML = `
       <div class="home-top">
-        <section class="card stat-card today ${open ? 'on' : ''}" id="hClock">
-          <div class="card-k">${ic('clock')}${open?.status === 'break' ? 'พักงานอยู่' : open ? 'กำลังทำงาน' : 'เวลาทำงานวันนี้'}</div>
-          ${today ? `<div class="big-num mono ${open?.status === 'work' ? '' : 'dim'}" ${open?.status === 'work' ? liveTotal(today) : ''}>${clock(today.workSeconds)}</div>${dayBar(today)}
+        <section class="card stat-card today ${open && !open.stale ? 'on' : ''}${open?.stale ? ' stale' : ''}" id="hClock">
+          <div class="card-k">${ic('clock')}${open?.stale ? 'ลืมออกงาน' : open?.status === 'break' ? 'พักงานอยู่' : open ? 'กำลังทำงาน' : 'เวลาทำงานวันนี้'}</div>
+          ${open?.stale ? `<p class="stale-msg">ยังไม่ได้ออกงานของ${dayDate(open.date)} (เข้างาน ${time(open.clockIn)} น.) ใส่เวลาที่ออกงานจริงก่อนเข้างานวันนี้</p>`
+            : today ? `<div class="big-num mono ${open?.status === 'work' ? '' : 'dim'}" ${open?.status === 'work' ? liveTotal(today) : ''}>${clock(today.workSeconds)}</div>${dayBar(today)}
                      <p class="muted">${open?.status === 'break' ? `พักตั้งแต่ ${time(openSince(open))} น.` : open ? `เข้างานเมื่อ ${time(today.clockIn)} น.` : `ออกงานเมื่อ ${time(today.clockOut)} น.`}</p>`
                  : `<div class="big-num mono dim">00:00:00</div><p class="muted">ยังไม่ได้เข้างานวันนี้</p>`}
           <div class="card-foot"><span class="btn-row">${clockActions(open || today)}</span><span class="muted small">เดือนนี้ ${dur(att?.monthSeconds || 0)}</span></div>
@@ -489,7 +554,8 @@
     $('#vBody').innerHTML = `<div class="skel" style="height:190px"></div>`;
     let overview = null;
     try {
-      await Promise.all([loadAtt(), loadSched(), me.attendanceScope ? api(`/api/staff/attendance?days=${attDays}`).then(r => { overview = r; }).catch(() => null) : null]);
+      await Promise.all([loadAtt(), loadSched(), me.attendanceScope ? api(`/api/staff/attendance?days=${attDays}`).then(r => { overview = r; }).catch(() => null) : null,
+        me.attendanceScope && attTab === 'month' ? api('/api/staff/attendance/summary' + (attMonth ? '?month=' + attMonth : '')).then(r => { attSummary = r; attMonth = r.month; }).catch(() => { attSummary = null; }) : null]);
     }
     catch (e) { $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; return; }
     if (view !== 'attend') return;
@@ -499,9 +565,10 @@
       const g = new Map(); list.forEach(d => { if (!g.has(d.date)) g.set(d.date, []); g.get(d.date).push(d); });
       return [...g].map(([dt, l]) => `<h3 class="sub-h">${dayDate(dt)}${dt === todayBkk() ? ' · วันนี้' : ''} <span class="count">${l.length}</span></h3>${days(l, true)}`).join('') || emptyState('clock', 'ยังไม่มีบันทึก', '');
     };
-    const st = open?.status || (today ? 'off' : 'none');
-    const head = { work: '<span class="live-dot"></span>กำลังทำงาน', break: '<span class="live-dot warn"></span>พักงานอยู่', off: 'ออกงานแล้ววันนี้', none: 'ยังไม่ได้เข้างาน' }[st];
-    const sub = st === 'work' ? `เข้างานเมื่อ ${time(today.clockIn)} น.${today.breakSeconds ? ` · พักไปแล้ว ${dur(today.breakSeconds)}` : ''}`
+    const st = open?.stale ? 'stale' : open?.status || (today ? 'off' : 'none');
+    const head = { work: '<span class="live-dot"></span>กำลังทำงาน', break: '<span class="live-dot warn"></span>พักงานอยู่', off: 'ออกงานแล้ววันนี้', none: 'ยังไม่ได้เข้างาน', stale: 'ลืมออกงาน' }[st];
+    const sub = st === 'stale' ? `ยังไม่ได้ออกงานของ${dayDate(open.date)} (เข้างาน ${time(open.clockIn)} น.) ใส่เวลาที่ออกงานจริง แล้วค่อยเข้างานวันนี้`
+      : st === 'work' ? `เข้างานเมื่อ ${time(today.clockIn)} น.${today.breakSeconds ? ` · พักไปแล้ว ${dur(today.breakSeconds)}` : ''}`
       : st === 'break' ? `พักตั้งแต่ ${time(openSince(open))} น. · พักมาแล้ว <b class="mono" ${liveTotal(open, 'b')}>${dur(open.breakSeconds)}</b>`
       : st === 'off' ? `${time(today.clockIn)}–${time(today.clockOut)} น.${today.breakSeconds ? ` · พัก ${dur(today.breakSeconds)}` : ''} · เข้างานอีกครั้งจะต่อในบันทึกของวันนี้`
       : 'กดเข้างานเมื่อเริ่มทำงาน ระบบจะบันทึกเวลาให้อัตโนมัติ';
@@ -515,16 +582,16 @@
     const nowCount = overview ? overview.onDuty.length + (overview.onBreak?.length || 0) : 0;
     const blank = { date: todayBkk(), segments: [], workSeconds: 0, breakSeconds: 0, schedStart: att.todaySchedule?.start, schedEnd: att.todaySchedule?.end };
     $('#vBody').innerHTML = `
-      <section class="card clock-card day-card ${open ? 'on' : ''} st-${st}">
+      <section class="card clock-card day-card ${open && !open.stale ? 'on' : ''} st-${st}">
         <div class="day-top">
           <div>
             <div class="card-k">${head}</div>
-            <div class="big-clock mono ${st === 'work' ? '' : 'dim'}" ${st === 'work' ? liveTotal(today) : ''}>${today ? clock(today.workSeconds) : '--:--:--'}</div>
-            <p class="muted">${sub} · เดือนนี้รวม <b>${dur(att.monthSeconds)}</b></p>
+            ${st === 'stale' ? '' : `<div class="big-clock mono ${st === 'work' ? '' : 'dim'}" ${st === 'work' ? liveTotal(today) : ''}>${today ? clock(today.workSeconds) : '00:00:00'}</div>`}
+            <p class="${st === 'stale' ? 'stale-msg' : 'muted'}">${sub}${st === 'stale' ? '' : ` · เดือนนี้รวม <b>${dur(att.monthSeconds)}</b>`}</p>
             ${todayLine(open || today)}
           </div>
           <form class="clock-form" id="clockForm">
-            <input id="clockNote" maxlength="200" placeholder="หมายเหตุ (ไม่บังคับ)">
+            <input id="clockNote" maxlength="200" placeholder="หมายเหตุ (ไม่บังคับ)" aria-label="หมายเหตุ">
             <div class="btn-row">${clockActions(open || today, true)}</div>
           </form>
         </div>
@@ -537,17 +604,22 @@
           <div class="seg" role="tablist">
             <button role="tab" data-att="duty" class="${attTab === 'duty' ? 'on' : ''}">วันนี้ <span class="count">${nowCount}</span></button>
             <button role="tab" data-att="log" class="${attTab === 'log' ? 'on' : ''}">บันทึกทั้งหมด <span class="count">${overview.records.length}</span></button>
+            <button role="tab" data-att="month" class="${attTab === 'month' ? 'on' : ''}">สรุปรายเดือน</button>
             <button role="tab" data-att="me" class="${attTab === 'me' ? 'on' : ''}">ของฉัน</button>
           </div>
-          <select id="attDays" aria-label="ช่วงเวลา" class="select-sm"><option value="1">วันนี้</option><option value="7">7 วัน</option><option value="14">14 วัน</option><option value="31">31 วัน</option></select>
+          ${attTab === 'month' ? `<span class="btn-row"><select id="attMonth" class="select-sm" aria-label="เดือน">${lastMonths().map(m => `<option value="${m}" ${m === attMonth ? 'selected' : ''}>${monthTh(m)}</option>`).join('')}</select><button class="btn btn-sm" type="button" id="attCsv" ${attSummary ? '' : 'disabled'}>${ic('download')}ดาวน์โหลด CSV</button></span>`
+            : `<select id="attDays" aria-label="ช่วงเวลา" class="select-sm"><option value="1">วันนี้</option><option value="7">7 วัน</option><option value="14">14 วัน</option><option value="31">31 วัน</option></select>`}
         </div>
         <div id="attPane">${attTab === 'duty'
           ? `<p class="muted small att-sum">ทำงาน ${overview.onDuty.length} · พัก ${overview.onBreak?.length || 0} · ออกงานแล้ว ${todayRows.filter(d => d.status === 'off').length}</p>`
             + (todayRows.length ? days(todayRows, true) : emptyState('clock', 'ยังไม่มีใครเข้างานวันนี้', ''))
+            + (overview.forgot?.length ? `<h3 class="sub-h">ลืมออกงาน <span class="count">${overview.forgot.length}</span></h3>${days(overview.forgot, true)}` : '')
             + (overview.absent?.length ? `<h3 class="sub-h">ยังไม่เข้างานตามตาราง <span class="count">${overview.absent.length}</span></h3><div class="list">${overview.absent.map(a => `<div class="list-row">${avatar(a.name, byId(a.userId)?.avatarUrl, 'sm')}<div class="grow"><b>${esc(a.name || '-')}</b><small>${esc(deptTh(a.department))} · ตาราง ${a.schedStart}–${a.schedEnd}</small></div><span class="pill pill-warn">เลยเวลา ${lateText(a.lateBy)}</span></div>`).join('')}</div>` : '')
-          : attTab === 'log' ? byDate(overview.records) : days(att.recent, false)}</div>
+          : attTab === 'log' ? byDate(overview.records)
+          : attTab === 'month' ? (attSummary ? summaryTable(attSummary) : window.App?.failBox ? App.failBox('โหลดสรุปรายเดือนไม่สำเร็จ', 'ลองใหม่อีกครั้ง') : '<p class="form-msg err">โหลดสรุปรายเดือนไม่สำเร็จ</p>')
+          : myStats() + days(att.recent, false)}</div>
       </section>` : `
-      <section class="card"><div class="card-h"><h2>ประวัติของฉัน</h2></div>${days(att.recent, false)}</section>`}`;
+      <section class="card"><div class="card-h"><h2>ประวัติของฉัน</h2></div>${myStats()}${days(att.recent, false)}</section>`}`;
     bindClock($('#clockForm'), showAttend);
     window.FX?.enter($('#vBody'), 'attend');
     clockFx($('.day-card'));
@@ -560,6 +632,9 @@
       try { await api('/api/staff/schedule?target=' + encodeURIComponent(b.dataset.sdel), { method: 'DELETE' }); toast('ลบตารางแล้ว'); showAttend(); } catch (e) { toast(e.message); }
     }));
     const sel = $('#attDays'); if (sel) { sel.value = String(attDays); sel.addEventListener('change', () => { attDays = Number(sel.value); showAttend(); }); }
+    $$('[data-attfix]').forEach(b => b.addEventListener('click', () => fixAttendance(b.dataset.attfix, showAttend)));
+    const mon = $('#attMonth'); if (mon) mon.addEventListener('change', () => { if (/^\d{4}-\d{2}$/.test(mon.value)) { attMonth = mon.value; showAttend(); } });
+    $('#attCsv')?.addEventListener('click', () => attSummary && summaryCsv(attSummary));
   }
 
   // ---------- submissions ----------

@@ -2506,19 +2506,29 @@ app.delete('/api/staff/schedule', requireAuth, requireStaff, async (req, res) =>
 // day's row; breaks are periods inside it. on_break and clock_out double as optimistic-lock guards.
 const ATT_COLS = 'id, user_id, work_date, clock_in, clock_out, on_break, segments, note, sched_start, sched_end, late_minutes, early_minutes';
 const ATT_MAX_SEGMENTS = 96;
+const ATT_EDIT_MARK = 'แก้เวลาโดย', ATT_BACKFILL_MARK = 'ระบุเวลาออกงานย้อนหลัง';
+const attDate = (r) => r.work_date || bkkParts(r.clock_in).date;
+// HH:MM on a Thailand date as a Date.
+const bkkAt = (date, hm) => new Date(Date.parse(`${date}T${hm}:00+07:00`));
+const thDate = (date) => new Date(date + 'T12:00:00+07:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+// An open period runs to `now`; pass null to count open periods as nothing (a forgotten clock-out).
 const segSeconds = (segs, kind, now) => (Array.isArray(segs) ? segs : []).reduce((t, [k, s, e]) =>
-  k === kind ? t + Math.max(0, ((e ? new Date(e) : now) - new Date(s)) / 1000) : t, 0);
+  k === kind ? t + Math.max(0, ((e ? new Date(e) : now || new Date(s)) - new Date(s)) / 1000) : t, 0);
 const shiftOut = (r, names) => {
   const now = new Date();
   const segs = Array.isArray(r.segments) && r.segments.length ? r.segments : [['w', r.clock_in, r.clock_out]];
-  const work = Math.round(segSeconds(segs, 'w', now)), brk = Math.round(segSeconds(segs, 'b', now));
+  const forgot = !r.clock_out && (r.work_date || bkkParts(r.clock_in).date) < bkkParts(now).date;
+  const work = Math.round(segSeconds(segs, 'w', forgot ? null : now)), brk = Math.round(segSeconds(segs, 'b', forgot ? null : now));
   return {
     id: r.id, userId: r.user_id, name: names?.get(r.user_id)?.display_name, department: names ? deptOf(names.get(r.user_id)) : undefined,
     date: r.work_date || bkkParts(r.clock_in).date, clockIn: r.clock_in, clockOut: r.clock_out,
     status: r.clock_out ? 'off' : r.on_break ? 'break' : 'work',
     segments: segs.map(([k, s, e]) => ({ k: k === 'b' ? 'b' : 'w', s, e: e || null })),
     workSeconds: work, breakSeconds: brk, seconds: work, note: r.note || null,
-    schedStart: r.sched_start || null, schedEnd: r.sched_end || null, lateMinutes: r.late_minutes ?? null, earlyMinutes: r.early_minutes ?? null
+    schedStart: r.sched_start || null, schedEnd: r.sched_end || null, lateMinutes: r.late_minutes ?? null, earlyMinutes: r.early_minutes ?? null,
+    // Still open from an earlier Thailand day: the person forgot to clock out.
+    stale: forgot,
+    edited: String(r.note || '').includes(ATT_EDIT_MARK), backfilled: String(r.note || '').includes(ATT_BACKFILL_MARK)
   };
 };
 const closeLast = (segs, at) => segs.map((x, i) => (i === segs.length - 1 && !x[2] ? [x[0], x[1], at] : x));
@@ -2538,6 +2548,13 @@ app.get('/api/staff/attendance/me', requireAuth, requireStaff, async (req, res) 
       open, today: open || days.find(d => d.date === today) || null,
       recent: days.slice(0, 20),
       monthSeconds: days.filter(d => d.date >= monthStart).reduce((t, d) => t + d.workSeconds, 0),
+      month: (() => {
+        const mine = days.filter(d => d.date >= monthStart), late = mine.filter(d => d.lateMinutes > 0);
+        // Monday-first week in Thailand time.
+        const dow = bkkParts(Date.now()).dow, weekStart = bkkParts(Date.now() - ((dow + 6) % 7) * 864e5).date;
+        return { days: mine.length, lateDays: late.length, lateMinutes: late.reduce((t, d) => t + d.lateMinutes, 0),
+          weekSeconds: days.filter(d => d.date >= weekStart).reduce((t, d) => t + d.workSeconds, 0) };
+      })(),
       todaySchedule: sched?.days?.[bkkParts(Date.now()).dow] || null,
       now: new Date().toISOString()
     });
@@ -2563,6 +2580,8 @@ app.post('/api/staff/attendance/clock', requireAuth, requireStaff, async (req, r
       .eq('user_id', req.user.id).is('clock_out', null).maybeSingle();
     if (e1) throw e1;
     const segsOf = (r) => (Array.isArray(r.segments) && r.segments.length ? r.segments : [['w', r.clock_in, r.clock_out]]);
+    const stale = open && attDate(open) < at.date;
+    if (stale && action !== 'out') throw new HttpError(409, `ยังไม่ได้ออกงานของวันที่ ${thDate(attDate(open))} ระบุเวลาที่ออกงานจริงก่อน`);
 
     if (action === 'in') {
       if (open) throw new HttpError(409, open.on_break ? 'คุณพักงานอยู่ กด "กลับมาทำงาน" แทน' : 'คุณเข้างานอยู่แล้ว');
@@ -2598,10 +2617,132 @@ app.post('/api/staff/attendance/clock', requireAuth, requireStaff, async (req, r
         q => q.is('clock_out', null).eq('on_break', !toBreak));
     }
     // out
+    if (stale) {
+      // A shift left open on an earlier day: the person says when they really left.
+      const hm = String(req.body.at || '');
+      if (hmMin(hm) == null) throw new HttpError(409, `ยังไม่ได้ออกงานของวันที่ ${thDate(attDate(open))} ระบุเวลาที่ออกงานจริง`);
+      const lastStart = new Date(segs[segs.length - 1][1]);
+      let out = bkkAt(attDate(open), hm);
+      if (out <= lastStart) out = new Date(out.getTime() + 864e5); // left after midnight
+      if (out <= lastStart || out > now || out - lastStart > 864e5) throw new HttpError(400, 'เวลาออกงานต้องอยู่หลังเวลาเริ่มช่วงสุดท้าย และไม่เกินเวลาปัจจุบัน');
+      const outIso = out.toISOString(), o = bkkParts(out);
+      const patch = { segments: closeLast(segs, outIso), clock_out: outIso, on_break: false, note: addNote(open.note, `${ATT_BACKFILL_MARK} ${hm}${note ? ` · ${note}` : ''}`) };
+      if (open.sched_end) patch.early_minutes = o.date === attDate(open) ? Math.max(0, hmMin(open.sched_end) - o.min) : 0;
+      return save(open, patch, q => q.is('clock_out', null).eq('on_break', !!open.on_break));
+    }
     const patch = { segments: closeLast(segs, nowIso), clock_out: nowIso, on_break: false, note: addNote(open.note, note) };
-    if (open.sched_end) patch.early_minutes = (open.work_date || bkkParts(open.clock_in).date) === at.date ? Math.max(0, hmMin(open.sched_end) - at.min) : 0;
+    if (open.sched_end) patch.early_minutes = attDate(open) === at.date ? Math.max(0, hmMin(open.sched_end) - at.min) : 0;
     return save(open, patch, q => q.is('clock_out', null).eq('on_break', !!open.on_break));
   } catch (error) { sendError(res, error, 'Could not record attendance.'); }
+});
+
+// Who may see (and correct) a staff row's attendance: scope 'all', or a head of one of its departments.
+const attVisible = (scope, member) => !!member && (scope === 'all' || (Array.isArray(scope) && deptsOf(member).some(d => scope.includes(d))));
+
+// Correct a day's clock-in / clock-out. Managers only, never their own day; the reason is kept on the row.
+app.patch('/api/staff/attendance/:id', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const scope = attendanceScope(req.staffRank, req.staff);
+    if (!scope) throw new HttpError(403, 'แก้เวลาเข้างานได้เฉพาะผู้บริหาร ฝ่ายบุคคล และหัวหน้าแผนก');
+    if (!/^\d{1,18}$/.test(String(req.params.id || ''))) throw new HttpError(404, 'ไม่พบบันทึกนี้');
+    const id = Number(req.params.id);
+    const { data: row, error } = await supabase.from('staff_attendance').select(ATT_COLS).eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!row) throw new HttpError(404, 'ไม่พบบันทึกนี้');
+    if (row.user_id === req.user.id && !isOwnerId(req.user.id)) throw new HttpError(403, 'แก้เวลาของตัวเองไม่ได้ ให้หัวหน้าหรือฝ่ายบุคคลแก้ให้');
+    const members = await allStaff();
+    const member = members.find(m => m.user_id === row.user_id);
+    if (!attVisible(scope, member) && !isOwnerId(req.user.id)) throw new HttpError(403, 'บันทึกนี้อยู่นอกแผนกที่คุณดูแล');
+    const date = attDate(row), now = new Date();
+    if (!row.clock_out && date >= bkkParts(now).date) throw new HttpError(409, 'คนนี้ยังทำงานอยู่ แก้เวลาได้หลังออกงานแล้ว');
+    const inHm = String(req.body.clockIn || ''), outHm = String(req.body.clockOut || '');
+    const reason = String(req.body.reason || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 120);
+    if (hmMin(inHm) == null || hmMin(outHm) == null) throw new HttpError(400, 'ใส่เวลาเข้าและออกงานให้ครบ (ชั่วโมง:นาที)');
+    if (reason.length < 3) throw new HttpError(400, 'ใส่เหตุผลที่แก้เวลา');
+    const I = bkkAt(date, inHm);
+    let O = bkkAt(date, outHm);
+    if (O <= I) O = new Date(O.getTime() + 864e5); // ended after midnight
+    if (O > now) throw new HttpError(400, 'เวลาออกงานต้องไม่เกินเวลาปัจจุบัน');
+    if (O - I > 864e5) throw new HttpError(400, 'หนึ่งวันทำงานยาวได้ไม่เกิน 24 ชั่วโมง');
+    // Keep breaks and gaps that fall inside the new span; stretch the ends to meet it.
+    const src = (Array.isArray(row.segments) && row.segments.length ? row.segments : [['w', row.clock_in, row.clock_out]])
+      .map(([k, s, e]) => [k, new Date(s), e ? new Date(e) : O]);
+    let segs = src.map(([k, s, e]) => [k, s < I ? I : s, e > O ? O : e]).filter(([, s, e]) => s < e);
+    if (!segs.length) segs = [['w', I, O]];
+    if (segs[0][1] > I) segs[0][0] === 'w' ? (segs[0][1] = I) : segs.unshift(['w', I, segs[0][1]]);
+    const last = segs[segs.length - 1];
+    if (last[2] < O) last[0] === 'w' ? (last[2] = O) : segs.push(['w', last[2], O]);
+    const iso = segs.map(([k, s, e]) => [k, s.toISOString(), e.toISOString()]);
+    const patch = { clock_in: I.toISOString(), clock_out: O.toISOString(), on_break: false, segments: iso,
+      note: addNote(row.note, `${ATT_EDIT_MARK} ${req.staff?.display_name || 'ผู้ดูแล'}: ${reason}`) };
+    if (row.sched_start) {
+      const grace = scheduleFor(await loadSchedules().catch(() => new Map()), member || {}, row.user_id)?.graceMin ?? 10;
+      const late = hmMin(inHm) - hmMin(row.sched_start);
+      patch.late_minutes = late > grace ? late : 0;
+    }
+    if (row.sched_end) { const o = bkkParts(O); patch.early_minutes = o.date === date ? Math.max(0, hmMin(row.sched_end) - o.min) : 0; }
+    let q = supabase.from('staff_attendance').update(patch).eq('id', row.id);
+    q = row.clock_out ? q.eq('clock_out', row.clock_out) : q.is('clock_out', null);
+    const { data, error: ue } = await q.select(ATT_COLS).maybeSingle();
+    if (ue) throw ue;
+    if (!data) throw new HttpError(409, 'บันทึกนี้เปลี่ยนไปแล้ว รีเฟรชแล้วลองใหม่');
+    const names = new Map(members.map(m => [m.user_id, m]));
+    res.json({ success: true, shift: shiftOut(data, names) });
+  } catch (error) { sendError(res, error, 'Could not correct attendance.'); }
+});
+
+// One month per person: days worked, hours, lateness, missed scheduled days, leave.
+app.get('/api/staff/attendance/summary', requireAuth, requireStaff, async (req, res) => {
+  try {
+    const scope = attendanceScope(req.staffRank, req.staff);
+    if (!scope) throw new HttpError(403, 'ดูสรุปเวลาทำงานได้เฉพาะผู้บริหาร ฝ่ายบุคคล และหัวหน้าแผนก');
+    const today = bkkParts(Date.now()).date;
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month || '')) ? String(req.query.month) : today.slice(0, 7);
+    const [y, m] = month.split('-').map(Number);
+    const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const from = `${month}-01`, to = `${month}-${String(dim).padStart(2, '0')}`;
+    const [members, rows, leaves, map] = await Promise.all([
+      allStaff(),
+      supabase.from('staff_attendance').select(ATT_COLS).gte('work_date', from).lte('work_date', to).limit(5000),
+      supabase.from('staff_leaves').select('user_id, start_date, end_date, part, status').eq('status', 'approved').lte('start_date', to).gte('end_date', from).limit(2000),
+      loadSchedules().catch(() => new Map())
+    ]);
+    if (rows.error) throw rows.error;
+    if (leaves.error) throw leaves.error;
+    const visible = members.filter(mm => attVisible(scope, mm));
+    const byUser = new Map(visible.map(mm => [mm.user_id, []]));
+    for (const r of rows.data || []) byUser.get(r.user_id)?.push(shiftOut(r));
+    const leaveDays = new Map();
+    for (const l of leaves.data || []) {
+      if (!byUser.has(l.user_id)) continue;
+      const set = leaveDays.get(l.user_id) || new Map();
+      for (let t = Date.parse(l.start_date + 'T00:00:00Z'); t <= Date.parse(l.end_date + 'T00:00:00Z'); t += 864e5) {
+        const d = new Date(t).toISOString().slice(0, 10);
+        if (d >= from && d <= to) set.set(d, l.part && l.part !== 'full' ? 0.5 : 1);
+      }
+      leaveDays.set(l.user_id, set);
+    }
+    const lastDay = to < today ? to : bkkParts(Date.now() - 864e5).date; // today is not over yet
+    const people = visible.map(mm => {
+      const days = byUser.get(mm.user_id) || [], worked = new Set(days.map(d => d.date)), leave = leaveDays.get(mm.user_id) || new Map();
+      const sched = scheduleFor(map, mm, mm.user_id);
+      let missed = 0;
+      if (sched) for (let t = Date.parse(from + 'T00:00:00Z'); new Date(t).toISOString().slice(0, 10) <= lastDay; t += 864e5) {
+        const d = new Date(t).toISOString().slice(0, 10);
+        if (sched.days?.[new Date(t).getUTCDay()] && !worked.has(d) && !leave.has(d)) missed++;
+      }
+      const late = days.filter(d => d.lateMinutes > 0), early = days.filter(d => d.earlyMinutes > 0);
+      return {
+        userId: mm.user_id, name: mm.display_name, department: deptOf(mm), hasSchedule: !!sched,
+        days: worked.size, workSeconds: days.reduce((t, d) => t + d.workSeconds, 0), breakSeconds: days.reduce((t, d) => t + d.breakSeconds, 0),
+        lateDays: late.length, lateMinutes: late.reduce((t, d) => t + d.lateMinutes, 0), earlyDays: early.length,
+        missedDays: missed, leaveDays: [...leave.values()].reduce((t, v) => t + v, 0),
+        forgot: days.filter(d => d.stale || d.backfilled).length, edited: days.filter(d => d.edited).length
+      };
+    }).sort((a, b) => b.workSeconds - a.workSeconds || String(a.name).localeCompare(String(b.name)));
+    res.set('Cache-Control', 'no-store');
+    res.json({ month, from, to, scope, people });
+  } catch (error) { sendError(res, error, 'Could not load the attendance summary.'); }
 });
 
 // Overview for executives, HR and department heads: who is on duty now and recent shifts.
@@ -2633,7 +2774,8 @@ app.get('/api/staff/attendance', requireAuth, requireStaff, async (req, res) => 
     const onDuty = (open.data || []).filter(visible).map(r => shiftOut(r, names)).sort((a, b) => a.clockIn.localeCompare(b.clockIn));
     res.json({
       scope, absent, today: now.date,
-      onDuty: onDuty.filter(d => d.status === 'work'), onBreak: onDuty.filter(d => d.status === 'break'),
+      onDuty: onDuty.filter(d => d.status === 'work' && !d.stale), onBreak: onDuty.filter(d => d.status === 'break' && !d.stale),
+      forgot: onDuty.filter(d => d.stale),
       records: (recent.data || []).filter(visible).map(r => shiftOut(r, names))
     });
   } catch (error) { sendError(res, error, 'Could not load attendance.'); }

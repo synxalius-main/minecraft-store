@@ -775,3 +775,31 @@ a.card:hover,.meet-card:hover,.vroom:hover{border-color:color-mix(in srgb,var(--
   .today{padding:18px 16px 16px}
 }
 .home-top + .dash-2 .card-h{margin-bottom:0}
+
+/* ---------- attendance: forgotten clock-out, corrections, monthly summary ---------- */
+.stale-msg{margin:10px 0 0;padding:10px 12px;border:1px solid color-mix(in srgb,#f2b233 45%,var(--line));background:color-mix(in srgb,#f2b233 10%,transparent);border-radius:var(--r-sm,12px);color:var(--text);font-size:.88rem;line-height:1.55}
+.today.stale{border-color:color-mix(in srgb,#f2b233 45%,var(--line))}
+.stale-at{display:grid;gap:6px;font-size:.84rem;color:var(--muted);min-width:0}
+.stale-at input{box-sizing:border-box;width:100%;min-width:0;height:42px;padding:0 12px;border:1px solid var(--line-2);background:var(--s1);color:var(--text);border-radius:var(--r-sm,12px);font:inherit}
+.btn-row:has(.stale-at){display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:100%}
+#hClock .btn-row:has(.stale-at){grid-template-columns:minmax(0,180px) auto;align-items:end}
+.drow-meta .btn-sm{margin-top:4px}
+.fix-times{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sum-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.sum-tiles > div{padding:12px 14px;border:1px solid var(--line);background:var(--s1);border-radius:var(--r-sm,12px);display:grid;gap:2px}
+.sum-tiles small{color:var(--muted);font-size:.78rem}
+.sum-tiles b{font-family:var(--display);font-size:1.5rem;font-weight:600;line-height:1.2}
+.sum-tiles b span{font-family:var(--sans);font-size:.8rem;font-weight:500;color:var(--muted)}
+.table-wrap{overflow-x:auto;margin:0 -4px}
+.sum-table{width:100%;border-collapse:collapse;font-size:.86rem}
+.sum-table th{font-weight:600;font-size:.78rem;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line-2);white-space:nowrap}
+.sum-table td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.sum-table tr:last-child td{border-bottom:0}
+.sum-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.sum-table td.warn{color:#f2b233}
+.sum-table small{color:var(--muted)}
+.sum-who{display:flex;align-items:center;gap:10px}
+.sum-who > span{display:grid}
+.sum-who small{font-size:.74rem}
+@media (max-width:700px){.sum-tiles{grid-template-columns:1fr 1fr}.fix-times{grid-template-columns:1fr}}
+html[data-theme="light"] .sum-table td.warn{color:#a35f00}
