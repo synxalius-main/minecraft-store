@@ -1,7 +1,7 @@
 /* Worlex background music: an original, slow lo-fi piece played live by the browser (Web Audio, no audio
    file). Soft pads, electric-piano chords, a bell melody that wanders over a pentatonic scale, a quiet beat
-   and a little vinyl crackle. Off unless the visitor turns it on in Settings; browsers only allow sound after
-   a tap or key press, so it starts with the first one. Written for Worlex. */
+   and a little vinyl crackle. Off unless the visitor turns it on in Settings; once on, it stays on across
+   pages and visits until they turn it off, picking up where the last page left it. Written for Worlex. */
 (function () {
   if (window.WXMusic) return;
   var KEY = 'wx-music', VKEY = 'wx-music-vol';
@@ -114,46 +114,65 @@
     }
     crackle(t);
   }
+  // Where the piece is, so the next page carries on from the same spot instead of starting over.
+  var POS = 'wx-music-pos';
+  function savePos() { if (playing) try { sessionStorage.setItem(POS, JSON.stringify({ bar: bar, mel: mel, at: Date.now() })); } catch (e) {} }
+  function loadPos() { try { var p = JSON.parse(sessionStorage.getItem(POS) || 'null'); if (p && Date.now() - p.at < 120000) return p; } catch (e) {} return null; }
   function tick() {
     while (nextAt < ctx.currentTime + 0.12) {
       schedule(step, nextAt);
       nextAt += SIXTEENTH; step++;
-      if (step % 16 === 0) bar++;
+      if (step % 16 === 0) { bar++; savePos(); }
     }
   }
   function fade(to, sec) {
     var g = master.gain, now = ctx.currentTime;
     g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(to, now + sec);
   }
-  function play() {
+  function play(carryOn) {
     if (!AC) return false;
     if (!ctx) setup();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state === 'suspended') ctx.resume().catch(function () {});
     if (playing) return true;
-    playing = true; step = 0; bar = 0; nextAt = ctx.currentTime + 0.08;
-    fade(vol() * 0.9, 2.5);
-    timer = setInterval(tick, 25); tick();
+    var p = carryOn ? loadPos() : null;
+    playing = true; bar = p ? p.bar + 1 : 0; step = bar * 16; mel = p ? p.mel : 7;
+    nextAt = ctx.currentTime + 0.08;
+    // joining halfway through a chord: let its pad ring for the bar that's left
+    if (bar % 2 === 1) pad(CHORDS[Math.floor(bar / 2) % 4], nextAt, SIXTEENTH * 16);
+    fade(vol() * 0.9, p ? 0.8 : 2.5);
+    clearInterval(timer); timer = setInterval(tick, 25); tick();
     return true;
   }
   function stop() {
     if (!playing) return;
     playing = false; clearInterval(timer);
+    try { sessionStorage.removeItem(POS); } catch (e) {}
     fade(0, 0.8);
     setTimeout(function () { if (!playing && ctx) ctx.suspend(); }, 900);
   }
-  // Browsers allow sound only after the visitor does something on the page.
-  function armed() {
-    var go = function () { off(); if (get(KEY, 'off') === 'on') play(); };
-    var off = function () { ['pointerdown', 'keydown'].forEach(function (e) { removeEventListener(e, go, true); }); };
-    ['pointerdown', 'keydown'].forEach(function (e) { addEventListener(e, go, true); });
+  // On every page: start straight away. Where the browser holds sound back until the visitor does
+  // something, the music is already queued and comes in on the first tap, click or key press.
+  var GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+  function unlock() {
+    if (get(KEY, 'off') !== 'on') return done();
+    if (!playing) play(true);
+    if (ctx) ctx.resume().then(function () { if (ctx.state === 'running') done(); }).catch(function () {});
   }
+  function done() { GESTURES.forEach(function (e) { removeEventListener(e, unlock, true); }); }
+  function autostart() {
+    if (get(KEY, 'off') !== 'on' || !AC) return;
+    play(true);
+    if (ctx.state !== 'running') GESTURES.forEach(function (e) { addEventListener(e, unlock, true); });
+  }
+  addEventListener('pagehide', savePos);
+  addEventListener('pageshow', function (e) { if (e.persisted && get(KEY, 'off') === 'on') { if (ctx) ctx.resume().catch(function () {}); else autostart(); } });
   document.addEventListener('visibilitychange', function () {
     if (!ctx || get(KEY, 'off') !== 'on') return;
-    if (document.hidden) { clearInterval(timer); ctx.suspend(); }
-    else if (playing) { ctx.resume(); nextAt = Math.max(nextAt, ctx.currentTime + 0.05); clearInterval(timer); timer = setInterval(tick, 25); }
+    if (document.hidden) { savePos(); clearInterval(timer); ctx.suspend(); }
+    else if (playing) { ctx.resume().catch(function () {}); nextAt = Math.max(nextAt, ctx.currentTime + 0.05); clearInterval(timer); timer = setInterval(tick, 25); }
   });
   addEventListener('storage', function (e) {
-    if (e.key === KEY) { if (e.newValue === 'on') armed(); else stop(); }
+    if (e.key === KEY) { if (e.newValue === 'on') { if (!document.hidden) autostart(); } else stop(); }
     if (e.key === VKEY && playing) fade(vol() * 0.9, 0.3);
   });
   window.WXMusic = {
@@ -162,7 +181,9 @@
     setOn: function (on) { put(KEY, on ? 'on' : 'off'); if (on) play(); else stop(); },
     volume: vol,
     setVolume: function (v) { put(VKEY, String(Math.max(0, Math.min(1, v)))); if (playing) fade(vol() * 0.9, 0.2); },
-    playing: function () { return playing; }
+    playing: function () { return playing; },
+    state: function () { return ctx ? ctx.state : 'idle'; },
+    bar: function () { return bar; }
   };
-  if (get(KEY, 'off') === 'on') armed();
+  autostart();
 })();
