@@ -101,10 +101,10 @@
           <p class="sec-title">ทางลัด</p>
           <div class="actions-grid">
             <a class="act primary" href="/shop"><span class="ico" data-icon="bag"></span><span><b>ร้านค้า</b><small>เลือกซื้อแอดออนใหม่</small></span><span class="chev-r" data-icon="chev"></span></a>
-            <a class="act" href="/shop#library"><span class="ico" data-icon="book"></span><span><b>คลังของฉัน</b><small>ดาวน์โหลดไฟล์ที่ซื้อ</small></span><span class="chev-r" data-icon="chev"></span></a>
-            <a class="act" href="/shop#wallet"><span class="ico" data-icon="wallet"></span><span><b>เติมเงิน</b><small>เติม MC Wallet</small></span><span class="chev-r" data-icon="chev"></span></a>
-            <a class="act" href="/shop#voice"><span class="ico" data-icon="mic"></span><span><b>ProxVoice</b><small>ระบบเสียงในเกม</small></span><span class="chev-r" data-icon="chev"></span></a>
-            <a class="act" href="/shop#receipts"><span class="ico" data-icon="receipt"></span><span><b>ใบเสร็จ</b><small>ประวัติการสั่งซื้อ</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act dup" href="/shop#library"><span class="ico" data-icon="book"></span><span><b>คลังของฉัน</b><small>ดาวน์โหลดไฟล์ที่ซื้อ</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act dup" href="/shop#wallet"><span class="ico" data-icon="wallet"></span><span><b>เติมเงิน</b><small>เติม MC Wallet</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act dup" href="/shop#voice"><span class="ico" data-icon="mic"></span><span><b>ProxVoice</b><small>ระบบเสียงในเกม</small></span><span class="chev-r" data-icon="chev"></span></a>
+            <a class="act dup" href="/shop#receipts"><span class="ico" data-icon="receipt"></span><span><b>ใบเสร็จ</b><small>ประวัติการสั่งซื้อ</small></span><span class="chev-r" data-icon="chev"></span></a>
             <a class="act" href="/account"><span class="ico" data-icon="user"></span><span><b>บัญชีของฉัน</b><small>รูปโปรไฟล์ ชื่อ การเชื่อมบัญชี</small></span><span class="chev-r" data-icon="chev"></span></a>
             <a class="act" href="/team"><span class="ico" data-icon="tree"></span><span><b>แผนผังองค์กร</b><small>ทีมงาน Worlex</small></span><span class="chev-r" data-icon="chev"></span></a>
             <a class="act" href="/apply" data-nonstaff><span class="ico" data-icon="brief"></span><span><b>สมัครงาน</b><small>ร่วมทีม Worlex</small></span><span class="chev-r" data-icon="chev"></span></a>
@@ -117,7 +117,7 @@
 
   <section class="hero" data-guest>
     <div class="hero-copy">
-      <h1 data-words>เราสร้างของเล่นใหม่<br>ให้โลก Minecraft Bedrock</h1>
+      <h1 data-words>เราสร้าง<span class="nw">ของเล่นใหม่</span><br>ให้โลก <span class="nw">Minecraft Bedrock</span></h1>
       <p class="lead">แอดออน แมพ และระบบเสียงในเกม ทำและทดสอบในเกมจริงโดยทีมคนไทย ซื้อครั้งเดียว โหลดใหม่ได้ทุกเมื่อจากคลังของคุณ</p>
       <div class="hero-cta">
         <a class="btn btn-white btn-lg" data-store-link="/shop">เลือกซื้อแอดออน</a>
@@ -211,7 +211,7 @@
     const items = d.items || [];
     $('#newest').innerHTML = items.length ? items.map(p => `
       <a class="prod" href="/shop?product=${encodeURIComponent(p.id)}">
-        <div class="pimg">${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="" loading="lazy">` : ''}</div>
+        <div class="pimg${p.thumbnail_url ? '' : ' none'}">${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="" loading="lazy">` : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 3.5 7v10L12 21.5 20.5 17V7z"/><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10"/></svg>'}</div>
         <div class="pbody"><b>${esc(p.name)}</b><span><span>${esc(p.category || '')}</span><span class="price">${Number(p.price) > 0 ? '฿' + Number(p.price).toLocaleString('th-TH') : 'ฟรี'}</span></span></div>
       </a>`).join('') : '<p class="muted">ยังไม่มีสินค้า</p>';
   }).catch(() => {
@@ -249,44 +249,55 @@
   let shift = null, skew = 0, tick = 0;
   const hm = d => new Date(d).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
   const dur = s => { const h = Math.floor(s / 3600), mi = Math.floor(s % 3600 / 60); return h ? `${h} ชม. ${mi} นาที` : `${mi} นาที`; };
+  // The day as /api/staff/attendance/me reports it: open shift (working, on break, or forgotten) or today's closed row.
+  let today = null;
+  const thDay = d => new Date(d + 'T12:00:00+07:00').toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' });
   function paintClock() {
     const card = $('.work'), btn = $('#wcBtn');
-    card.classList.toggle('on', !!shift);
+    const st = shift?.stale ? 'stale' : shift?.status === 'break' ? 'break' : shift ? 'work' : today ? 'off' : 'none';
+    card.classList.toggle('on', st === 'work');
+    card.dataset.st = st;
     if (btn.classList.contains('confirm')) return;
-    if (shift) {
-      const secs = Math.max(0, (Date.now() + skew - new Date(shift.clockIn)) / 1000);
-      $('#wcLabel').textContent = `กำลังทำงาน · ${dur(secs)}`;
-      $('#wcSub').textContent = `เข้างานเมื่อ ${hm(shift.clockIn)} น.`;
-      btn.textContent = 'ออกงาน';
-    } else {
-      $('#wcLabel').textContent = 'ยังไม่ได้เข้างาน';
-      $('#wcSub').textContent = 'กดเข้างานได้จากตรงนี้เลย';
-      btn.textContent = 'เข้างาน';
+    const secs = shift && st === 'work' ? shift._base + Math.max(0, (Date.now() + skew - shift._since) / 1000) : (shift || today)?.workSeconds || 0;
+    const label = { work: `กำลังทำงาน · ${dur(secs)}`, break: `พักงานอยู่ · ทำงานแล้ว ${dur(secs)}`, stale: 'ลืมออกงาน', off: `ออกงานแล้ว · วันนี้ ${dur(secs)}`, none: 'ยังไม่ได้เข้างาน' }[st];
+    const sub = { work: `เข้างานเมื่อ ${hm(shift?.clockIn)} น.`, break: 'กดกลับมาทำงานเมื่อพร้อม', stale: `ยังไม่ได้ออกงานของ${shift ? thDay(shift.date) : ''} ใส่เวลาออกในพื้นที่พนักงาน`, off: 'เข้างานอีกครั้งได้ จะต่อในบันทึกของวันนี้', none: 'กดเข้างานได้จากตรงนี้เลย' }[st];
+    $('#wcLabel').textContent = label; $('#wcSub').textContent = sub;
+    btn.textContent = { work: 'ออกงาน', break: 'กลับมาทำงาน', stale: 'ใส่เวลาออก', off: 'กลับเข้างาน', none: 'เข้างาน' }[st];
+  }
+  async function loadDay() {
+    const a = await storeApi('/api/staff/attendance/me');
+    skew = new Date(a.now) - Date.now(); shift = a.open; today = a.today;
+    if (shift && !shift.stale) {
+      // Seconds counted before the period still running, and when that period began.
+      const x = shift.segments[shift.segments.length - 1], since = x && !x.e && x.k === 'w' ? Date.parse(x.s) : Date.now() + skew;
+      shift._since = since; shift._base = Math.max(0, shift.workSeconds - Math.max(0, (Date.now() + skew - since) / 1000));
     }
   }
   async function work(me) {
     const btn = $('#wcBtn');
     try {
-      const a = await storeApi('/api/staff/attendance/me');
-      shift = a.open; skew = new Date(a.now) - Date.now();
+      await loadDay();
       btn.disabled = false; paintClock();
       clearInterval(tick); tick = setInterval(paintClock, 30000);
     } catch (e) { $('#wcLabel').textContent = 'โหลดเวลางานไม่ได้'; $('#wcSub').textContent = 'เปิดพื้นที่พนักงานเพื่อเข้างาน'; }
-    // Clocking out asks for a second tap; clocking in is one tap.
+    // Clocking out asks for a second tap; everything else is one tap. A forgotten day is fixed in the staff area.
     let armed = 0;
     btn.onclick = async () => {
-      if (shift && !btn.classList.contains('confirm')) {
+      const st = $('.work').dataset.st;
+      if (st === 'stale') { location.href = '/staff#attend'; return; }
+      if (st === 'work' && !btn.classList.contains('confirm')) {
         btn.classList.add('confirm'); btn.textContent = 'แตะอีกครั้งเพื่อออกงาน';
         clearTimeout(armed); armed = setTimeout(() => { btn.classList.remove('confirm'); paintClock(); }, 4000);
         return;
       }
       clearTimeout(armed); btn.classList.remove('confirm');
+      const action = st === 'work' ? 'out' : st === 'break' ? 'resume' : 'in';
       btn.disabled = true; btn.classList.add('busy');
       try {
-        const r = await App.storeSend('/api/staff/attendance/clock', { body: { action: shift ? 'out' : 'in' } });
-        const wasIn = !!shift;
-        shift = wasIn ? null : r.shift;
-        App.toast(wasIn ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.seconds || 0)}` : `เข้างานแล้ว ${hm(r.shift.clockIn)} น.${r.shift.lateMinutes ? ` (สาย ${r.shift.lateMinutes} นาที)` : ''}`, 'ok');
+        const r = await App.storeSend('/api/staff/attendance/clock', { body: { action } });
+        App.toast(action === 'out' ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.workSeconds || 0)}` : action === 'resume' ? 'กลับมาทำงานแล้ว'
+          : `เข้างานแล้ว ${hm(Date.now() + skew)} น.${r.shift.lateMinutes ? ` (สาย ${r.shift.lateMinutes} นาที)` : ''}`, 'ok');
+        await loadDay().catch(() => null);
       } catch (e) { App.toast(e.message || 'บันทึกเวลาไม่สำเร็จ', 'err'); }
       btn.disabled = false; btn.classList.remove('busy'); paintClock();
     };

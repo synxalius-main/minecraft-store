@@ -579,3 +579,38 @@ h1,h2,h3,.section-head h2,.cta h2{font-family:var(--display);letter-spacing:-.00
 /* one accent: small section labels are quiet text, the signed-in greeting stays one colour */
 .eyebrow,.eyebrow-s,.sec-title,.card-k{color:var(--muted)}
 .hub-hello .accent-text{color:inherit}
+
+/* ---------- phone home ---------- */
+.nw{white-space:nowrap}
+.prod .pimg.none{display:grid;place-items:center;color:var(--dim);background:var(--s1) linear-gradient(var(--line) 1px,transparent 1px) 0 0/14px 14px,var(--s1) linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/14px 14px;background-blend-mode:normal}
+.prod .pimg.none{background-color:var(--s1);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:14px 14px}
+.prod .pimg.none svg{width:34px;height:34px;opacity:.7}
+.work[data-st="stale"]{border-color:color-mix(in srgb,#f2b233 50%,var(--card-line))}
+.work[data-st="stale"] .wc-dot{background:#f2b233;box-shadow:none}
+.work[data-st="break"] .wc-dot{background:#f2b233}
+@media (max-width:720px){
+  /* hero: the island is a backdrop, the words come first on screen */
+  .hero-art{height:170px!important}
+  .hero h1{font-size:clamp(1.85rem,8.4vw,2.3rem);margin-bottom:14px}
+  .hero .lead{font-size:.98rem;line-height:1.7}
+  .hero-cta{display:grid;grid-template-columns:1fr;gap:10px}
+  .hero-cta .btn{width:100%;justify-content:center}
+  /* shortcuts: the account tiles above already open library, wallet, receipts and ProxVoice */
+  .hub-short .act.dup{display:none}
+  .hub-short .actions-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;border:0;background:none;box-shadow:none;overflow:visible}
+  .hub-short .act,.hub-short .act.primary{flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;gap:8px;padding:12px 4px 10px;border:1px solid var(--card-line);border-radius:var(--r);background:var(--tile)}
+  .hub-short .act + .act{border-top:1px solid var(--card-line)}
+  .hub-short .act > span:not(.ico){flex:none}
+  .hub-short .act b{font-size:.76rem;font-weight:600;line-height:1.3}
+  .hub-short .act small,.hub-short .act .chev-r{display:none!important}
+  .hub-short .act .ico{width:38px;height:38px}
+  .hub-short .act.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .hub-short .act.primary .ico{background:rgba(0,0,0,.12);color:var(--accent-ink)}
+  /* room for the floating tab bar */
+  .foot{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+}
+@media (max-width:720px){.hero h1 br{display:inline}}
+@media (max-width:720px){
+  .hub-short .actions-grid{display:flex}
+  .hub-short .act,.hub-short .act.primary{flex:1 1 0;min-width:0}
+}
