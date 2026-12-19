@@ -115,11 +115,14 @@
     crackle(t);
   }
   // Where the piece is, so the next page carries on from the same spot instead of starting over.
-  var POS = 'wx-music-pos';
-  function savePos() { if (playing) try { sessionStorage.setItem(POS, JSON.stringify({ bar: bar, mel: mel, at: Date.now() })); } catch (e) {} }
-  function loadPos() { try { var p = JSON.parse(sessionStorage.getItem(POS) || 'null'); if (p && Date.now() - p.at < 120000) return p; } catch (e) {} return null; }
+  // The piece runs on the wall clock: "origin" is the moment its first sixteenth played. A new page works out
+  // which sixteenth is due now and joins there, so the beat stays where it was and nothing jumps.
+  var POS = 'wx-music-pos', LOOKAHEAD = 0.5;
+  function origin() { return Date.now() + (nextAt - ctx.currentTime) * 1000 - step * SIXTEENTH * 1000; }
+  function savePos() { if (playing && ctx && ctx.state === 'running') try { sessionStorage.setItem(POS, JSON.stringify({ origin: origin(), mel: mel, at: Date.now() })); } catch (e) {} }
+  function loadPos() { try { var p = JSON.parse(sessionStorage.getItem(POS) || 'null'); if (p && p.origin && Date.now() - p.at < 120000) return p; } catch (e) {} return null; }
   function tick() {
-    while (nextAt < ctx.currentTime + 0.12) {
+    while (nextAt < ctx.currentTime + LOOKAHEAD) { // notes are queued half a second ahead, so a busy page can't make them late
       schedule(step, nextAt);
       nextAt += SIXTEENTH; step++;
       if (step % 16 === 0) { bar++; savePos(); }
@@ -135,12 +138,18 @@
     if (ctx.state === 'suspended') ctx.resume().catch(function () {});
     if (playing) return true;
     var p = carryOn ? loadPos() : null;
-    playing = true; bar = p ? p.bar + 1 : 0; step = bar * 16; mel = p ? p.mel : 7;
-    nextAt = ctx.currentTime + 0.08;
-    // joining halfway through a chord: let its pad ring for the bar that's left
-    if (bar % 2 === 1) pad(CHORDS[Math.floor(bar / 2) % 4], nextAt, SIXTEENTH * 16);
-    fade(vol() * 0.9, p ? 0.8 : 2.5);
-    clearInterval(timer); timer = setInterval(tick, 25); tick();
+    playing = true; mel = p ? p.mel : 7;
+    if (p) {
+      // the sixteenth that is due a moment from now on the piece's own clock
+      var pos = (Date.now() + 60 - p.origin) / 1000 / SIXTEENTH, s0 = Math.ceil(pos);
+      step = s0; bar = Math.floor(s0 / 16);
+      nextAt = ctx.currentTime + 0.06 + (s0 - pos) * SIXTEENTH;
+      // joining partway through a chord: its pad rings for what's left of it
+      var into = step % 32;
+      if (into) pad(CHORDS[Math.floor(bar / 2) % 4], nextAt, (32 - into) * SIXTEENTH);
+    } else { step = 0; bar = 0; nextAt = ctx.currentTime + 0.08; }
+    fade(vol() * 0.9, p ? 0.35 : 2.5);
+    clearInterval(timer); timer = setInterval(tick, 40); tick();
     return true;
   }
   function stop() {
@@ -164,12 +173,23 @@
     play(true);
     if (ctx.state !== 'running') GESTURES.forEach(function (e) { addEventListener(e, unlock, true); });
   }
-  addEventListener('pagehide', savePos);
-  addEventListener('pageshow', function (e) { if (e.persisted && get(KEY, 'off') === 'on') { if (ctx) ctx.resume().catch(function () {}); else autostart(); } });
+  // Leaving the page: a short fade instead of a hard cut, so there's no click between pages.
+  function bow() { if (!playing || !ctx || ctx.state !== 'running') return; savePos(); var g = master.gain, now = ctx.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(0, now, 0.05); }
+  function rise() { if (playing && ctx && !document.hidden) fade(vol() * 0.9, 0.25); }
+  addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target === '_blank' || a.hasAttribute('download')) return;
+    var u; try { u = new URL(a.href, location.href); } catch (x) { return; }
+    if (u.origin !== location.origin || (u.pathname === location.pathname && u.search === location.search)) return;
+    bow(); setTimeout(function () { if (document.visibilityState === 'visible') rise(); }, 1500); // the link didn't leave after all
+  });
+  addEventListener('pageswap', bow);
+  addEventListener('pagehide', bow);
+  addEventListener('pageshow', function (e) { if (e.persisted && get(KEY, 'off') === 'on') { if (ctx) { ctx.resume().catch(function () {}); rise(); } else autostart(); } });
   document.addEventListener('visibilitychange', function () {
     if (!ctx || get(KEY, 'off') !== 'on') return;
     if (document.hidden) { savePos(); clearInterval(timer); ctx.suspend(); }
-    else if (playing) { ctx.resume().catch(function () {}); nextAt = Math.max(nextAt, ctx.currentTime + 0.05); clearInterval(timer); timer = setInterval(tick, 25); }
+    else if (playing) { ctx.resume().catch(function () {}); nextAt = Math.max(nextAt, ctx.currentTime + 0.05); clearInterval(timer); timer = setInterval(tick, 40); }
   });
   addEventListener('storage', function (e) {
     if (e.key === KEY) { if (e.newValue === 'on') { if (!document.hidden) autostart(); } else stop(); }
