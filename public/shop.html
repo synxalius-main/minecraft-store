@@ -11,6 +11,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
+<script src="/assets/ui.js"></script>
 <script src="/assets/micro.js" defer></script>
 <script src="/assets/icons.js"></script>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -993,6 +994,7 @@ nav.site-links a[aria-current]::after{display:none}
     .store-hero h1{font-size:1.5rem}
     .sh-ground{height:20px;background-size:69px 20px;margin-bottom:18px}
   }
+  #productsGrid > .grid-loader{grid-column:1/-1;min-height:280px}
 </style>
 </head>
 <body>
@@ -1205,7 +1207,7 @@ nav.site-links a[aria-current]::after{display:none}
           <div><h2 data-i18n="marketplace_title">แอดออนทั้งหมด</h2></div>
           <span id="productsCount" class="marketplace-count" aria-live="polite"></span>
         </div>
-        <div id="productsGrid" class="grid"><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div><div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div></div>
+        <div id="productsGrid" class="grid"><div class="wxb grid-loader" data-label="กำลังโหลดแอดออน" data-size="56"></div></div>
         <div id="productsPager" class="products-pager" aria-live="polite">
           <button id="loadMoreProducts" class="btn btn-ghost" type="button" onclick="loadMoreProducts()" hidden>โหลดเพิ่ม</button>
           <span id="productsPageStatus"></span>
@@ -2160,10 +2162,21 @@ async function initAuth() {
     $('walletTopupArea').style.display = 'block'; $('walletQrAmount').textContent = walletTopupAmount.toFixed(2); setPayQr('walletQrImg', walletTopupAmount); $('walletTopupStatus').className='status-box'; $('walletTopupStatus').textContent = `ยอดเติมเงิน: ฿${walletTopupAmount.toFixed(2)} — พร้อมสแกน PromptPay`; window.scrollTo?.({top: $('walletTopupArea').getBoundingClientRect().top + window.scrollY - 120, behavior:'smooth'});
   }
   function handleWalletSlip(input) { const file=input.files?.[0]; if(!file) return; if(!['image/jpeg','image/png','image/webp'].includes(file.type)) return showToast('กรุณาเลือกไฟล์ JPG, PNG หรือ WebP','error'); if(file.size > 8*1024*1024) return showToast('ไฟล์สลิปต้องไม่เกิน 8 MB','error'); walletTopupSlip=file; $('walletVerifyBtn').disabled=false; $('walletTopupStatus').textContent='เลือกสลิปแล้ว'; }
+  // Send a slip with a cracking block that follows the upload, then keeps going while the server checks it.
+  async function sendSlip(url, fd, token, statusEl, checking) {
+    if (!window.WXUI) { const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd }); return { status: res.status, ok: res.ok, data: await res.json().catch(() => ({})) }; }
+    const ld = WXUI.block({ label: 'กำลังส่งสลิป 0%', size: 30 }); ld.classList.add('inline');
+    statusEl.className = 'status-box pending'; statusEl.style.display = ''; statusEl.replaceChildren(ld);
+    try {
+      const r = await WXUI.send('POST', url, fd, { headers: { Authorization: `Bearer ${token}` }, onProgress: p => ld.setProgress(p, p < 1 ? `กำลังส่งสลิป ${Math.round(p * 100)}%` : checking) });
+      ld.setProgress(null, checking);
+      return { status: r.status, ok: r.ok, data: r.data || {} };
+    } catch (e) { throw new Error(t('msg_network_error')); }
+  }
   async function verifyWalletTopup() {
     if (!walletTopupSlip || !walletTopupAmount) return; const session=await ensureSession(); if(!session) return; const btn=$('walletVerifyBtn'); btn.disabled=true; btn.textContent='กำลังตรวจสอบ...';
     const fd=new FormData(); fd.append('slip',walletTopupSlip); fd.append('amount',String(walletTopupAmount));
-    try { const res=await fetch('/api/wallet/topup',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`},body:fd}); const data=await res.json(); if(!res.ok||!data.success) throw new Error(data.message||'เติมเงินไม่สำเร็จ'); walletBalance=Number(data.balance||0); updateWalletUI(); $('walletTopupStatus').className='status-box success'; $('walletTopupStatus').textContent='เติมเงินสำเร็จ — ยอดเงินอัปเดตแล้ว'; showToast(t('wallet_topup_success')); $('walletTopupArea').style.display='none'; $('walletSlipFile').value=''; walletTopupSlip=null; walletTopupAmount=0; $('walletTopupAmount').value=''; renderPaymentSummary(); } catch(e) { $('walletTopupStatus').textContent=e.message; showToast(e.message,'error'); } finally { btn.disabled=false; btn.textContent='ยืนยันการเติมเงิน'; }
+    try { const res=await sendSlip('/api/wallet/topup',fd,session.access_token,$('walletTopupStatus'),'กำลังตรวจสอบสลิป...'); const data=res.data; if(!res.ok||!data.success) throw new Error(data.message||'เติมเงินไม่สำเร็จ'); walletBalance=Number(data.balance||0); updateWalletUI(); $('walletTopupStatus').className='status-box success'; $('walletTopupStatus').textContent='เติมเงินสำเร็จ — ยอดเงินอัปเดตแล้ว'; showToast(t('wallet_topup_success')); $('walletTopupArea').style.display='none'; $('walletSlipFile').value=''; walletTopupSlip=null; walletTopupAmount=0; $('walletTopupAmount').value=''; renderPaymentSummary(); } catch(e) { $('walletTopupStatus').className='status-box error'; $('walletTopupStatus').textContent=e.message; showToast(e.message,'error'); } finally { btn.disabled=false; btn.textContent='ยืนยันการเติมเงิน'; }
   }
 
   function selectPaymentMethod(method) {
@@ -2859,7 +2872,7 @@ async function initAuth() {
       storeNextOffset = 0;
       storeHasMore = false;
       allProducts = [];
-      if (!silent) $('productsGrid').innerHTML = Array.from({length: 8}, () => '<div class="product-skeleton"><div class="sk-media"></div><div class="sk-body"><div class="sk-line"></div><div class="sk-line short"></div><div class="sk-line button"></div></div></div>').join('');
+      if (!silent) $('productsGrid').innerHTML = '<div class="wxb grid-loader" data-label="กำลังโหลดแอดออน" data-size="56"></div>';
     }
 
     storePageLoading = true;
@@ -3851,12 +3864,32 @@ async function initAuth() {
     if (appliedDiscount) fd.append('discountCode', appliedDiscount.code);
     btn.disabled=true; btn.textContent=t('msg_verifying'); status.className='status-box pending'; status.textContent=currentLang==='th'?'กำลังตรวจสอบสลิป...':'Verifying slip...';
     try {
-      const res=await fetch('/api/verify-cart-payment',{method:'POST',headers:{Authorization:`Bearer ${session.access_token}`},body:fd}); const data=await res.json();
+      const res=await sendSlip('/api/verify-cart-payment',fd,session.access_token,status,currentLang==='th'?'กำลังตรวจสอบสลิป...':'Verifying slip...'); const data=res.data;
       if(res.status===409 && (data.missing || data.total!==undefined)){ await syncCartWithServer(); renderPaymentSummary(); }
       if(data.success){ const purchasedIds=data.purchasedIds||cart.map(i=>i.id); markProductsOwned(purchasedIds); appliedDiscount=null; $('discountInput').value=''; cart=[]; saveCart(); renderCart(); loadUserLibrary({silent:true}).catch(()=>{}); currentCheckoutStep=3; updateCheckoutUI(); showToast(t('msg_verify_success')); }
       else throw new Error(data.message||t('msg_verify_failed'));
     } catch(err){ status.className='status-box error'; status.textContent=err.message||t('msg_network_error'); showToast(err.message||t('msg_network_error'),'error'); btn.disabled=false; btn.textContent=t('btn_confirm_pay'); }
   });
+
+  // Pay by sliding: a stray tap in the cart never spends money.
+  if (window.WXUI) WXUI.slideFor($('verifyBtn'));
+  // Product cards lean toward the pointer with a soft glare (desktop, motion allowed; styles in ui.css).
+  (() => {
+    const fine = window.matchMedia && matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)');
+    const grid = $('productsGrid'); if (!grid || !fine) return;
+    let cur = null;
+    const leave = () => { if (!cur) return; cur.classList.remove('tilt'); cur.style.removeProperty('--rx'); cur.style.removeProperty('--ry'); cur = null; };
+    grid.addEventListener('pointermove', e => {
+      if (!fine.matches || e.pointerType !== 'mouse') return;
+      const card = e.target.closest('#productsGrid > .card'); if (card !== cur) leave(); if (!card) return;
+      if (!card.querySelector(':scope > .glare')) card.insertAdjacentHTML('beforeend', '<span class="glare" aria-hidden="true"></span>');
+      const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      card.style.setProperty('--ry', ((x - 0.5) * 10).toFixed(2) + 'deg'); card.style.setProperty('--rx', ((0.5 - y) * 8).toFixed(2) + 'deg');
+      card.style.setProperty('--gx', (x * 100).toFixed(1) + '%'); card.style.setProperty('--gy', (y * 100).toFixed(1) + '%');
+      card.classList.add('tilt'); cur = card;
+    });
+    grid.addEventListener('pointerleave', leave);
+  })();
 
   function bindDropZone(zone, onFile) {
     ['dragenter', 'dragover'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.add('drag'); }));

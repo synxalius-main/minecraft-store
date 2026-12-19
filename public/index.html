@@ -28,6 +28,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
+<script src="/assets/ui.js"></script>
 <script src="/assets/micro.js" defer></script>
 <script src="/assets/icons.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -257,12 +258,30 @@
     const st = shift?.stale ? 'stale' : shift?.status === 'break' ? 'break' : shift ? 'work' : today ? 'off' : 'none';
     card.classList.toggle('on', st === 'work');
     card.dataset.st = st;
-    if (btn.classList.contains('confirm')) return;
+    // Working: clock out with a slide, so a stray tap never ends the day.
+    const slide = outSlide();
+    if (slide) { slide.hidden = st !== 'work'; btn.hidden = st === 'work' && !!slide; if (st === 'work' && slide.state() !== 'idle') slide.reset(); }
     const secs = shift && st === 'work' ? shift._base + Math.max(0, (Date.now() + skew - shift._since) / 1000) : (shift || today)?.workSeconds || 0;
     const label = { work: `กำลังทำงาน · ${dur(secs)}`, break: `พักงานอยู่ · ทำงานแล้ว ${dur(secs)}`, stale: 'ลืมออกงาน', off: `ออกงานแล้ว · วันนี้ ${dur(secs)}`, none: 'ยังไม่ได้เข้างาน' }[st];
     const sub = { work: `เข้างานเมื่อ ${hm(shift?.clockIn)} น.`, break: 'กดกลับมาทำงานเมื่อพร้อม', stale: `ยังไม่ได้ออกงานของ${shift ? thDay(shift.date) : ''} ใส่เวลาออกในพื้นที่พนักงาน`, off: 'เข้างานอีกครั้งได้ จะต่อในบันทึกของวันนี้', none: 'กดเข้างานได้จากตรงนี้เลย' }[st];
     $('#wcLabel').textContent = label; $('#wcSub').textContent = sub;
     btn.textContent = { work: 'ออกงาน', break: 'กลับมาทำงาน', stale: 'ใส่เวลาออก', off: 'กลับเข้างาน', none: 'เข้างาน' }[st];
+  }
+  async function clock(action) {
+    try {
+      const r = await App.storeSend('/api/staff/attendance/clock', { body: { action } });
+      App.toast(action === 'out' ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.workSeconds || 0)}` : action === 'resume' ? 'กลับมาทำงานแล้ว'
+        : `เข้างานแล้ว ${hm(Date.now() + skew)} น.${r.shift.lateMinutes ? ` (สาย ${r.shift.lateMinutes} นาที)` : ''}`, 'ok');
+      await loadDay().catch(() => null);
+    } catch (e) { App.toast(e.message || 'บันทึกเวลาไม่สำเร็จ', 'err'); throw e; }
+  }
+  let slideEl = null;
+  function outSlide() {
+    if (slideEl || !window.WXUI) return slideEl;
+    slideEl = WXUI.slide({ label: 'เลื่อนเพื่อออกงาน', manual: true, onConfirm: async () => { await clock('out'); slideEl.done(); setTimeout(paintClock, 700); } });
+    slideEl.hidden = true;
+    $('.work-clock').appendChild(slideEl);
+    return slideEl;
   }
   async function loadDay() {
     const a = await storeApi('/api/staff/attendance/me');
@@ -280,25 +299,12 @@
       btn.disabled = false; paintClock();
       clearInterval(tick); tick = setInterval(paintClock, 30000);
     } catch (e) { $('#wcLabel').textContent = 'โหลดเวลางานไม่ได้'; $('#wcSub').textContent = 'เปิดพื้นที่พนักงานเพื่อเข้างาน'; }
-    // Clocking out asks for a second tap; everything else is one tap. A forgotten day is fixed in the staff area.
-    let armed = 0;
+    // One tap clocks in or resumes; clocking out is the slide. A forgotten day is fixed in the staff area.
     btn.onclick = async () => {
       const st = $('.work').dataset.st;
       if (st === 'stale') { location.href = '/staff#attend'; return; }
-      if (st === 'work' && !btn.classList.contains('confirm')) {
-        btn.classList.add('confirm'); btn.textContent = 'แตะอีกครั้งเพื่อออกงาน';
-        clearTimeout(armed); armed = setTimeout(() => { btn.classList.remove('confirm'); paintClock(); }, 4000);
-        return;
-      }
-      clearTimeout(armed); btn.classList.remove('confirm');
-      const action = st === 'work' ? 'out' : st === 'break' ? 'resume' : 'in';
       btn.disabled = true; btn.classList.add('busy');
-      try {
-        const r = await App.storeSend('/api/staff/attendance/clock', { body: { action } });
-        App.toast(action === 'out' ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.workSeconds || 0)}` : action === 'resume' ? 'กลับมาทำงานแล้ว'
-          : `เข้างานแล้ว ${hm(Date.now() + skew)} น.${r.shift.lateMinutes ? ` (สาย ${r.shift.lateMinutes} นาที)` : ''}`, 'ok');
-        await loadDay().catch(() => null);
-      } catch (e) { App.toast(e.message || 'บันทึกเวลาไม่สำเร็จ', 'err'); }
+      await clock(st === 'break' ? 'resume' : 'in').catch(() => null);
       btn.disabled = false; btn.classList.remove('busy'); paintClock();
     };
     // Extras: the next meeting, leave requests waiting for me.

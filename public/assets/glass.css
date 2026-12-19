@@ -614,3 +614,6 @@ h1,h2,h3,.section-head h2,.cta h2{font-family:var(--display);letter-spacing:-.00
   .hub-short .actions-grid{display:flex}
   .hub-short .act,.hub-short .act.primary{flex:1 1 0;min-width:0}
 }
+.work-clock{flex-wrap:wrap}
+.work-clock .wc-state{flex:1 1 auto;min-width:0}
+.work-clock .wxs{flex:1 1 100%;--k:40px}

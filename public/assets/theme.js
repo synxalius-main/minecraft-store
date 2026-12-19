@@ -13,6 +13,10 @@
     try { e.viewTransition.types.add(back ? 'back' : 'fwd'); } catch (x) {}
     var no = function () {}; e.viewTransition.ready.catch(no); e.viewTransition.finished.catch(no);
   });
+  // Shared UI styles (the day/night switch, slide to confirm, block loader).
+  if (!document.querySelector('link[href^="/assets/ui.css"]')) {
+    var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/assets/ui.css'; document.head.appendChild(css);
+  }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function current() { var s = saved(); return s === 'light' || s === 'dark' ? s : (mq && mq.matches ? 'light' : 'dark'); }
@@ -23,11 +27,11 @@
     document.querySelectorAll('.theme-toggle').forEach(paint);
     try { window.dispatchEvent(new CustomEvent('wx-theme', { detail: t })); } catch (e) {}
   }
-  var SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-  var MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  // The switch is a strip of sky: the sun sets and the moon rises (styles in ui.css). Built once, so it can animate.
+  var SKY = '<span class="tt-sky" aria-hidden="true"><i class="tt-st s1"></i><i class="tt-st s2"></i><i class="tt-st s3"></i><i class="tt-cloud"></i><i class="tt-sun"></i><i class="tt-moon"></i><i class="tt-gr"></i></span>';
   function paint(b) {
     var light = root.dataset.theme === 'light';
-    b.innerHTML = light ? MOON : SUN;
+    if (!b.querySelector('.tt-sky')) { b.innerHTML = SKY; b.classList.add('tt'); }
     var label = light ? 'เปลี่ยนเป็นโหมดมืด' : 'เปลี่ยนเป็นโหมดสว่าง';
     b.setAttribute('aria-label', label); b.title = label;
   }

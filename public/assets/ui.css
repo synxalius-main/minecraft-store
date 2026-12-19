@@ -1,0 +1,69 @@
+/* Worlex UI pieces: day/night switch, slide to confirm, block loader. Added to every page by theme.js. */
+
+/* ---------- day / night switch: a strip of pixel sky over a strip of grass ---------- */
+html .theme-toggle.tt{position:relative;width:56px;height:30px;padding:0;border-radius:999px;overflow:hidden;border:1px solid color-mix(in srgb,var(--line-2,#434b5b) 80%,transparent);background:#1a2140;box-shadow:inset 0 1px 0 rgba(255,255,255,.12);cursor:pointer;flex:none;display:inline-block;vertical-align:middle;-webkit-backdrop-filter:none;backdrop-filter:none;transition:border-color .2s,transform .3s cubic-bezier(.2,.8,.2,1)}
+html .theme-toggle.tt:hover{border-color:var(--accent,#79c94a)}
+html .theme-toggle.tt:active{transform:scale(.94)}
+html .theme-toggle.tt:focus-visible{outline:2px solid color-mix(in srgb,var(--accent,#79c94a) 75%,transparent);outline-offset:2px}
+.tt-sky{position:absolute;inset:0;background:linear-gradient(#141a33,#28305a);transition:filter .6s}
+.tt-sky::after{content:"";position:absolute;inset:0;background:linear-gradient(#5fb2ea,#a6dcf7);opacity:0;transition:opacity .6s ease}
+html[data-theme="light"] .tt-sky::after{opacity:1}
+.tt-sky i{position:absolute;display:block;z-index:1}
+/* the sun goes down behind the grass on the right, the moon comes up on the left - and back */
+.tt-sun{left:9px;top:5px;width:12px;height:12px;background:#ffd84d;box-shadow:inset -3px -3px 0 #f2b233,0 0 0 2px rgba(255,216,77,.25);transform:translate(26px,24px);transition:transform .65s cubic-bezier(.3,.7,.2,1)}
+.tt-moon{right:9px;top:5px;width:11px;height:11px;background:#e9edf5;box-shadow:inset 3px 3px 0 #c9d0de;transform:none;transition:transform .65s cubic-bezier(.3,.7,.2,1)}
+.tt-moon::after{content:"";position:absolute;left:6px;top:2px;width:3px;height:3px;background:#b7bfce}
+html[data-theme="light"] .tt-sun{transform:none}
+html[data-theme="light"] .tt-moon{transform:translate(-26px,24px)}
+.tt-st{width:2px;height:2px;background:#fff;opacity:.9;transition:opacity .5s}
+.tt-st.s1{left:9px;top:6px}.tt-st.s2{left:18px;top:11px;opacity:.6}.tt-st.s3{left:27px;top:5px}
+html[data-theme="light"] .tt-st{opacity:0}
+.tt-cloud{left:30px;top:7px;width:10px;height:3px;background:#fff;box-shadow:3px -2px 0 -0 #fff,-2px 1px 0 #fff;opacity:0;transform:translateX(-6px);transition:opacity .5s,transform .9s ease}
+html[data-theme="light"] .tt-cloud{opacity:.85;transform:none}
+.tt-gr{left:0;right:0;bottom:0;height:7px;z-index:2!important;background:url(/assets/ground.svg) repeat-x 0 0/48px 14px;image-rendering:pixelated}
+@media (prefers-reduced-motion:reduce){.tt-sun,.tt-moon,.tt-st,.tt-cloud,.tt-sky::after{transition:none}}
+.ws-top-r .theme-toggle.tt{width:52px;height:28px}
+
+/* ---------- slide to confirm ---------- */
+.wxs{--k:44px;position:relative;display:block;width:100%;height:calc(var(--k) + 8px);border-radius:999px;background:var(--s1,var(--surface-2,#262b35));border:1px solid var(--line,#323947);overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:pan-y;box-sizing:border-box}
+.wxs-fill{position:absolute;left:3px;top:3px;bottom:3px;width:var(--k);border-radius:999px;background:color-mix(in srgb,var(--accent,#79c94a) 30%,transparent)}
+.wxs-text{position:absolute;inset:0;display:grid;place-items:center;padding:0 18px 0 calc(var(--k) + 14px);font-weight:600;font-size:.95rem;color:var(--text,#eef1f5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;background:linear-gradient(90deg,var(--muted,#9aa3b2) 0 40%,var(--text,#eef1f5) 50%,var(--muted,#9aa3b2) 60% 100%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:wxsShine 2.6s linear infinite}
+@keyframes wxsShine{from{background-position:100% 0}to{background-position:-150% 0}}
+.wxs-knob{position:absolute;left:3px;top:3px;width:var(--k);height:var(--k);border-radius:50%;border:0;padding:0;display:grid;place-items:center;background:var(--accent,#79c94a);color:var(--accent-ink,#10210a);cursor:grab;touch-action:none;box-shadow:0 4px 14px -4px color-mix(in srgb,var(--accent,#79c94a) 70%,transparent)}
+.wxs-knob svg{width:20px;height:20px}
+.wxs-knob:focus-visible{outline:2px solid var(--text,#fff);outline-offset:2px}
+.wxs.drag .wxs-knob{cursor:grabbing}
+.wxs.anim .wxs-knob{transition:transform .35s cubic-bezier(.3,1.4,.5,1)}
+.wxs.anim .wxs-fill{transition:width .35s cubic-bezier(.3,1.4,.5,1)}
+.wxs.busy .wxs-fill,.wxs.done .wxs-fill{width:calc(100% - 6px)!important;background:color-mix(in srgb,var(--accent,#79c94a) 30%,transparent)}
+.wxs.done .wxs-fill{background:var(--accent,#79c94a)}
+.wxs.busy .wxs-text,.wxs.done .wxs-text{opacity:1!important;padding:0 calc(var(--k) + 14px) 0 18px;-webkit-text-fill-color:var(--text,#eef1f5);animation:none}
+.wxs.done .wxs-text{-webkit-text-fill-color:var(--accent-ink,#10210a)}
+.wxs.off{opacity:.5}
+.wxs.off .wxs-knob{cursor:not-allowed;box-shadow:none}
+.wxs.off .wxs-text{animation:none}
+.wxs-spin{width:18px;height:18px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent;animation:wxsSpin .7s linear infinite}
+@keyframes wxsSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.wxs-text{animation:none;-webkit-text-fill-color:var(--text,#eef1f5)}.wxs.anim .wxs-knob,.wxs.anim .wxs-fill{transition:none}}
+
+/* ---------- block loader ---------- */
+.wxb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px 12px;color:var(--muted,#9aa3b2);font-size:.86rem;text-align:center}
+.wxb.inline{flex-direction:row;padding:6px 0;gap:12px;justify-content:flex-start;text-align:left}
+.wxb-box{position:relative;display:block;image-rendering:pixelated;filter:drop-shadow(0 8px 10px rgba(0,0,0,.35))}
+.wxb-box canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.wxb-box.pop{animation:wxbPop .32s cubic-bezier(.3,1.6,.5,1)}
+@keyframes wxbPop{from{transform:scale(.6)}to{transform:none}}
+.wxb-bit{position:absolute;left:calc(50% - 4px);top:calc(50% - 4px);width:8px;height:8px;animation:wxbBit .6s cubic-bezier(.2,.7,.4,1) forwards;pointer-events:none}
+@keyframes wxbBit{to{transform:translate(var(--dx),calc(var(--dy) + 40px)) rotate(90deg);opacity:0}}
+.wxb-label{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.wxb-box.pop,.wxb-bit{animation:none}}
+
+/* ---------- shop product cards lean toward the pointer (desktop only) ---------- */
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  #productsGrid > .card{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(var(--lift,0px));transition:transform .5s cubic-bezier(.2,.8,.2,1),box-shadow .3s,border-color .2s;will-change:transform}
+  #productsGrid > .card.tilt{transition:transform .08s linear,box-shadow .3s,border-color .2s;--lift:-4px;box-shadow:0 22px 40px -18px rgba(0,0,0,.6)}
+  #productsGrid > .card .glare{position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;opacity:0;transition:opacity .3s;background:radial-gradient(circle at var(--gx,50%) var(--gy,0%),rgba(255,255,255,.22),rgba(255,255,255,.06) 28%,transparent 55%);mix-blend-mode:soft-light}
+  #productsGrid > .card.tilt .glare{opacity:1}
+  html[data-theme="light"] #productsGrid > .card .glare{mix-blend-mode:overlay}
+}
+button[hidden],.wxs[hidden]{display:none!important}

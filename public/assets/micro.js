@@ -6,7 +6,6 @@
 //   errors    - a field the browser rejects, or a form message that appears, shakes once
 //   numbers   - badges pop when their count goes up; stat numbers settle in when they change
 //   skeletons - content that replaces a loading skeleton fades up instead of popping in
-//   theme     - the sun / moon icon spins and blurs into the other one
 // Everything is skipped when the device asks for reduced motion. No dependencies (Web Animations API).
 (function () {
   if (!window.matchMedia || !Element.prototype.animate) return;
@@ -175,16 +174,6 @@
 
   // Fields the browser rejects (required, pattern, type=email ...) shake once.
   document.addEventListener('invalid', function (e) { shake(e.target.closest('label,.field') || e.target); }, true);
-
-  // Theme toggle: the icon spins out of the old one.
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('.theme-toggle');
-    if (!b || still.matches) return;
-    setTimeout(function () {
-      var svg = b.querySelector('svg');
-      if (svg) run(svg, [{ transform: 'rotate(-120deg) scale(.4)', filter: 'blur(4px)', opacity: 0 }, { transform: 'none', filter: 'blur(0)', opacity: 1 }], { duration: 480, easing: SPRING });
-    }, 0);
-  }, true); // capture: the toggle swaps its icon on click, which would detach e.target before a bubbling listener
 
   function start() {
     prime(document.body);

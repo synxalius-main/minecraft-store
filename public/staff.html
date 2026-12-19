@@ -11,6 +11,7 @@
 <title>พนักงาน — Worlex Group</title>
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
+<script src="/assets/ui.js"></script>
 <script src="/assets/micro.js" defer></script>
 <script src="/assets/icons.js"></script>
 <meta name="robots" content="noindex">
@@ -21,7 +22,7 @@
 <link rel="stylesheet" href="/assets/glass.css">
 </head>
 <body class="app-body">
-<div id="app"><div class="boot"><span class="spinner"></span>กำลังโหลด...</div></div>
+<div id="app"><div class="boot"><div class="wxb" data-label="กำลังเปิดพื้นที่พนักงาน" data-size="56"></div></div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog class="modal" id="modal" aria-labelledby="modalTitle"></dialog>
 
@@ -38,6 +39,29 @@
   let me = null, members = [], token = null, view = 'home';
 
   // ---------- helpers ----------
+  // One file to its one-time signed storage URL, with upload progress. Falls back to the Supabase client.
+  async function putSigned(up, f, onProgress) {
+    const S = window.SITE || {};
+    if (window.WXUI && S.SUPABASE_URL) {
+      try {
+        const url = new URL(`${S.SUPABASE_URL}/storage/v1/object/upload/sign/${up.bucket}/${up.path}`);
+        url.searchParams.set('token', up.token);
+        const fd = new FormData(); fd.append('cacheControl', '3600'); fd.append('', f);
+        const tok = (await sb.auth.getSession()).data.session?.access_token || S.SUPABASE_ANON_KEY;
+        const r = await WXUI.send('PUT', url.toString(), fd, { headers: { apikey: S.SUPABASE_ANON_KEY, Authorization: `Bearer ${tok}`, 'x-upsert': 'false' }, onProgress });
+        if (r.ok) return;
+      } catch (e) { /* network or CORS: try the client below */ }
+    }
+    const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
+    if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
+  }
+  // A cracking block in a modal's message line that follows the uploads.
+  function uploadBar() {
+    const msg = $('#modalMsg'); if (!window.WXUI || !msg) return null;
+    const ld = WXUI.block({ label: 'กำลังอัปโหลด', size: 28 }); ld.classList.add('inline');
+    msg.className = 'form-msg'; msg.replaceChildren(ld);
+    return ld;
+  }
   async function api(path, opts = {}) {
     const { data } = await sb.auth.getSession();
     token = data.session?.access_token || token;
@@ -401,7 +425,7 @@
     setHead(`${greeting()}, ${esc(me.staff.name)}`, `${esc(seatLine(me.staff))} · ${new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`,
       `<button class="btn btn-white" id="hNew">${ic('plus')}ส่งงานใหม่</button>`);
     $('#hNew').addEventListener('click', newSubmission);
-    $('#vBody').innerHTML = `<div class="dash"><div class="skel" style="height:170px"></div><div class="skel" style="height:170px"></div><div class="skel" style="height:170px"></div></div>`;
+    $('#vBody').innerHTML = `<div class="wxb" data-label="กำลังโหลดภาพรวม"></div>`;
     await Promise.all([loadAtt().catch(() => null), subsLoaded || loadSubs().catch(() => null), me.attendanceScope ? api('/api/staff/attendance?days=1').then(r => { attOverview = r; }).catch(() => null) : null]);
     if (view !== 'home') return;
     const open = att?.open, today = att?.today;
@@ -551,7 +575,7 @@
   async function showAttend() {
     view = 'attend'; markNav('attend');
     setHead('เข้างาน / ออกงาน', 'บันทึกตามเวลาของเซิร์ฟเวอร์');
-    $('#vBody').innerHTML = `<div class="skel" style="height:190px"></div>`;
+    $('#vBody').innerHTML = `<div class="wxb" data-label="กำลังโหลดเวลางาน"></div>`;
     let overview = null;
     try {
       await Promise.all([loadAtt(), loadSched(), me.attendanceScope ? api(`/api/staff/attendance?days=${attDays}`).then(r => { overview = r; }).catch(() => null) : null,
@@ -700,7 +724,7 @@
         <div class="seg" id="subSeg"></div>
         <label class="search">${ic('search')}<input id="subQ" placeholder="ค้นหางาน ชื่อ หรือหัวข้อ" value="${esc(subQuery)}"></label>
       </div>
-      <div id="subList"><div class="skel" style="height:140px"></div></div>`;
+      <div id="subList"><div class="wxb" data-label="กำลังโหลดงาน"></div></div>`;
     $('#subQ').addEventListener('input', e => { subQuery = e.target.value; renderSubList(); });
     if (!subsLoaded) await loadSubs().catch(e => { $('#subList').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; });
     markSeen();
@@ -790,12 +814,12 @@
       onSubmit: async (form, setMsg) => {
         if (!form.body.value.trim() && !form.link.value.trim() && !pending.length) { setMsg('ใส่รายละเอียด ลิงก์ หรือแนบไฟล์อย่างน้อยหนึ่งอย่าง', 'err'); return false; }
         // Each file goes straight to storage with a one-time signed URL, then the submission lists them.
-        const attachments = [];
+        const attachments = [], bar = pending.length ? uploadBar() : null, n = pending.length;
         for (const [i, f] of pending.entries()) {
-          setMsg(`กำลังอัปโหลด ${i + 1}/${pending.length}: ${f.name}`);
+          const say = p => `กำลังอัปโหลด ${i + 1}/${n}: ${f.name} ${Math.round(p * 100)}%`;
+          if (bar) bar.setProgress(i / n, say(0)); else setMsg(say(0));
           const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
-          const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
-          if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
+          await putSigned(up, f, p => bar?.setProgress((i + p) / n, say(p)));
           attachments.push({ path: up.path, name: f.name });
         }
         setMsg('กำลังส่ง...');
@@ -855,7 +879,7 @@
         <div class="seg" id="appSeg"></div>
         <label class="search">${ic('search')}<input id="appQ" placeholder="ค้นหาชื่อ Discord หรือ Xbox" value="${esc(appQuery)}"></label>
       </div>
-      <div id="appList"><div class="skel" style="height:160px"></div></div>`;
+      <div id="appList"><div class="wxb" data-label="กำลังโหลดใบสมัคร"></div></div>`;
     $('#appQ').addEventListener('input', e => { appQuery = e.target.value; renderAppList(); });
     if (!appsLoaded) await loadApps().catch(e => { $('#appList').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; });
     renderAppList();
@@ -919,7 +943,7 @@
   async function showSettings() {
     view = 'settings'; markNav('settings');
     setHead('ตั้งค่าเว็บ', 'ลิงก์และข้อมูลที่แสดงบนเว็บไซต์ของบริษัท');
-    $('#vBody').innerHTML = `<section class="card settings-card"><div class="skel" style="height:120px"></div></section>`;
+    $('#vBody').innerHTML = `<section class="card settings-card"><div class="wxb" data-label="กำลังโหลดการตั้งค่า"></div></section>`;
     let cur;
     try { cur = await api('/api/staff/site-settings'); }
     catch (e) { $('#vBody').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
@@ -961,7 +985,7 @@
   async function showRevenue() {
     view = 'revenue'; markNav('revenue');
     setHead('ส่วนแบ่งรายได้', 'ยอดขายแบ่งอัตโนมัติ · เจ้าของแอดออนกดยืนยันรับเงิน · ส่วนของบริษัทยืนยันด้วยสลิปการโอน');
-    $('#vBody').innerHTML = `<div class="rev-stats">${'<div class="skel" style="height:96px"></div>'.repeat(3)}</div><div class="skel" style="height:220px"></div>`;
+    $('#vBody').innerHTML = `<div class="wxb" data-label="กำลังโหลดส่วนแบ่งรายได้"></div>`;
     try { rev = await api('/api/revenue/admin'); }
     catch (e) { $('#vBody').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
     if (view === 'revenue') renderRevenue();
@@ -1258,7 +1282,7 @@
     view = 'minutes'; markNav('minutes');
     if (arg && /^\d+$/.test(arg)) folds.min.set(Number(arg), true);
     setHead('สรุปประชุม', 'บันทึกสรุป มติ และงานที่ต้องทำ ของการประชุมที่ผ่านมา', `<span id="minHeadBtn"></span>`);
-    if (!minutesData) $('#vBody').innerHTML = '<div class="skel" style="height:160px"></div>'; else renderMinutes();
+    if (!minutesData) $('#vBody').innerHTML = '<div class="wxb" data-label="กำลังโหลดสรุปประชุม"></div>'; else renderMinutes();
     try { await loadMinutes(); renderMinutes(); }
     catch (e) { if (view === 'minutes') $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; return; }
     if (arg && /^\d+$/.test(arg)) $(`[data-min="${arg}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1385,13 +1409,13 @@
         if (!body.summary) { setMsg('ใส่สรุปการประชุม', 'err'); return false; }
         body.attachments = kept.map(a => ({ path: a.path, name: a.name }));
         // Upload one by one; a file that made it is moved to "kept", so a retry after an error doesn't send it twice.
-        const total = pending.length;
+        const total = pending.length, bar = total ? uploadBar() : null;
         while (pending.length) {
-          const f = pending[0];
-          setMsg(`กำลังอัปโหลด ${total - pending.length + 1}/${total}: ${f.name}`);
+          const f = pending[0], i = total - pending.length;
+          const say = p => `กำลังอัปโหลด ${i + 1}/${total}: ${f.name} ${Math.round(p * 100)}%`;
+          if (bar) bar.setProgress(i / total, say(0)); else setMsg(say(0));
           const up = await api('/api/staff/uploads', { method: 'POST', body: JSON.stringify({ filename: f.name, size: f.size, contentType: f.type }) });
-          const { error } = await sb.storage.from(up.bucket).uploadToSignedUrl(up.path, up.token, f, { contentType: f.type || 'application/octet-stream' });
-          if (error) throw new Error(`อัปโหลด ${f.name} ไม่สำเร็จ: ${error.message}`);
+          await putSigned(up, f, p => bar?.setProgress((i + p) / total, say(p)));
           kept.push({ path: up.path, name: f.name, size: f.size, type: f.type }); body.attachments.push({ path: up.path, name: f.name });
           pending.shift();
         }
@@ -1420,7 +1444,7 @@
     view = 'leave'; markNav('leave');
     setHead('ลางาน', 'ยื่นใบลาและติดตามผล · ใบลาจะแจ้งเตือนหัวหน้าแผนก ฝ่ายบุคคล และผู้บริหารทันที', `<button class="btn btn-white" id="newLeave">${ic('plus')}ยื่นใบลา</button>`);
     $('#newLeave').addEventListener('click', newLeave);
-    if (!leaves) $('#vBody').innerHTML = '<div class="skel" style="height:160px"></div>';
+    if (!leaves) $('#vBody').innerHTML = '<div class="wxb" data-label="กำลังโหลดใบลา"></div>';
     else renderLeave();
     try { await loadLeaves(); renderLeave(); }
     catch (e) { if (view === 'leave') $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; }
@@ -1568,7 +1592,7 @@
     $('#newMeet')?.addEventListener('click', newMeeting);
     renderPushHead();
     $('#meetBanner').hidden = true;
-    if (!meetLoaded) $('#vBody').innerHTML = '<div class="skel" style="height:160px"></div>';
+    if (!meetLoaded) $('#vBody').innerHTML = '<div class="wxb" data-label="กำลังโหลดประชุม"></div>';
     else renderMeetings();
     try { await loadMeetings(); } catch (e) { if (view === 'meetings') $('#vBody').innerHTML = `<p class="form-msg err">${esc(e.message)}</p>`; }
   }
