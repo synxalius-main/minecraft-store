@@ -1,6 +1,10 @@
 /* Worlex theme: dark / light. Loaded early in <head> to avoid a flash. */
 (function () {
   var KEY = 'wx-theme', root = document.documentElement;
+  if (window.matchMedia && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    root.classList.add('fx-wait');
+    setTimeout(function () { root.classList.remove('fx-wait'); }, 1500);
+  }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function current() { var s = saved(); return s === 'light' || s === 'dark' ? s : (mq && mq.matches ? 'light' : 'dark'); }

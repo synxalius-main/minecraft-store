@@ -27,6 +27,8 @@
 <script src="/assets/config.js"></script>
 <script src="/assets/app.js"></script>
 <script src="/assets/push.js" defer></script>
+<script src="/assets/vendor/motion.js" defer></script>
+<script src="/assets/fx.js" defer></script>
 <script>
 (function () {
   const { sb, $, esc, storeApi, ICONS } = App;
@@ -207,7 +209,11 @@
     const vb = $('#vBody');
     if (vb) { vb.classList.remove('v-enter'); void vb.offsetWidth; vb.classList.add('v-enter'); clearTimeout(vb._t); vb._t = setTimeout(() => vb.classList.remove('v-enter'), 700); }
   }
-  function markNav(key) { $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === key)); }
+  let navNow = '';
+  function markNav(key) {
+    if (key !== navNow) { navNow = key; window.FX?.reset(); } // a different page: let its sections animate in again
+    $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === key));
+  }
 
   // ---------- router ----------
   function route() {
@@ -238,8 +244,17 @@
     return att;
   }
   const CLOCK_MSG = { in: 'เข้างานแล้ว', break: 'เริ่มพักงานแล้ว', resume: 'กลับมาทำงานแล้ว', out: 'ออกงานแล้ว' };
+  let justClocked = null;
+  // After a clock action the card is drawn again; bounce what changed and grow the new bar.
+  function clockFx(card) {
+    if (!justClocked || !card || !window.FX) return;
+    justClocked = null;
+    FX.pop([$('.card-k', card), $('.big-clock, .big-num', card)]);
+    const bars = $$('.dseg', card); if (bars.length) FX.grow(bars[bars.length - 1]);
+  }
   async function clockDo(action, note = '') {
     const r = await api('/api/staff/attendance/clock', { method: 'POST', body: JSON.stringify({ action, note }) });
+    justClocked = action;
     toast(action === 'out' ? `ออกงานแล้ว · วันนี้ทำงาน ${dur(r.shift.workSeconds)}` : `${CLOCK_MSG[action]} ${time(Date.now() + attSkew)} น.`);
     await loadAtt();
   }
@@ -368,6 +383,8 @@
       </div>`;
     renderHomeMeeting();
     bindClock($('#hClock'), showHome);
+    if (window.FX?.enter($('#vBody'), 'home')) $$('.dash .big-num:not(.mono)').forEach(el => FX.tick(el));
+    clockFx($('#hClock'));
   }
   const emptyState = (icon, title, text) => `<div class="empty">${ic(icon)}<b>${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ''}</div>`;
 
@@ -520,6 +537,8 @@
       </section>` : `
       <section class="card"><div class="card-h"><h2>ประวัติของฉัน</h2></div>${days(att.recent, false)}</section>`}`;
     bindClock($('#clockForm'), showAttend);
+    window.FX?.enter($('#vBody'), 'attend');
+    clockFx($('.day-card'));
     $('#clockForm').addEventListener('submit', e => e.preventDefault());
     $$('[data-att]').forEach(b => b.addEventListener('click', () => { attTab = b.dataset.att; showAttend(); }));
     $('#schedEdit')?.addEventListener('click', () => editSchedule('all'));

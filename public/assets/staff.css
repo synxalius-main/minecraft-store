@@ -742,3 +742,4 @@ a.card:hover,.meet-card:hover,.vroom:hover{border-color:color-mix(in srgb,var(--
 .clock-card.day-card > .day-top,.clock-card.day-card > .day-line{flex:none;min-width:0}
 #hClock .card-foot{flex-wrap:wrap;align-items:flex-end}
 #hClock .card-foot > .muted{white-space:nowrap}
+.fx-w{display:inline-block}

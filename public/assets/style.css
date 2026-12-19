@@ -721,3 +721,6 @@ html.om-lock,html.om-lock body{overflow:hidden}
 .om-hint.gone{opacity:0;transform:translate(-50%,8px)}
 @media (max-width:640px){.org-map{height:calc(100svh - 190px);min-height:420px;margin-left:calc(clamp(20px,4vw,48px) * -1);margin-right:calc(clamp(20px,4vw,48px) * -1);border-left:0;border-right:0}.om-hint{font-size:.74rem;bottom:12px}.om-ctl{right:10px;top:10px;bottom:auto}.om-ctl button{min-width:36px;height:36px}.om-ctl .om-pct{min-width:48px}}
 @media (prefers-reduced-motion:reduce){.l-flow{animation:none;stroke-dasharray:none;opacity:.35;filter:none}.org-stage.smooth{transition:none}}
+/* Motion word reveal (assets/fx.js) */
+.fx-w{display:inline-block;will-change:transform,opacity}
+html.fx-wait [data-words]{opacity:0}
