@@ -2822,22 +2822,15 @@ async function selectSubs(build) {
   return r;
 }
 
-async function notifyExecutives(sub) {
-  const files = Array.isArray(sub.attachments) ? sub.attachments.length : 0;
-  const text = `📥 ส่งงานใหม่ #${sub.id}: ${sub.title}\nจาก ${sub.sender_name}${DEPARTMENTS[sub.department] ? ` (${DEPARTMENTS[sub.department].th})` : ''}${files ? `\nแนบ ${files} ไฟล์` : ''}`;
+async function notifyExecutives(sub, edited = false) {
   // Push to the executive department (and the owner) on every device they turned notifications on.
   try {
     const ids = new Set((await allStaff()).filter(m => isExecMember(bestRank(m), m)).map(m => m.user_id));
     if (OWNER_USER_ID) ids.add(OWNER_USER_ID);
     await Promise.allSettled([...ids].map(id => sendPush(id, { title: `📥 ส่งงานใหม่ #${sub.id}`, body: `${sub.title}\nจาก ${sub.sender_name}`, url: '/staff#submit', tag: `sub-${sub.id}` })));
   } catch (e) { console.error('notify exec push:', e.message); }
-  // Optional: also post to a Discord channel of the executive department.
-  if (/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(STAFF_WEBHOOK_URL)) {
-    try {
-      await fetch(STAFF_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(4000),
-        body: JSON.stringify({ username: 'Worlex Group', allowed_mentions: { parse: [] }, content: (text + (sub.link ? `\n${sub.link}` : '')).slice(0, 1900) }) });
-    } catch (e) { console.error('staff webhook:', e.message); }
-  }
+  // And to the company's Discord channel for submissions.
+  await discord.submission(sub, edited);
 }
 
 // Step 1 of attaching a file: a signed upload URL, so the browser sends the file straight to storage
@@ -2955,7 +2948,7 @@ app.patch('/api/staff/submissions/:id', requireAuth, requireStaff, async (req, r
     if (!data) throw new HttpError(404, 'ไม่พบงานนี้');
     const kept = new Set(attachments.map(a => a.path));
     removeObjects(STAFF_BUCKET, had.map(a => a.path).filter(p => !kept.has(p))).catch(() => {});
-    notifyExecutives({ ...data, title: `${data.title} (แก้ไข)` }).catch(() => {});
+    await notifyExecutives({ ...data, title: `${data.title} (แก้ไข)` }, true).catch(() => {});
     const out = subOut(data, req.user.id);
     await signAttachments([out]);
     res.json({ success: true, submission: out });
@@ -3079,8 +3072,11 @@ app.post('/api/staff/leaves', requireAuth, requireStaff, async (req, res) => {
       if (error.code === '42P01' || error.code === 'PGRST205') throw new HttpError(503, 'ระบบลางานยังไม่พร้อม (ฐานข้อมูลยังไม่อัปเดต)');
       throw error;
     }
-    leaveApprovers(data).then(ids => Promise.allSettled(ids.map(id => sendPush(id, {
-      title: `📝 ใบลาใหม่: ${data.name}`, body: `${LEAVE_KINDS[kind]} ${leaveRange(data)} · ${data.days} วัน`, url: '/staff#leave', tag: `leave-${data.id}` })))).catch(() => {});
+    await Promise.allSettled([
+      leaveApprovers(data).then(ids => Promise.allSettled(ids.map(id => sendPush(id, {
+        title: `📝 ใบลาใหม่: ${data.name}`, body: `${LEAVE_KINDS[kind]} ${leaveRange(data)} · ${data.days} วัน`, url: '/staff#leave', tag: `leave-${data.id}` })))),
+      discord.leave(data, 'new')
+    ]);
     res.json({ success: true, leave: leaveOut(data, req) });
   } catch (error) { sendError(res, error, 'Could not send the leave request.'); }
 });
@@ -3116,6 +3112,8 @@ app.post('/api/staff/leaves/:id/:action', requireAuth, requireStaff, async (req,
       sendPush(l.user_id, { title: action === 'approve' ? '✅ อนุมัติใบลาแล้ว' : '❌ ใบลาไม่ได้รับอนุมัติ',
         body: `${LEAVE_KINDS[l.kind]} ${leaveRange(l)}${note ? `\n${note}` : ''}`, url: '/staff#leave', tag: `leave-${l.id}` }).catch(() => {});
     }
+    // A request nobody has looked at yet that is withdrawn isn't news; one already approved is.
+    if (action !== 'cancel' || from === 'approved') await discord.leave(data, action, data.reviewer_name, note);
     res.json({ success: true, leave: leaveOut(data, req) });
   } catch (error) { sendError(res, error, 'Could not update the leave request.'); }
 });
@@ -3153,7 +3151,7 @@ async function announceMeeting(m, kind) {
     cancelled: { title: 'ยกเลิกการประชุม', body: m.title }
   }[kind];
   const ids = await meetingAudience();
-  await Promise.allSettled(ids.map(id => sendPush(id, { ...push, url: '/staff#meetings', tag: `meeting-${m.id}` })));
+  await Promise.allSettled([...ids.map(id => sendPush(id, { ...push, url: '/staff#meetings', tag: `meeting-${m.id}` })), discord.meeting(m, kind)]);
 }
 async function goLive(m, now = new Date().toISOString()) {
   const { data, error } = await supabase.from('staff_meetings').update({ status: 'live', started_at: now, start_notified: true, remind_notified: true })
@@ -3392,7 +3390,7 @@ app.post('/api/staff/minutes', requireAuth, requireStaff, async (req, res) => {
       if (error.code === '42P01' || error.code === 'PGRST205') throw new HttpError(503, 'ระบบสรุปประชุมยังไม่พร้อม (ฐานข้อมูลยังไม่อัปเดต)');
       throw error;
     }
-    notifyMinutes(data, meeting, 'new');
+    await Promise.allSettled([notifyMinutes(data, meeting, 'new'), discord.minutes(data, meeting, false)]);
     const out = minutesOut(data, meeting, req);
     await signAttachments([out]);
     res.json({ success: true, minutes: out });
@@ -3424,7 +3422,8 @@ app.put('/api/staff/minutes/:id', requireAuth, requireStaff, async (req, res) =>
     const kept = new Set(attachments.map(a => a.path));
     removeObjects(STAFF_BUCKET, had.map(a => a.path).filter(p => !kept.has(p))).catch(() => {});
     const { data: meeting } = await supabase.from('staff_meetings').select(MEETING_COLS).eq('id', cur.meeting_id).maybeSingle();
-    notifyMinutes(data, meeting || { title: 'การประชุม', starts_at: cur.created_at }, 'edit', new Set((cur.actions || []).map(a => a.ownerId).filter(Boolean)));
+    const mt = meeting || { title: 'การประชุม', starts_at: cur.created_at };
+    await Promise.allSettled([notifyMinutes(data, mt, 'edit', new Set((cur.actions || []).map(a => a.ownerId).filter(Boolean))), discord.minutes(data, mt, true)]);
     const out = minutesOut(data, meeting, req);
     await signAttachments([out]);
     res.json({ success: true, minutes: out });
@@ -3773,6 +3772,137 @@ app.put('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) 
     siteSettingsCache = { at: Date.now(), value };
     res.json({ success: true, ...value });
   } catch (error) { sendError(res, error, 'Could not save site settings.'); }
+});
+
+// ---------- Discord: the company's notices, posted to the channels the president sets ----------
+// One webhook per kind of notice (submissions, leave, meetings, minutes); a kind without one uses STAFF_WEBHOOK_URL.
+// The addresses are kept in the private staff bucket and are never sent back to a browser in full.
+const DISCORD_PATH = '_site/discord.json';
+const DISCORD_KINDS = { submissions: 'การส่งงาน', leaves: 'การขอลา', meetings: 'การนัดประชุม', minutes: 'สรุปการประชุม' };
+const DISCORD_HOOK_RE = /^https:\/\/(?:(?:ptb|canary)\.)?(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{15,21}\/[A-Za-z0-9_-]{30,100}$/;
+const DISCORD_COLOR = { submissions: 0x3f8f4e, leaves: 0xd99a2b, meetings: 0x3b7fd4, minutes: 0x8a5cd6, ok: 0x2fa36b, no: 0xd2493f, off: 0x7d8590 };
+const SITE_ORIGIN = 'https://worlex-group.maythawin-sae.workers.dev';
+let discordCache = null;
+async function readDiscord(fresh = false) {
+  if (!fresh && discordCache && Date.now() - discordCache.at < 30_000) return discordCache.value;
+  const saved = await readJson(DISCORD_PATH).catch(() => null) || {};
+  const value = { hooks: {}, mentionMeetings: saved.mentionMeetings === true };
+  for (const k of Object.keys(DISCORD_KINDS)) if (DISCORD_HOOK_RE.test(saved.hooks?.[k] || '')) value.hooks[k] = saved.hooks[k];
+  discordCache = { at: Date.now(), value };
+  return value;
+}
+const fallbackHook = () => DISCORD_HOOK_RE.test(STAFF_WEBHOOK_URL) || /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(STAFF_WEBHOOK_URL) ? STAFF_WEBHOOK_URL : '';
+const clip = (s, n) => { s = String(s || '').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+// Posts one card. Never throws and never holds a request for more than a few seconds.
+async function discordPost(kind, embed, { mention = false, url: forced } = {}) {
+  try {
+    const cfg = await readDiscord();
+    const url = forced || cfg.hooks[kind] || fallbackHook();
+    if (!url) return { ok: false, reason: 'none' };
+    const ping = mention && kind === 'meetings' && cfg.mentionMeetings;
+    const body = {
+      username: 'Worlex Group', avatar_url: SITE_ORIGIN + '/icon-192.png',
+      content: ping ? '@everyone' : undefined,
+      allowed_mentions: { parse: ping ? ['everyone'] : [] },
+      embeds: [{ color: DISCORD_COLOR[kind], timestamp: new Date().toISOString(), footer: { text: `Worlex Group · ${DISCORD_KINDS[kind] || 'แจ้งเตือน'}` }, ...embed,
+        title: clip(embed.title, 250), description: embed.description ? clip(embed.description, 1500) : undefined,
+        fields: (embed.fields || []).filter(f => f && f.value).slice(0, 10).map(f => ({ name: clip(f.name, 250), value: clip(f.value, 1000), inline: f.inline !== false })) }]
+    };
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(4000) });
+    if (!r.ok) { console.error('discord', kind, r.status); return { ok: false, reason: r.status === 404 || r.status === 401 ? 'gone' : 'http', status: r.status }; }
+    return { ok: true };
+  } catch (e) { console.error('discord', kind, e.message); return { ok: false, reason: 'net' }; }
+}
+const deptTh = (d) => DEPARTMENTS[d]?.th || '';
+const discord = {
+  submission(s, edited) {
+    const files = Array.isArray(s.attachments) ? s.attachments.length : 0;
+    return discordPost('submissions', {
+      title: `${edited ? '✏️ แก้ไขงาน' : '📥 ส่งงานใหม่'} #${s.id}: ${s.title}`, url: `${SITE_ORIGIN}/staff#submit`,
+      description: clip(s.body, 300) || undefined,
+      fields: [{ name: 'ผู้ส่ง', value: s.sender_name }, { name: 'แผนก', value: deptTh(s.department) }, { name: 'ไฟล์แนบ', value: files ? `${files} ไฟล์` : '' },
+        { name: 'ลิงก์', value: s.link || '', inline: false }]
+    });
+  },
+  leave(l, what, by, note) {
+    const head = { new: '📝 ใบลาใหม่ รออนุมัติ', approve: '✅ อนุมัติใบลาแล้ว', reject: '❌ ใบลาไม่ได้รับอนุมัติ', cancel: '↩️ ยกเลิกใบลา' }[what];
+    // The reason stays on the site: only the approvers read it there.
+    return discordPost('leaves', {
+      title: `${head}: ${l.name}`, url: `${SITE_ORIGIN}/staff#leave`,
+      color: what === 'approve' ? DISCORD_COLOR.ok : what === 'reject' ? DISCORD_COLOR.no : what === 'cancel' ? DISCORD_COLOR.off : undefined,
+      fields: [{ name: 'ประเภท', value: LEAVE_KINDS[l.kind] || l.kind }, { name: 'วันที่', value: leaveRange(l) }, { name: 'จำนวน', value: `${Number(l.days)} วัน` },
+        { name: 'แผนก', value: deptTh(l.department) }, { name: what === 'cancel' ? '' : 'ผู้พิจารณา', value: what === 'new' || what === 'cancel' ? '' : by || '' },
+        { name: 'หมายเหตุ', value: what === 'reject' || what === 'approve' ? note || '' : '', inline: false }]
+    });
+  },
+  meeting(m, kind) {
+    const when = fmtThai(m.starts_at);
+    const head = { scheduled: '📅 นัดประชุมใหม่', reminder: '⏰ อีกไม่ถึง 10 นาทีจะเริ่มประชุม', live: '🔴 เริ่มประชุมแล้ว', cancelled: '🚫 ยกเลิกการประชุม' }[kind];
+    if (!head) return null;
+    return discordPost('meetings', {
+      title: `${head}: ${m.title}`, url: `${SITE_ORIGIN}/staff#meetings`,
+      color: kind === 'cancelled' ? DISCORD_COLOR.off : kind === 'live' ? DISCORD_COLOR.no : undefined,
+      description: kind === 'scheduled' ? clip(m.agenda, 600) : undefined,
+      fields: [{ name: 'เวลา', value: when }, { name: 'ผู้นัด', value: m.creator_name || '' }]
+    }, { mention: kind !== 'cancelled' });
+  },
+  minutes(row, meeting, edited) {
+    const acts = (Array.isArray(row.actions) ? row.actions : []).filter(a => !a.done);
+    const list = acts.slice(0, 8).map(a => `• ${clip(a.text, 120)}${a.ownerName ? ` — ${a.ownerName}` : ''}${a.due ? ` (ส่ง ${fmtDay(a.due)})` : ''}`).join('\n') + (acts.length > 8 ? `\nและอีก ${acts.length - 8} งาน` : '');
+    const decisions = Array.isArray(row.decisions) ? row.decisions : String(row.decisions || '').split('\n');
+    return discordPost('minutes', {
+      title: `${edited ? '✏️ แก้ไขสรุปประชุม' : '📝 สรุปการประชุม'}: ${meeting.title}`, url: `${SITE_ORIGIN}/staff#minutes/${row.id}`,
+      description: clip(row.summary, 700),
+      fields: [{ name: 'ประชุมเมื่อ', value: meeting.starts_at ? fmtThai(meeting.starts_at) : '' }, { name: 'ผู้บันทึก', value: edited ? row.updated_by_name || row.author_name : row.author_name },
+        { name: 'มติที่ประชุม', value: decisions.map(d => String(d || '').trim()).filter(Boolean).slice(0, 6).map(d => '• ' + clip(d, 150)).join('\n'), inline: false },
+        { name: 'งานที่มอบหมาย', value: list, inline: false }]
+    });
+  }
+};
+const maskHook = (u) => u ? { set: true, hint: '…' + u.slice(-4) } : { set: false };
+
+app.get('/api/staff/discord-settings', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canEditSite(req)) throw new HttpError(403, 'เฉพาะประธานและรองประธานเท่านั้น');
+    const cfg = await readDiscord(true);
+    res.set('Cache-Control', 'no-store');
+    res.json({ kinds: Object.entries(DISCORD_KINDS).map(([id, th]) => ({ id, th, ...maskHook(cfg.hooks[id]) })), mentionMeetings: cfg.mentionMeetings, fallback: !!fallbackHook() });
+  } catch (error) { sendError(res, error, 'Could not load the Discord settings.'); }
+});
+
+// hooks: { kind: "https://discord.com/api/webhooks/…" to set, "" to clear }; a kind left out stays as it is.
+app.put('/api/staff/discord-settings', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canEditSite(req)) throw new HttpError(403, 'เฉพาะประธานและรองประธานเท่านั้น');
+    const cur = await readDiscord(true);
+    const hooks = { ...cur.hooks };
+    const given = req.body?.hooks && typeof req.body.hooks === 'object' ? req.body.hooks : {};
+    for (const [k, v] of Object.entries(given)) {
+      if (!DISCORD_KINDS[k] || typeof v !== 'string') continue;
+      const u = v.trim().replace(/\?.*$/, '');
+      if (!u) { delete hooks[k]; continue; }
+      if (!DISCORD_HOOK_RE.test(u)) throw new HttpError(400, `ลิงก์ Webhook ของ "${DISCORD_KINDS[k]}" ไม่ถูกต้อง — คัดลอกจาก Discord: ตั้งค่าช่อง › การเชื่อมต่อ › Webhooks › คัดลอก URL ของ Webhook`);
+      hooks[k] = u;
+    }
+    const value = { hooks, mentionMeetings: typeof req.body?.mentionMeetings === 'boolean' ? req.body.mentionMeetings : cur.mentionMeetings };
+    await writeJson(DISCORD_PATH, { ...value, updatedBy: req.user.id, updatedAt: new Date().toISOString() });
+    discordCache = { at: Date.now(), value };
+    res.json({ success: true, kinds: Object.entries(DISCORD_KINDS).map(([id, th]) => ({ id, th, ...maskHook(hooks[id]) })), mentionMeetings: value.mentionMeetings, fallback: !!fallbackHook() });
+  } catch (error) { sendError(res, error, 'Could not save the Discord settings.'); }
+});
+
+// A sample card to the channel of one kind, so the president sees it arrive.
+app.post('/api/staff/discord-settings/test', requireAuth, requireStaff, async (req, res) => {
+  try {
+    if (!canEditSite(req)) throw new HttpError(403, 'เฉพาะประธานและรองประธานเท่านั้น');
+    const kind = String(req.body?.kind || '');
+    if (!DISCORD_KINDS[kind]) throw new HttpError(400, 'ไม่รู้จักหมวดนี้');
+    const r = await discordPost(kind, { title: `🔔 ทดสอบการแจ้งเตือน: ${DISCORD_KINDS[kind]}`, url: `${SITE_ORIGIN}/staff#settings`,
+      description: `ช่องนี้จะได้รับแจ้งเตือน${DISCORD_KINDS[kind]}จากเว็บบริษัท`, fields: [{ name: 'ทดสอบโดย', value: req.staff.display_name || nameFromUser(req.user) }] });
+    if (!r.ok) throw new HttpError(r.reason === 'none' ? 400 : 502, r.reason === 'none' ? 'ยังไม่ได้ใส่ Webhook ของหมวดนี้'
+      : r.reason === 'gone' ? 'Discord ไม่รู้จัก Webhook นี้แล้ว (อาจถูกลบ) — สร้างใหม่แล้ววางอีกครั้ง' : 'ส่งไป Discord ไม่สำเร็จ ลองใหม่อีกครั้ง');
+    res.json({ success: true });
+  } catch (error) { sendError(res, error, 'Could not send the test.'); }
 });
 
 // ---------- push notifications (Web Push) ----------

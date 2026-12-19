@@ -979,7 +979,7 @@
         <p class="muted small" style="margin:0">รูปโปรไฟล์ ชื่อ Gamertag อีเมล รหัสผ่าน และการเชื่อมบัญชี ใช้ร่วมกันทั้งร้านค้าและพื้นที่พนักงาน</p>
       </section>
       <section class="card settings-card"><div class="card-h"><h2>รูปลักษณ์และเสียง</h2></div><div id="prefsBox"></div></section>
-      ${me.canEditSite ? `<div id="siteBox"><section class="card settings-card"><div class="wxb" data-label="กำลังโหลดการตั้งค่าเว็บ"></div></section></div>` : ''}`;
+      ${me.canEditSite ? `<div id="siteBox"><section class="card settings-card"><div class="wxb" data-label="กำลังโหลดการตั้งค่าเว็บ"></div></section></div><div id="discordBox"></div>` : ''}`;
     window.WXPrefs?.mount($('#prefsBox'));
     if (!me.canEditSite) return;
     let cur;
@@ -1013,6 +1013,67 @@
       } catch (err) { msg.textContent = err.message; }
       finally { btn.disabled = false; }
     });
+    showDiscordSettings();
+  }
+
+  // ---------- company notices in Discord (president and vice presidents) ----------
+  const DC_HINT = { submissions: 'งานที่พนักงานส่ง และงานที่แก้ไขแล้วส่งใหม่', leaves: 'ใบลาใหม่ ผลอนุมัติ และการยกเลิกใบลาที่อนุมัติแล้ว (ไม่แสดงเหตุผลการลา)',
+    meetings: 'นัดประชุม เตือนก่อนเริ่ม 10 นาที เริ่มประชุม และยกเลิก', minutes: 'สรุป มติ และงานที่มอบหมายจากการประชุม' };
+  async function showDiscordSettings() {
+    const box = $('#discordBox'); if (!box) return;
+    let d;
+    try { d = await api('/api/staff/discord-settings'); }
+    catch (e) { box.innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
+    if (view !== 'settings') return;
+    const row = k => `
+      <div class="dc-row" data-kind="${k.id}">
+        <div class="dc-top">
+          <b>${esc(k.th)}</b>
+          <span class="dc-state ${k.set ? 'on' : d.fallback ? 'fb' : ''}">${k.set ? `เชื่อมแล้ว ${esc(k.hint)}` : d.fallback ? 'ใช้ช่องหลัก' : 'ยังไม่ได้เชื่อม'}</span>
+        </div>
+        <small class="muted">${esc(DC_HINT[k.id] || '')}</small>
+        <div class="dc-in">
+          <input name="${k.id}" type="password" spellcheck="false" autocomplete="off" inputmode="url" placeholder="${k.set ? 'วางลิงก์ใหม่เพื่อเปลี่ยน' : 'https://discord.com/api/webhooks/…'}" aria-label="Webhook ของ${esc(k.th)}">
+          <button type="button" class="btn btn-sm" data-test ${k.set || d.fallback ? '' : 'disabled'}>${ic('bell')}ทดสอบ</button>
+          ${k.set ? `<button type="button" class="btn btn-sm btn-del" data-clear>ยกเลิก</button>` : ''}
+        </div>
+      </div>`;
+    box.innerHTML = `
+      <form class="card settings-card" id="dcForm">
+        <div class="card-h"><h2>แจ้งเตือนใน Discord</h2></div>
+        <p class="form-note">เว็บจะโพสต์แจ้งเตือนลงช่อง Discord ที่คุณเลือก ใช้ช่องเดียวกันหรือแยกช่องก็ได้ · สร้างลิงก์ใน Discord: ตั้งค่าช่อง › การเชื่อมต่อ › Webhooks › Webhook ใหม่ › คัดลอก URL ของ Webhook</p>
+        <div class="dc-list">${d.kinds.map(row).join('')}</div>
+        <label class="dc-check"><input type="checkbox" name="mention" ${d.mentionMeetings ? 'checked' : ''}> แท็ก @everyone ตอนนัดประชุม เตือน และเริ่มประชุม</label>
+        <div class="settings-actions">
+          <button class="btn btn-white" id="dcSave">${ic('check')}บันทึก</button>
+          <span class="muted small" id="dcMsg"></span>
+        </div>
+      </form>`;
+    const form = $('#dcForm'), msg = $('#dcMsg');
+    const save = async (hooks, done) => {
+      const btn = $('#dcSave'); btn.disabled = true; msg.textContent = 'กำลังบันทึก...';
+      try {
+        await api('/api/staff/discord-settings', { method: 'PUT', body: JSON.stringify({ hooks, mentionMeetings: form.mention.checked }) });
+        toast(done); showDiscordSettings();
+      } catch (err) { msg.textContent = err.message; btn.disabled = false; }
+    };
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const hooks = {};
+      d.kinds.forEach(k => { const v = form[k.id].value.trim(); if (v) hooks[k.id] = v; });
+      save(hooks, Object.keys(hooks).length ? 'บันทึกช่อง Discord แล้ว' : 'บันทึกการตั้งค่าแล้ว');
+    });
+    form.querySelectorAll('[data-clear]').forEach(b => b.addEventListener('click', () => {
+      const k = b.closest('.dc-row').dataset.kind;
+      save({ [k]: '' }, 'ยกเลิกการเชื่อมช่องนี้แล้ว');
+    }));
+    form.querySelectorAll('[data-test]').forEach(b => b.addEventListener('click', async () => {
+      const k = b.closest('.dc-row').dataset.kind;
+      b.disabled = true; msg.textContent = 'กำลังส่งข้อความทดสอบ...';
+      try { await api('/api/staff/discord-settings/test', { method: 'POST', body: JSON.stringify({ kind: k }) }); msg.textContent = ''; toast('ส่งข้อความทดสอบไป Discord แล้ว'); }
+      catch (err) { msg.textContent = err.message; }
+      finally { b.disabled = false; }
+    }));
   }
 
   // ---------- revenue share (owner and president) ----------

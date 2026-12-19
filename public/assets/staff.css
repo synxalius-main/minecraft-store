@@ -812,3 +812,17 @@ html[data-theme="light"] .sum-table td.warn{color:#a35f00}
 .prof-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .prof-name{display:block;font-size:1.1rem}
 #settings-view .settings-card + .settings-card,#vBody > .settings-card + .settings-card,#vBody > #siteBox{margin-top:14px}
+
+/* Discord notices (settings) */
+#discordBox:not(:empty){margin-top:16px}
+.dc-list{display:grid;gap:10px;margin:12px 0}
+.dc-row{display:grid;gap:6px;padding:12px 14px;border:1px solid var(--line, rgba(127,127,127,.22));border-radius:14px;background:color-mix(in srgb, currentColor 3%, transparent)}
+.dc-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.dc-state{font-size:12px;padding:2px 9px;border-radius:99px;background:color-mix(in srgb, currentColor 8%, transparent);opacity:.8;white-space:nowrap}
+.dc-state.on{background:rgba(63,143,78,.16);color:#3f8f4e;opacity:1}
+.dc-state.fb{background:rgba(59,127,212,.14);color:#3b7fd4;opacity:1}
+.dc-in{display:flex;gap:8px;align-items:center}
+.dc-in input{flex:1;min-width:0;padding:10px 12px;background:var(--s1);border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit;font-size:.88rem;outline:none;box-sizing:border-box}
+.dc-in input:focus{border-color:var(--muted)}
+.dc-check{display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0 6px}
+@media (max-width:560px){.dc-in{flex-wrap:wrap}.dc-in input{flex-basis:100%}}
