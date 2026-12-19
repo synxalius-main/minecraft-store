@@ -617,3 +617,21 @@ h1,h2,h3,.section-head h2,.cta h2{font-family:var(--display);letter-spacing:-.00
 .work-clock{flex-wrap:wrap}
 .work-clock .wc-state{flex:1 1 auto;min-width:0}
 .work-clock .wxs{flex:1 1 100%;--k:40px}
+
+/* Recruit card in the company menu: drifting pixel grid, rising blocks and the company wordmark. */
+.mega-feature .mf-bg{position:absolute;inset:0;overflow:hidden;pointer-events:none;color:var(--accent-ink)}
+.mega-feature .mf-bg::before{content:"";position:absolute;inset:-48px;opacity:.09;
+  background-image:linear-gradient(currentColor 2px,transparent 2px),linear-gradient(90deg,currentColor 2px,transparent 2px);background-size:24px 24px;
+  animation:mfGrid 14s linear infinite;animation-play-state:paused}
+.mega-feature .mf-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,var(--accent) 18%,color-mix(in srgb,var(--accent) 60%,transparent) 42%,transparent 70%)}
+.mega-feature .mf-bg i{position:absolute;left:var(--x);bottom:-14px;width:10px;height:10px;background:currentColor;opacity:0;
+  animation:mfRise 7.6s linear infinite;animation-delay:var(--d);animation-play-state:paused}
+.mega-feature .mf-bg i:nth-child(even){width:7px;height:7px}
+.mega-feature .mf-logo{display:block;align-self:center;width:min(78%,230px);aspect-ratio:540/177;margin:auto 0;background:var(--accent-ink);opacity:.92;
+  -webkit-mask:url(/assets/logo-white.png) center/contain no-repeat;mask:url(/assets/logo-white.png) center/contain no-repeat;
+  animation:mfFloat 6s ease-in-out infinite;animation-play-state:paused}
+.mega.open .mega-feature .mf-bg::before,.mega.open .mega-feature .mf-bg i,.mega.open .mega-feature .mf-logo{animation-play-state:running}
+@keyframes mfGrid{to{transform:translate(24px,24px)}}
+@keyframes mfRise{0%{transform:translateY(0) rotate(0);opacity:0}12%{opacity:.22}70%{opacity:.14}100%{transform:translateY(-260px) rotate(90deg);opacity:0}}
+@keyframes mfFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@media (prefers-reduced-motion:reduce){.mega-feature .mf-bg::before,.mega-feature .mf-bg i,.mega-feature .mf-logo{animation:none}}

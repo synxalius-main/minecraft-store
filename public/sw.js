@@ -1,5 +1,5 @@
 // Bump the version to drop every older cache (v1 cached /api/* responses such as wallet and library).
-const CACHE = 'worlex-v57';
+const CACHE = 'worlex-v58';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {

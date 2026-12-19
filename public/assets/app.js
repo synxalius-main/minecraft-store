@@ -247,7 +247,7 @@
       mega.innerHTML = `<button type="button" class="mega-btn" aria-expanded="false" aria-controls="megaPanel" ${on ? 'data-current' : ''}>บริษัท${ICONS.chev.replace('<svg', '<svg class="mega-chev"')}</button>
         <div class="mega-panel" id="megaPanel" role="region" aria-label="บริษัท">
           <div class="mega-list">${items.map(([h, ic, t, d], i) => `<a class="mega-item" href="${h}" ${cur(h)} ${ext(h)} style="--i:${i}"><span class="mega-ic">${ICONS[ic]}</span><span><b>${t}${ext(h) ? I_OUT : ''}</b><small>${d}</small></span></a>`).join('')}</div>
-          <a class="mega-feature" href="/apply" style="--i:4"><span class="mega-tag">เปิดรับสมัคร</span><b>ร่วมงานกับ ${esc(S.COMPANY_NAME || 'WORLEX GROUP')}</b><small>เลือกแผนกที่ใช่ ส่งใบสมัครได้ในไม่กี่นาที</small><span class="mega-go">ดูตำแหน่งว่าง ${ICONS.arrow}</span></a>
+          <a class="mega-feature" href="/apply" style="--i:4"><span class="mf-bg" aria-hidden="true"><i style="--x:12%;--d:0s"></i><i style="--x:30%;--d:-2.6s"></i><i style="--x:52%;--d:-5.1s"></i><i style="--x:70%;--d:-1.3s"></i><i style="--x:86%;--d:-3.8s"></i><i style="--x:42%;--d:-6.4s"></i></span><span class="mega-tag">เปิดรับสมัคร</span><span class="mf-logo" aria-hidden="true"></span><b>ร่วมงานกับ ${esc(S.COMPANY_NAME || 'WORLEX GROUP')}</b><small>เลือกแผนกที่ใช่ ส่งใบสมัครได้ในไม่กี่นาที</small><span class="mega-go">ดูตำแหน่งว่าง ${ICONS.arrow}</span></a>
         </div>`;
       team.before(mega); team.remove(); apply?.remove();
       const btn = mega.querySelector('.mega-btn');
