@@ -12,6 +12,7 @@
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
 <script src="/assets/ui.js"></script>
+<script src="/assets/prefs.js" defer></script>
 <script src="/assets/micro.js" defer></script>
 <script src="/assets/icons.js"></script>
 <meta name="robots" content="noindex">
@@ -221,7 +222,7 @@
             <button class="user-btn" data-dd aria-expanded="false">${avatar(me.staff.name, me.staff.avatarUrl, 'sm')}<span class="hide-s">${esc(me.staff.name)}</span>${ic('chevron', 'chev')}</button>
             <div class="dd-menu right">
               <div class="dd-head">${avatar(me.staff.name, me.staff.avatarUrl)}<div><b>${esc(me.staff.name)}</b><small>${esc(seatLine(me.staff))}</small></div></div>
-              <a href="/account">${ic('user')}บัญชีของฉัน</a>
+              <a href="#settings">${ic('gear')}ตั้งค่าและโปรไฟล์</a>
               <a href="/team">${ic('tree')}แผนผังองค์กร</a>
               <a href="/shop">${ic('store')}ร้านค้า</a>
               <a href="/">${ic('home')}หน้าเว็บบริษัท</a>
@@ -241,7 +242,7 @@
           ${me.canReviewApps ? `<a class="nav-item" href="#apps" data-nav="apps">${ic('file')}<span>ใบสมัครงาน</span><span class="badge" id="appBadge" hidden></span></a>` : ''}
           ${me.canManage || me.canPromote ? `<a class="nav-item" href="#manage" data-nav="manage">${ic('users')}<span>จัดการตำแหน่ง</span></a>` : ''}
           ${me.canManageRevenue ? `<a class="nav-item" href="#revenue" data-nav="revenue">${ic('wallet')}<span>ส่วนแบ่งรายได้</span></a>` : ''}
-          ${me.canEditSite ? `<a class="nav-item" href="#settings" data-nav="settings">${ic('gear')}<span>ตั้งค่าเว็บ</span></a>` : ''}
+          <a class="nav-item" href="#settings" data-nav="settings">${ic('gear')}<span>ตั้งค่า</span></a>
         </nav>
       </aside>
       <div class="scrim" id="scrim"></div>
@@ -286,7 +287,7 @@
     if (v === 'attend') return showAttend();
     if (v === 'submit') return showSubmit();
     if (v === 'manage' && (me.canManage || me.canPromote)) return showManage();
-    if (v === 'settings' && me.canEditSite) return showSettings();
+    if (v === 'settings') return showSettings();
     if (v === 'revenue' && me.canManageRevenue) return showRevenue();
     if (v === 'apps' && me.canReviewApps) return showApps();
     if (v === 'meetings') return showMeetings();
@@ -969,15 +970,25 @@
   // ---------- site settings ----------
   async function showSettings() {
     view = 'settings'; markNav('settings');
-    setHead('ตั้งค่าเว็บ', 'ลิงก์และข้อมูลที่แสดงบนเว็บไซต์ของบริษัท');
-    $('#vBody').innerHTML = `<section class="card settings-card"><div class="wxb" data-label="กำลังโหลดการตั้งค่า"></div></section>`;
+    setHead('ตั้งค่า', 'โปรไฟล์ของคุณ สีพื้นหลัง และเพลง' + (me.canEditSite ? ' · ข้อมูลบนเว็บไซต์บริษัท' : ''));
+    $('#vBody').innerHTML = `
+      <section class="card settings-card prof-card">
+        <div class="prof-row">${avatar(me.staff.name, me.staff.avatarUrl, 'lg')}
+          <div class="grow"><b class="prof-name">${esc(me.staff.name)}</b><small class="muted">${esc(seatLine(me.staff))}</small></div>
+          <a class="btn" href="/account">${ic('pencil', 'xs')}แก้ไขโปรไฟล์</a></div>
+        <p class="muted small" style="margin:0">รูปโปรไฟล์ ชื่อ Gamertag อีเมล รหัสผ่าน และการเชื่อมบัญชี ใช้ร่วมกันทั้งร้านค้าและพื้นที่พนักงาน</p>
+      </section>
+      <section class="card settings-card"><div class="card-h"><h2>รูปลักษณ์และเสียง</h2></div><div id="prefsBox"></div></section>
+      ${me.canEditSite ? `<div id="siteBox"><section class="card settings-card"><div class="wxb" data-label="กำลังโหลดการตั้งค่าเว็บ"></div></section></div>` : ''}`;
+    window.WXPrefs?.mount($('#prefsBox'));
+    if (!me.canEditSite) return;
     let cur;
     try { cur = await api('/api/staff/site-settings'); }
-    catch (e) { $('#vBody').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
+    catch (e) { $('#siteBox').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
     if (view !== 'settings') return;
-    $('#vBody').innerHTML = `
+    $('#siteBox').innerHTML = `
       <form class="card settings-card" id="siteForm">
-        <div class="card-h"><h2>Discord</h2></div>
+        <div class="card-h"><h2>เว็บไซต์บริษัท · Discord</h2></div>
         <label class="field">
           <span>ลิงก์เชิญเข้าเซิร์ฟเวอร์ Discord</span>
           <input name="discordInvite" type="text" inputmode="url" spellcheck="false" placeholder="https://discord.gg/abc123" value="${esc(cur.discordInvite || '')}" autocomplete="off">
@@ -1693,7 +1704,7 @@
       ...(me.canManage ? [{ label: 'จัดการตำแหน่ง', hint: 'แต่งตั้ง ย้าย ปลด เลื่อนขั้น', icon: 'users', go: '#manage' }, { label: 'แต่งตั้งพนักงาน', icon: 'plus', run: () => { location.hash = '#manage'; setTimeout(() => appoint(), 50); } }] : []),
       ...(me.canReviewApps ? [{ label: 'ใบสมัครงาน', hint: 'พิจารณาผู้สมัคร', icon: 'file', go: '#apps' }] : []),
       ...(me.canManageRevenue ? [{ label: 'ส่วนแบ่งรายได้', hint: 'กระเป๋า เลขบัญชี การโอน', icon: 'wallet', go: '#revenue' }] : []),
-      ...(me.canEditSite ? [{ label: 'ตั้งค่าเว็บ', hint: 'ลิงก์ Discord', icon: 'gear', go: '#settings' }] : []),
+      { label: 'ตั้งค่า', hint: me.canEditSite ? 'โปรไฟล์ สีพื้นหลัง เพลง ลิงก์ Discord' : 'โปรไฟล์ สีพื้นหลัง เพลง', icon: 'gear', go: '#settings' },
       { label: 'แผนผังองค์กร', icon: 'tree', href: '/team' },
       { label: 'ร้านค้า', icon: 'store', href: '/shop' }
     ];

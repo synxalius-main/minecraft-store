@@ -1,0 +1,168 @@
+/* Worlex background music: an original, slow lo-fi piece played live by the browser (Web Audio, no audio
+   file). Soft pads, electric-piano chords, a bell melody that wanders over a pentatonic scale, a quiet beat
+   and a little vinyl crackle. Off unless the visitor turns it on in Settings; browsers only allow sound after
+   a tap or key press, so it starts with the first one. Written for Worlex. */
+(function () {
+  if (window.WXMusic) return;
+  var KEY = 'wx-music', VKEY = 'wx-music-vol';
+  function get(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
+  function put(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var ctx = null, master = null, verb = null, bus = null, timer = 0, playing = false;
+  var BPM = 74, SIXTEENTH = 60 / BPM / 4, step = 0, nextAt = 0, bar = 0, mel = 7;
+  var mtof = function (m) { return 440 * Math.pow(2, (m - 69) / 12); };
+  // four chords, two bars each (MIDI notes): Ebmaj9, Cm9, Abmaj7(#11), Bbsus-add9
+  var CHORDS = [[51, 58, 62, 65, 70], [48, 55, 58, 62, 63], [44, 51, 55, 60, 62], [46, 53, 56, 60, 65]];
+  var BASS = [39, 36, 32, 34];
+  var SCALE = [63, 65, 67, 70, 72, 75, 77, 79, 82]; // Eb major pentatonic, two octaves
+  function vol() { var v = parseFloat(get(VKEY, '0.5')); return isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5; }
+
+  function impulse(sec, decay) {
+    var n = Math.round(ctx.sampleRate * sec), b = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (var c = 0; c < 2; c++) { var d = b.getChannelData(c); for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay); }
+    return b;
+  }
+  var noiseBuf = null;
+  function noise() {
+    if (noiseBuf) return noiseBuf;
+    var n = ctx.sampleRate, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+    for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    return (noiseBuf = b);
+  }
+  function setup() {
+    ctx = new AC();
+    master = ctx.createGain(); master.gain.value = 0;
+    var tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 5200; // a warm, slightly dull top end
+    var comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3;
+    master.connect(tone); tone.connect(comp); comp.connect(ctx.destination);
+    verb = ctx.createConvolver(); verb.buffer = impulse(3.2, 2.6);
+    var wet = ctx.createGain(); wet.gain.value = 0.32; verb.connect(wet); wet.connect(master);
+    bus = ctx.createGain(); bus.connect(master); bus.connect(verb);
+    // the vinyl bed: quiet filtered hiss with the odd crackle
+    var bed = ctx.createBufferSource(); bed.buffer = noise(); bed.loop = true;
+    var bf = ctx.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 2600; bf.Q.value = 0.6;
+    var bg = ctx.createGain(); bg.gain.value = 0.012; bed.connect(bf); bf.connect(bg); bg.connect(master); bed.start();
+  }
+  function env(g, t, a, peak, d) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
+  function pad(notes, t, len) {
+    notes.forEach(function (m, i) {
+      [-6, 6].forEach(function (cents) {
+        var o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        o.type = i ? 'triangle' : 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = cents;
+        f.type = 'lowpass'; f.frequency.setValueAtTime(420, t); f.frequency.linearRampToValueAtTime(1100, t + len * 0.5); f.frequency.linearRampToValueAtTime(500, t + len);
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.022, t + 1.4); g.gain.setValueAtTime(0.022, t + len - 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 1.8);
+        o.connect(f); f.connect(g); g.connect(bus); o.start(t); o.stop(t + len + 2);
+      });
+    });
+  }
+  function keys(notes, t, v) { // electric piano: sine with a soft second partial and a slow wobble
+    var trem = ctx.createOscillator(), tg = ctx.createGain(); trem.frequency.value = 4.2; tg.gain.value = 0.25;
+    var out = ctx.createGain(); out.gain.value = 1; trem.connect(tg); tg.connect(out.gain); out.connect(bus);
+    notes.slice(1).forEach(function (m) {
+      var o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = mtof(m + 12); o2.type = 'sine'; o2.frequency.value = mtof(m + 24) * 1.002;
+      env(g, t, 0.01, 0.05 * v, 1.6); env(g2, t, 0.005, 0.012 * v, 0.4);
+      o.connect(g); o2.connect(g2); g.connect(out); g2.connect(out);
+      o.start(t); o2.start(t); o.stop(t + 1.8); o2.stop(t + 0.5);
+    });
+    trem.start(t); trem.stop(t + 1.8);
+  }
+  function bell(m, t, v) {
+    var o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = mtof(m); o2.type = 'sine'; o2.frequency.value = mtof(m) * 3.01;
+    env(g, t, 0.005, 0.07 * v, 1.9); env(g2, t, 0.002, 0.018 * v, 0.35);
+    o.connect(g); o2.connect(g2); g.connect(bus); g2.connect(bus);
+    o.start(t); o2.start(t); o.stop(t + 2); o2.stop(t + 0.4);
+  }
+  function bass(m, t, len) {
+    var o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = mtof(m); f.type = 'lowpass'; f.frequency.value = 260;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.11, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + len + 0.05);
+  }
+  function kick(t) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+    env(g, t, 0.003, 0.22, 0.3); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.35);
+  }
+  function hiss(t, freq, q, peak, dec, wet) {
+    var s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noise(); s.playbackRate.value = 0.8 + Math.random() * 0.4;
+    f.type = q ? 'bandpass' : 'highpass'; f.frequency.value = freq; if (q) f.Q.value = q;
+    env(g, t, 0.002, peak, dec); s.connect(f); f.connect(g); g.connect(wet ? bus : master);
+    s.start(t, Math.random() * 0.5); s.stop(t + dec + 0.05);
+  }
+  function crackle(t) { if (Math.random() < 0.18) hiss(t + Math.random() * SIXTEENTH, 4000 + Math.random() * 3000, 8, 0.02 + Math.random() * 0.03, 0.01); }
+
+  function schedule(s, t) {
+    var inBar = s % 16, chord = Math.floor(bar / 2) % 4, swing = (s % 2) ? SIXTEENTH * 0.18 : 0; // a lazy swing
+    t += swing;
+    if (inBar === 0 && bar % 2 === 0) { pad(CHORDS[chord], t, SIXTEENTH * 32); }
+    if (inBar === 0) bass(BASS[chord], t, SIXTEENTH * 7);
+    if (inBar === 10) bass(BASS[chord] + (bar % 2 ? 7 : 12), t, SIXTEENTH * 5);
+    if (inBar === 0 || inBar === 7 || (inBar === 10 && bar % 2)) keys(CHORDS[chord], t, inBar ? 0.6 : 1);
+    // the beat comes in after two bars, so the piece opens softly
+    if (bar >= 2) {
+      if (inBar === 0 || inBar === 9 || (inBar === 11 && bar % 4 === 3)) kick(t);
+      if (inBar === 4 || inBar === 12) hiss(t, 1800, 0.9, 0.06, 0.16, true);
+      if (inBar % 2 === 0) hiss(t, 7000, 0, inBar % 4 ? 0.012 : 0.022, 0.05);
+    }
+    // the melody: a slow random walk over the scale, more notes on strong beats, rests in between
+    if (bar >= 4 && (inBar % 4 === 0 ? Math.random() < 0.55 : inBar % 2 === 0 && Math.random() < 0.16)) {
+      mel = Math.max(0, Math.min(SCALE.length - 1, mel + [-2, -1, -1, 0, 1, 1, 2][Math.floor(Math.random() * 7)]));
+      bell(SCALE[mel], t, 0.7 + Math.random() * 0.3);
+    }
+    crackle(t);
+  }
+  function tick() {
+    while (nextAt < ctx.currentTime + 0.12) {
+      schedule(step, nextAt);
+      nextAt += SIXTEENTH; step++;
+      if (step % 16 === 0) bar++;
+    }
+  }
+  function fade(to, sec) {
+    var g = master.gain, now = ctx.currentTime;
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(to, now + sec);
+  }
+  function play() {
+    if (!AC) return false;
+    if (!ctx) setup();
+    if (ctx.state === 'suspended') ctx.resume();
+    if (playing) return true;
+    playing = true; step = 0; bar = 0; nextAt = ctx.currentTime + 0.08;
+    fade(vol() * 0.9, 2.5);
+    timer = setInterval(tick, 25); tick();
+    return true;
+  }
+  function stop() {
+    if (!playing) return;
+    playing = false; clearInterval(timer);
+    fade(0, 0.8);
+    setTimeout(function () { if (!playing && ctx) ctx.suspend(); }, 900);
+  }
+  // Browsers allow sound only after the visitor does something on the page.
+  function armed() {
+    var go = function () { off(); if (get(KEY, 'off') === 'on') play(); };
+    var off = function () { ['pointerdown', 'keydown'].forEach(function (e) { removeEventListener(e, go, true); }); };
+    ['pointerdown', 'keydown'].forEach(function (e) { addEventListener(e, go, true); });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!ctx || get(KEY, 'off') !== 'on') return;
+    if (document.hidden) { clearInterval(timer); ctx.suspend(); }
+    else if (playing) { ctx.resume(); nextAt = Math.max(nextAt, ctx.currentTime + 0.05); clearInterval(timer); timer = setInterval(tick, 25); }
+  });
+  addEventListener('storage', function (e) {
+    if (e.key === KEY) { if (e.newValue === 'on') armed(); else stop(); }
+    if (e.key === VKEY && playing) fade(vol() * 0.9, 0.3);
+  });
+  window.WXMusic = {
+    supported: !!AC,
+    isOn: function () { return get(KEY, 'off') === 'on'; },
+    setOn: function (on) { put(KEY, on ? 'on' : 'off'); if (on) play(); else stop(); },
+    volume: vol,
+    setVolume: function (v) { put(VKEY, String(Math.max(0, Math.min(1, v)))); if (playing) fade(vol() * 0.9, 0.2); },
+    playing: function () { return playing; }
+  };
+  if (get(KEY, 'off') === 'on') armed();
+})();

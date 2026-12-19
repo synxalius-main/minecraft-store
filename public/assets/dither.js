@@ -1,5 +1,6 @@
-/* Worlex background and theme switch: soft shafts of light that sway behind every page, and a dithered
-   pixel wipe when the theme changes. Written for Worlex. */
+/* Worlex background and theme switch: soft shafts of light that sway behind every page, a bundle of fine
+   lines that flows across it and leans toward the pointer, and a dithered pixel wipe when the theme changes.
+   The colour family and motion are the visitor's choice (Settings), kept in localStorage. Written for Worlex. */
 (function () {
   if (window.WXDither) return;
   var root = document.documentElement;
@@ -29,11 +30,29 @@
 
   /* ---------- the background: soft shafts of light swaying like silk ---------- */
   // Rendered small and stretched smoothly by the browser, so the light stays soft and costs little.
-  // Palettes go from shadow to highlight, in one family of Worlex greens per theme.
-  var PAL = {
-    dark: [[12, 17, 20], [17, 33, 31], [27, 61, 54], [58, 101, 88], [143, 168, 155]],
-    light: [[198, 213, 205], [222, 232, 226], [239, 244, 241], [247, 250, 248], [255, 255, 255]]
+  // Each palette goes from shadow to highlight, one family of colour per theme.
+  var PALS = {
+    pine: { th: 'สนเขียว', dark: [[12, 17, 20], [17, 33, 31], [27, 61, 54], [58, 101, 88], [143, 168, 155]],
+      light: [[198, 213, 205], [222, 232, 226], [239, 244, 241], [247, 250, 248], [255, 255, 255]] },
+    matcha: { th: 'มัทฉะ', dark: [[16, 19, 12], [30, 38, 22], [58, 72, 40], [104, 115, 74], [201, 207, 175]],
+      light: [[212, 218, 194], [228, 233, 213], [241, 243, 232], [248, 249, 243], [255, 255, 255]] },
+    fjord: { th: 'ฟยอร์ด', dark: [[10, 15, 22], [17, 29, 40], [34, 62, 82], [69, 108, 132], [163, 190, 208]],
+      light: [[203, 216, 228], [223, 232, 240], [238, 243, 247], [246, 249, 251], [255, 255, 255]] },
+    iris: { th: 'ไอริส', dark: [[17, 14, 22], [30, 24, 40], [62, 50, 82], [109, 91, 126], [200, 188, 214]],
+      light: [[218, 210, 229], [233, 227, 240], [243, 239, 247], [249, 247, 251], [255, 255, 255]] },
+    bordeaux: { th: 'บอร์โดซ์', dark: [[20, 10, 13], [38, 17, 23], [78, 35, 46], [127, 62, 70], [213, 167, 177]],
+      light: [[230, 208, 213], [240, 225, 228], [247, 238, 240], [251, 246, 247], [255, 255, 255]] },
+    amber: { th: 'อำพัน', dark: [[22, 14, 9], [44, 28, 14], [96, 62, 30], [166, 99, 50], [228, 190, 130]],
+      light: [[236, 218, 195], [244, 232, 215], [249, 242, 231], [252, 248, 242], [255, 255, 255]] },
+    sand: { th: 'ทราย', dark: [[22, 20, 17], [40, 37, 32], [82, 76, 66], [157, 140, 122], [223, 209, 191]],
+      light: [[224, 217, 203], [236, 231, 221], [245, 242, 235], [250, 248, 244], [255, 255, 255]] },
+    slate: { th: 'เทาเงิน', dark: [[13, 14, 16], [25, 27, 30], [56, 60, 66], [92, 96, 104], [196, 197, 193]],
+      light: [[212, 214, 218], [229, 231, 233], [241, 242, 243], [248, 248, 249], [255, 255, 255]] }
   };
+  var PKEY = 'wx-bg', MKEY = 'wx-motion';
+  function pref(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
+  function palName() { var n = pref(PKEY, 'pine'); return PALS[n] ? n : 'pine'; }
+  function moving() { return pref(MKEY, 'on') !== 'off' && !still(); }
   // Each shaft drifts across the screen and wraps round, leaning one way then the other, brightening and fading.
   // start x, width, lean, drift speed (screens a second, + right / - left), phase
   var BEAMS = [
@@ -45,7 +64,7 @@
     W = innerWidth < 700 ? 72 : 144; H = Math.max(40, Math.round(W * innerHeight / innerWidth));
     bg.width = W; bg.height = H; img = bctx.createImageData(W, H);
   }
-  function paletteNow() { return root.dataset.theme === 'light' ? PAL.light : PAL.dark; }
+  function paletteNow() { var P = PALS[palName()]; return root.dataset.theme === 'light' ? P.light : P.dark; }
   function shade(v, o, d) { // v 0..1 along the palette
     v = v < 0 ? 0 : v > 0.999 ? 0.999 : v;
     var s = v * (pal.length - 1), i = s | 0, f = s - i, a = pal[i], b = pal[i + 1];
@@ -82,27 +101,87 @@
     }
     bctx.putImageData(img, 0, 0);
   }
+  /* ---------- fine lines: a bundle of silk threads flowing over the light ---------- */
+  // Drawn sharp at screen resolution. The bundle drifts on its own, bends toward the pointer and slides a
+  // little as the page scrolls.
+  var ln, lctx, LW = 0, LH = 0, DPR = 1, px = 0.68, py = 0.4, tx = 0.68, ty = 0.4, scrollY0 = 0;
+  function lsize() {
+    DPR = Math.min(innerWidth < 700 ? 1.5 : 2, window.devicePixelRatio || 1);
+    LW = innerWidth; LH = innerHeight;
+    ln.width = Math.round(LW * DPR); ln.height = Math.round(LH * DPR);
+    lctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  function bundle(t, cx, n, gap, amp, phase, alpha, rgb, sc) {
+    var c = lctx, step = LW < 700 ? 22 : 18;
+    for (var i = 0; i < n; i++) {
+      var k = i / (n - 1), a = alpha * Math.pow(Math.sin(Math.PI * (0.08 + k * 0.84)), 1.4);
+      c.strokeStyle = 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + a.toFixed(3) + ')';
+      c.beginPath();
+      for (var y = -step; y <= LH + step; y += step) {
+        var ny = y / LH;
+        // pull toward the pointer: strongest at the pointer's height, fading away from it
+        var pull = (px * LW - cx) * 0.22 * Math.exp(-Math.pow((ny - py) * 2.4, 2));
+        var x = cx + (k - 0.5) * gap * n
+          + amp * Math.sin(ny * 2.3 + t * 0.42 + phase + k * 0.9)
+          + amp * 0.42 * Math.sin(ny * 5.3 - t * 0.31 + phase * 1.7 + k * 1.6)
+          + (k - 0.5) * gap * n * 0.35 * Math.sin(ny * 3.1 + t * 0.23 + phase)
+          + pull + sc;
+        if (y === -step) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+    }
+  }
+  function lines(now) {
+    if (!ln) return;
+    var t = (now - t0) / 1000, light = root.dataset.theme === 'light';
+    px += (tx - px) * 0.06; py += (ty - py) * 0.06;
+    lctx.clearRect(0, 0, LW, LH);
+    lctx.lineWidth = 1;
+    var hi = pal[4], lo = pal[0];
+    var rgb = light ? [Math.max(0, lo[0] - 70), Math.max(0, lo[1] - 70), Math.max(0, lo[2] - 70)] : hi;
+    var base = light ? 0.3 : 0.26, sc = (scrollY0 % 400) * 0.06;
+    var n = LW < 700 ? 14 : 22, gap = LW < 700 ? 6 : 8;
+    bundle(t, LW * (0.66 + 0.16 * Math.sin(t * 0.06)), n, gap, LW * 0.07, 0, base, rgb, sc);
+    bundle(t, LW * (0.2 + 0.1 * Math.sin(t * 0.05 + 2)), Math.round(n * 0.6), gap * 1.2, LW * 0.05, 2.6, base * 0.6, rgb, -sc);
+    // fade the threads out toward the top and bottom edges
+    lctx.globalCompositeOperation = 'destination-in';
+    var g = lctx.createLinearGradient(0, 0, 0, LH);
+    g.addColorStop(0, 'rgba(0,0,0,0.15)'); g.addColorStop(0.25, '#000'); g.addColorStop(0.8, '#000'); g.addColorStop(1, 'rgba(0,0,0,0.1)');
+    lctx.fillStyle = g; lctx.fillRect(0, 0, LW, LH);
+    lctx.globalCompositeOperation = 'source-over';
+  }
   function loop(now) {
     raf = 0;
     if (!running) return;
-    if (now - last > 32) { last = now; frame(now); } // about 30 frames a second
+    if (now - last > 32) { last = now; frame(now); lines(now); } // about 30 frames a second
     raf = requestAnimationFrame(loop);
   }
+  function still1() { var n = t0 + 6000; frame(n); lines(n); }
   function start() {
-    if (still() || document.hidden) { running = false; frame(t0 + 6000); return; }
+    if (!moving() || document.hidden) { running = false; still1(); return; }
     running = true; if (!raf) raf = requestAnimationFrame(loop);
   }
   function mountBg() {
     if (bg || !document.body) return;
     bg = document.createElement('canvas'); bg.className = 'wx-bg'; bg.setAttribute('aria-hidden', 'true');
     bctx = bg.getContext('2d');
-    document.body.prepend(bg); root.classList.add('has-wxbg');
-    col = tokens(); pal = paletteNow(); size(); start();
-    var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { size(); frame(performance.now()); }, 120); });
+    ln = document.createElement('canvas'); ln.className = 'wx-lines'; ln.setAttribute('aria-hidden', 'true');
+    lctx = ln.getContext('2d');
+    document.body.prepend(ln); document.body.prepend(bg); root.classList.add('has-wxbg');
+    col = tokens(); pal = paletteNow(); size(); lsize(); start();
+    var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { size(); lsize(); redraw(); }, 120); });
     document.addEventListener('visibilitychange', function () { document.hidden ? (running = false) : start(); });
-    addEventListener('wx-theme', function () { col = tokens(); pal = paletteNow(); frame(performance.now()); });
+    addEventListener('wx-theme', function () { col = tokens(); pal = paletteNow(); redraw(); });
+    addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') { tx = e.clientX / innerWidth; ty = e.clientY / innerHeight; } }, { passive: true });
+    addEventListener('pointerdown', function (e) { tx = e.clientX / innerWidth; ty = e.clientY / innerHeight; }, { passive: true });
+    addEventListener('scroll', function () { scrollY0 = window.scrollY || 0; }, { passive: true, capture: true });
+    addEventListener('storage', function (e) { if (e.key === PKEY || e.key === MKEY) apply(); });
     if (reduce && reduce.addEventListener) reduce.addEventListener('change', start);
   }
+  function redraw() { var n = running ? performance.now() : t0 + 6000; frame(n); lines(n); }
+  // Settings changed (here or in another tab): new colours, motion on or off.
+  function apply() { pal = paletteNow(); if (bg) { redraw(); start(); } }
+  function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} apply(); }
   var col;
   /* ---------- the theme wipe ---------- */
   // The new theme's colour floods out from the switch in a dithered ring, the theme flips underneath,
@@ -152,6 +231,9 @@
     requestAnimationFrame(step);
   }
 
-  window.WXDither = { wipe: wipe, mount: mountBg };
+  window.WXDither = { wipe: wipe, mount: mountBg,
+    palettes: Object.keys(PALS).map(function (k) { return { id: k, th: PALS[k].th, dark: PALS[k].dark, light: PALS[k].light }; }),
+    palette: palName, setPalette: function (n) { if (PALS[n]) setPref(PKEY, n); },
+    motion: function () { return pref(MKEY, 'on') !== 'off'; }, setMotion: function (on) { setPref(MKEY, on ? 'on' : 'off'); } };
   if (document.body) mountBg(); else document.addEventListener('DOMContentLoaded', mountBg);
 })();

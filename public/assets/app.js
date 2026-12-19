@@ -9,6 +9,7 @@
     logo: '<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><circle cx="20" cy="20" r="17" stroke="currentColor" stroke-width="3"/><g fill="currentColor"><rect x="11" y="11" width="5" height="5"/><rect x="17.5" y="17.5" width="5" height="5"/><rect x="24" y="24" width="5" height="5"/><rect x="24" y="11" width="5" height="5" opacity=".35"/><rect x="11" y="24" width="5" height="5" opacity=".35"/></g></svg>',
     mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="m3 7 9 6 9-6"/></svg>',
     key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-6 0 2 2"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>',
     user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
     discord: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.6 19.6 0 0 0 15.4 3l-.6 1.3a18.2 18.2 0 0 0-5.5 0L8.6 3a19.5 19.5 0 0 0-4.9 1.4C.6 9 -.3 13.5.1 18a19.7 19.7 0 0 0 6 3l1.3-2a12.8 12.8 0 0 1-2-1l.5-.4a14 14 0 0 0 12.1 0l.5.4a12.7 12.7 0 0 1-2 1l1.3 2a19.6 19.6 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.6ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>',
@@ -105,7 +106,7 @@
       <div class="nm-menu" role="menu" aria-label="บัญชีของฉัน">
         <div class="nm-head"><span class="avatar">${avatarHtml(p)}</span><span><b>${esc(p.name)}</b><small>${esc(p.email)}</small></span></div>
         ${item('/staff', 'brief', 'พื้นที่พนักงาน', 'data-staff')}
-        ${item('/account', 'user', 'บัญชีและรูปโปรไฟล์')}
+        ${item('/account', 'gear', 'ตั้งค่าและโปรไฟล์')}
         ${item('/shop', 'bag', 'ร้านค้า')}
         ${item('/shop#library', 'file', 'คลังแอดออนของฉัน')}
         <hr><button type="button" role="menuitem" class="danger" data-nm="out">${ICONS.logout}<span>ออกจากระบบ</span></button>
@@ -201,7 +202,7 @@
       ['/shop', 'bag', 'ร้านค้า'],
       ['/team', 'tree', 'องค์กร'],
       ['/staff', 'brief', 'พนักงาน', 'data-staff'],
-      ['/account', 'user', 'บัญชี', 'data-member'],
+      ['/account', 'gear', 'ตั้งค่า', 'data-member'],
       ['/login', 'user', 'เข้าสู่ระบบ', 'data-guest']
     ];
     const nav = document.createElement('nav');
@@ -275,7 +276,7 @@
       ['/apply', 'สมัครงาน', ''],
       [PROXVOICE, 'ProxVoice', ''],
       ['/staff', 'พื้นที่พนักงาน', 'data-staff'],
-      ['/account', 'บัญชีของฉัน', 'data-member'],
+      ['/account', 'ตั้งค่า', 'data-member'],
       ['/login', 'เข้าสู่ระบบ', 'data-guest']
     ];
     const sheet = document.createElement('div');

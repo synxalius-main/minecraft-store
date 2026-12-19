@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>บัญชีของฉัน — Worlex Group</title>
+<title>ตั้งค่า — Worlex Group</title>
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,6 +12,7 @@
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
 <script src="/assets/micro.js" defer></script>
+<script src="/assets/prefs.js" defer></script>
 <script src="/assets/icons.js"></script>
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -135,8 +136,10 @@
           <p class="msg" id="linkMsg" style="text-align:left"></p>
         </div>
       </div>
+      <section class="box prefs-box" id="prefs"><h2>รูปลักษณ์และเสียง</h2><div id="prefsBox"></div></section>
       <section class="box earn" id="earnings" hidden></section>`;
     fillIcons($('#main'));
+    window.WXPrefs?.mount($('#prefsBox'));
     bind(u);
     bindAvatar(u);
     loadStore();

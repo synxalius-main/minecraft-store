@@ -12,6 +12,7 @@
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
 <script src="/assets/ui.js"></script>
+<script src="/assets/prefs.js" defer></script>
 <script src="/assets/micro.js" defer></script>
 <script src="/assets/icons.js"></script>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -995,6 +996,8 @@ nav.site-links a[aria-current]::after{display:none}
     .sh-ground{height:20px;background-size:69px 20px;margin-bottom:18px}
   }
   #productsGrid > .grid-loader{grid-column:1/-1;min-height:280px}
+  .prefs-card{margin-top:16px;display:block}
+  .prefs-h{margin:0 0 8px;font-size:1rem}
 </style>
 </head>
 <body>
@@ -1023,7 +1026,7 @@ nav.site-links a[aria-current]::after{display:none}
     <button data-view="dashboard" id="navDashboard" style="display:none" onclick="switchView('dashboard',this)" data-i18n="nav_studio">เจ้าของร้าน</button>
     <button data-view="profile" id="navProfile" style="display:none" onclick="switchView('profile',this)" data-i18n="nav_library">คลัง</button>
     <button data-view="voice" onclick="tabGo('voice')" data-i18n="nav_voice">ไมค์</button>
-    <button data-view="account" id="navAccount" style="display:none" onclick="switchView('account',this)" data-i18n="nav_profile">โปรไฟล์</button>
+    <button data-view="account" id="navAccount" style="display:none" onclick="switchView('account',this)" data-i18n="nav_profile">ตั้งค่า</button>
   </nav>
 </div>
 
@@ -1285,9 +1288,10 @@ nav.site-links a[aria-current]::after{display:none}
   </section>
 
   <section id="accountView" class="view">
-    <div class="studio-head reveal"><h2 data-i18n="profile_title">โปรไฟล์ของฉัน</h2></div>
+    <div class="studio-head reveal"><h2 data-i18n="profile_title">ตั้งค่าและโปรไฟล์</h2></div>
     <div class="profile-card reveal" id="profileCard"></div>
     <div id="roleSection"></div>
+    <section class="profile-card prefs-card reveal"><h3 class="prefs-h">รูปลักษณ์และเสียง</h3><div id="prefsBox"></div></section>
   </section>
   <footer class="site-foot">
     <a onclick="openTermsModal()" data-i18n="foot_terms">ข้อตกลงการใช้งาน</a>·<a onclick="openPrivacyModal()" data-i18n="foot_privacy">นโยบายความเป็นส่วนตัว</a>
@@ -1771,8 +1775,8 @@ nav.site-links a[aria-current]::after{display:none}
 
   const translations = {
     th: {
-      menu_explore: "สำรวจ", menu_studio: "แผงเจ้าของ", menu_library: "คลังของฉัน", menu_profile: "โปรไฟล์", menu_login: "เข้าสู่ระบบ / สมัครสมาชิก",
-      nav_explore: "สำรวจ", nav_studio: "เจ้าของร้าน", nav_library: "คลัง", nav_profile: "โปรไฟล์", nav_voice: "ไมค์", menu_voice: "🎙️ ไมค์ ProxVoice", voice_title: "🎙️ ไมค์ ProxVoice",
+      menu_explore: "สำรวจ", menu_studio: "แผงเจ้าของ", menu_library: "คลังของฉัน", menu_profile: "ตั้งค่าและโปรไฟล์", menu_login: "เข้าสู่ระบบ / สมัครสมาชิก",
+      nav_explore: "สำรวจ", nav_studio: "เจ้าของร้าน", nav_library: "คลัง", nav_profile: "ตั้งค่า", nav_voice: "ไมค์", menu_voice: "🎙️ ไมค์ ProxVoice", voice_title: "🎙️ ไมค์ ProxVoice",
       store_hero_title: "แอดออนและแมพ Minecraft Bedrock", store_hero_sub: "ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ",
       store_pt_1: "ได้ไฟล์ทันที", store_pt_2: "จ่ายปลอดภัย", store_pt_3: "อยู่ในคลังตลอดไป",
       btn_login: "เข้าสู่ระบบ", cart_btn: "ตะกร้า", btn_skip: "ข้าม →",
@@ -1796,7 +1800,7 @@ nav.site-links a[aria-current]::after{display:none}
       search_placeholder: "ค้นหาแอดออน...", sort_new: "ใหม่ล่าสุด", sort_price_asc: "ราคา ↑", sort_price_desc: "ราคา ↓",
       dash_revenue: "รายได้รวม", dash_revenue_desc: "รายได้สะสมทั้งหมด", dash_downloads: "ยอดดาวน์โหลด", dash_downloads_desc: "คำสั่งซื้อที่ตรวจสอบแล้ว", dash_active: "แอดออนที่ขายอยู่", dash_active_desc: "เปิดขายในร้าน", dash_weekly_sales: "ยอดขาย 7 วันล่าสุด", dash_weekly_sales_sub: "ดูแนวโน้มคำสั่งซื้อรายวัน", dash_top_products: "สินค้าขายดี", dash_top_products_sub: "จัดอันดับจากยอดขายทั้งหมด",
       dz_title: "ลาก&วางแอดออนของคุณที่นี่", dz_desc: ".mcaddon • .mcpack • .mcworld • .zip — หรือคลิกเพื่อเลือกไฟล์",
-      dash_my_addons: "แอดออนของคุณ", btn_add_addon: "+ เพิ่มแอดออน", lib_title: "แอดออนที่ซื้อแล้ว", profile_title: "โปรไฟล์ของฉัน",
+      dash_my_addons: "แอดออนของคุณ", btn_add_addon: "+ เพิ่มแอดออน", lib_title: "แอดออนที่ซื้อแล้ว", profile_title: "ตั้งค่าและโปรไฟล์",
       cart_title: "ตะกร้าของคุณ 🛒", step_items: "สินค้า", step_payment: "ชำระเงิน", step_done: "เสร็จสิ้น",
       cart_empty: "ตะกร้าว่างเปล่า", btn_shop_now: "ไปช้อปปิ้ง →", summary_title: "สรุปคำสั่งซื้อ", summary_total: "ยอดรวมทั้งหมด",
       pay_method_title: "💳 วิธีการชำระเงิน", pay_method_desc: "สแกนและโอนผ่านแอปธนาคาร",
@@ -1839,8 +1843,8 @@ nav.site-links a[aria-current]::after{display:none}
       msg_pass_mismatch: "รหัสผ่านไม่ตรงกัน", msg_pass_short: "รหัสผ่านต้องอย่างน้อย 6 ตัว", msg_fill_all: "กรอกข้อมูลให้ครบ"
     },
     en: {
-      menu_explore: "Explore", menu_studio: "Creator Studio", menu_library: "My Library", menu_profile: "Profile", menu_login: "Login / Sign Up",
-      nav_explore: "Explore", nav_studio: "Studio", nav_library: "Library", nav_profile: "Profile", nav_voice: "Voice", menu_voice: "🎙️ ProxVoice", voice_title: "🎙️ ProxVoice voice chat",
+      menu_explore: "Explore", menu_studio: "Creator Studio", menu_library: "My Library", menu_profile: "Settings & profile", menu_login: "Login / Sign Up",
+      nav_explore: "Explore", nav_studio: "Studio", nav_library: "Library", nav_profile: "Settings", nav_voice: "Voice", menu_voice: "🎙️ ProxVoice", voice_title: "🎙️ ProxVoice voice chat",
       store_hero_title: "Minecraft Bedrock add-ons and maps", store_hero_sub: "Buy once, download forever. Pay with PromptPay or MC Wallet — slips are verified automatically.",
       store_pt_1: "Instant download", store_pt_2: "Secure payment", store_pt_3: "Yours forever",
       btn_login: "Login", cart_btn: "Cart", btn_skip: "Skip →",
@@ -1864,7 +1868,7 @@ nav.site-links a[aria-current]::after{display:none}
       search_placeholder: "Search addons...", sort_new: "Newest", sort_price_asc: "Price ↑", sort_price_desc: "Price ↓",
       dash_revenue: "Total Revenue", dash_revenue_desc: "All-time earnings", dash_downloads: "Downloads", dash_downloads_desc: "Verified orders", dash_active: "Active Addons", dash_active_desc: "Currently selling", dash_weekly_sales: "Last 7 days", dash_weekly_sales_sub: "Daily order trend", dash_top_products: "Top products", dash_top_products_sub: "Ranked by total sales",
       dz_title: "Drag & Drop your addon here", dz_desc: ".mcaddon • .mcpack • .mcworld • .zip — or click to select",
-      dash_my_addons: "Your Addons", btn_add_addon: "+ Add Addon", lib_title: "Purchased Addons", profile_title: "My Profile",
+      dash_my_addons: "Your Addons", btn_add_addon: "+ Add Addon", lib_title: "Purchased Addons", profile_title: "Settings & profile",
       cart_title: "Your Cart 🛒", step_items: "Items", step_payment: "Payment", step_done: "Done",
       cart_empty: "Your cart is empty", btn_shop_now: "Go Shopping →", summary_title: "Order Summary", summary_total: "Total Amount",
       pay_method_title: "💳 Payment Method", pay_method_desc: "Scan and transfer via Banking App",
@@ -4549,5 +4553,6 @@ async function initAuth() {
 </script>
 <script src="/assets/art.js"></script>
 <script src="/assets/voxel.js" defer></script>
+<script>addEventListener('DOMContentLoaded', () => window.WXPrefs?.mount(document.getElementById('prefsBox')));</script>
 </body>
 </html>

@@ -635,3 +635,5 @@ h1,h2,h3,.section-head h2,.cta h2{font-family:var(--display);letter-spacing:-.00
 @keyframes mfRise{0%{transform:translateY(0) rotate(0);opacity:0}12%{opacity:.22}70%{opacity:.14}100%{transform:translateY(-260px) rotate(90deg);opacity:0}}
 @keyframes mfFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @media (prefers-reduced-motion:reduce){.mega-feature .mf-bg::before,.mega-feature .mf-bg i,.mega-feature .mf-logo{animation:none}}
+.prefs-box{margin-top:20px}
+.prefs-box h2{margin-bottom:6px}

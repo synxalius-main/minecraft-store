@@ -21,6 +21,10 @@
   if (!document.querySelector('script[src^="/assets/dither.js"]')) {
     var dj = document.createElement('script'); dj.src = '/assets/dither.js'; dj.defer = true; document.head.appendChild(dj);
   }
+  // Background music (off unless turned on in Settings).
+  if (!document.querySelector('script[src^="/assets/music.js"]')) {
+    var mj = document.createElement('script'); mj.src = '/assets/music.js'; mj.defer = true; document.head.appendChild(mj);
+  }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function current() { var s = saved(); return s === 'light' || s === 'dark' ? s : (mq && mq.matches ? 'light' : 'dark'); }

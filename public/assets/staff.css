@@ -807,3 +807,8 @@ html[data-theme="light"] .sum-table td.warn{color:#a35f00}
 .btn-del{color:var(--err)}
 .btn-del:hover{border-color:color-mix(in srgb,var(--err) 55%,var(--line));background:color-mix(in srgb,var(--err) 10%,transparent)}
 .form-note{margin:0;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--s1);color:var(--muted);font-size:.85rem}
+.av.lg{width:56px;height:56px;font-size:1.2rem;border-radius:50%}
+.prof-card{display:grid;gap:12px}
+.prof-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.prof-name{display:block;font-size:1.1rem}
+#settings-view .settings-card + .settings-card,#vBody > .settings-card + .settings-card,#vBody > #siteBox{margin-top:14px}
