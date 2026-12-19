@@ -36,6 +36,7 @@
     walk(el);
     document.documentElement.classList.remove('fx-wait');
     if (!parts.length) return;
+    parts.forEach(w => { w.style.opacity = '0'; }); // hidden until its turn, so a delayed word never shows early
     M.animate(parts, { opacity: [0, 1], y: [14, 0], filter: ['blur(6px)', 'blur(0px)'] }, { ...springy, delay: M.stagger(0.045) });
   }
 
@@ -46,6 +47,7 @@
     lastKey = key;
     if (still()) return false;
     const kids = [...root.children].filter(k => k.offsetParent !== null).slice(0, 12);
+    kids.forEach(k => { k.style.opacity = '0'; });
     if (kids.length) M.animate(kids, { opacity: [0, 1], y: [16, 0] }, { ...springy, delay: M.stagger(0.05) });
     return true;
   }
