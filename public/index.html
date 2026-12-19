@@ -31,7 +31,7 @@
 <script src="/assets/micro.js" defer></script>
 <script src="/assets/icons.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
 <link rel="stylesheet" href="/assets/glass.css">
 </head>
@@ -116,35 +116,39 @@
   </section>
 
   <section class="hero" data-guest>
-    <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="hero-copy">
-      <p class="eyebrow">Minecraft Bedrock Studio</p>
-      <h1 data-words>เราสร้าง<br>โลก <em class="grad-text">ให้ผู้เล่น</em></h1>
-      <p class="lead">แอดออน แมพ และเครื่องมือสำหรับ Minecraft Bedrock ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด พร้อมระบบเสียงในเกมที่ใช้บัญชีเดียวกันทั้งหมด</p>
+      <h1 data-words>เราสร้างของเล่นใหม่<br>ให้โลก Minecraft Bedrock</h1>
+      <p class="lead">แอดออน แมพ และระบบเสียงในเกม ทำและทดสอบในเกมจริงโดยทีมคนไทย ซื้อครั้งเดียว โหลดใหม่ได้ทุกเมื่อจากคลังของคุณ</p>
       <div class="hero-cta">
-        <a class="btn btn-white" data-store-link="/shop" data-icon="arrow">ไปที่ร้านค้า</a>
-        <a class="btn" href="/login" data-icon="discord">เข้าสู่ระบบด้วย Discord</a>
+        <a class="btn btn-white btn-lg" data-store-link="/shop">เลือกซื้อแอดออน</a>
+        <a class="btn btn-lg" href="/login" data-icon="discord">เข้าสู่ระบบด้วย Discord</a>
       </div>
     </div>
     <div class="hero-art" data-voxel="island" aria-hidden="true"></div>
   </section>
+  <div class="ground" data-guest aria-hidden="true"></div>
 
-  <!-- Guests: what you can do here, one tap each -->
-  <section class="quick" data-guest>
+  <section class="make" data-guest>
     <div class="wrap">
-      <p class="sec-title">เริ่มต้นใช้งาน</p>
-      <div class="actions-grid">
-        <a class="act primary" href="/shop"><span class="ico" data-icon="bag"></span><span><b>เลือกซื้อแอดออน</b><small>ดูสินค้าทั้งหมดในร้าน</small></span></a>
-        <a class="act" href="/shop#voice"><span class="ico" data-icon="mic"></span><span><b>ProxVoice</b><small>คุยเสียงตามระยะในเกม</small></span></a>
-        <a class="act" href="/login"><span class="ico" data-icon="user"></span><span><b>เข้าสู่ระบบ</b><small>Discord หรืออีเมล</small></span></a>
-        <a class="act" href="/apply"><span class="ico" data-icon="brief"></span><span><b>สมัครงาน</b><small>ร่วมทีม Worlex</small></span></a>
-      </div>
+      <h2 class="make-title">สิ่งที่เราทำ</h2>
+      <ul class="make-list">
+        <li>
+          <canvas data-scene="cube" data-cell="4" data-seed="3" data-ink="accent" aria-hidden="true"></canvas>
+          <div><h3>ร้านแอดออนและแมพ</h3><p>ของสำหรับ Minecraft Bedrock จ่ายผ่าน PromptPay หรือ MC Wallet ระบบตรวจสลิปให้อัตโนมัติ ได้ไฟล์ทันทีพร้อมใบเสร็จ</p></div>
+          <a class="btn" data-store-link="/shop">เปิดร้านค้า</a>
+        </li>
+        <li>
+          <canvas data-scene="waves" data-cell="4" data-seed="5" data-ink="accent-2" aria-hidden="true"></canvas>
+          <div><h3>ProxVoice</h3><p>คุยเสียงตามระยะในเกม เพื่อนที่ยืนใกล้ได้ยินชัด เดินห่างออกไปเสียงก็ค่อย ๆ เบาลง เปิดในเบราว์เซอร์ได้เลยไม่ต้องลงโปรแกรม</p></div>
+          <a class="btn" data-store-link="/shop#voice">ดู ProxVoice</a>
+        </li>
+      </ul>
     </div>
   </section>
 
   <section class="products-sec">
     <div class="wrap">
-      <p class="sec-title">มาใหม่ในร้าน <a href="/shop">ดูทั้งหมด →</a></p>
+      <div class="shelf-head"><h2>มาใหม่ในร้าน</h2><a href="/shop">ดูทั้งหมด</a></div>
       <div class="prod-row" id="newest">
         <div class="prod skel-card"><div class="pimg"></div><div class="pbody"></div></div>
         <div class="prod skel-card"><div class="pimg"></div><div class="pbody"></div></div>
@@ -154,52 +158,26 @@
     </div>
   </section>
 
-  <section class="section" id="products">
+  <section class="promise" id="about" data-guest>
     <div class="wrap">
-      <div class="section-head reveal">
-        <h2>ผลิตภัณฑ์</h2>
-        <p>ทุกอย่างผูกกับบัญชีเดียว สิ่งที่ซื้อ ยอดเงินใน Wallet และสิทธิ์ Premium ตามคุณไปทุกที่</p>
-      </div>
-      <div class="grid-2 reveal">
-        <article class="card">
-          <span class="num">01 / STORE</span>
-          <canvas data-scene="cube" data-cell="4" data-seed="3" data-ink="accent" aria-hidden="true"></canvas>
-          <h3>MC Store</h3>
-          <p>ร้านแอดออน Minecraft Bedrock จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ มีใบเสร็จทุกออเดอร์</p>
-          <a class="go" data-store-link="/shop" data-icon="arrow">เปิดร้านค้า</a>
-        </article>
-        <article class="card">
-          <span class="num">02 / VOICE</span>
-          <canvas data-scene="waves" data-cell="4" data-seed="5" data-ink="accent-2" aria-hidden="true"></canvas>
-          <h3>ProxVoice</h3>
-          <p>คุยเสียงตามระยะในเกม ได้ยินเพื่อนใกล้ ๆ ชัด ไกลออกไปเบาลง เข้าใช้ด้วยบัญชีร้าน อัปเกรด Premium จาก Wallet ได้ทันที</p>
-          <a class="go" data-store-link="/shop#voice" data-icon="arrow">ดู ProxVoice</a>
-        </article>
-      </div>
+      <h2>สิ่งที่คุณได้ทุกครั้งที่ซื้อ</h2>
+      <dl class="promise-list">
+        <div><dt>ซื้อครั้งเดียว ใช้ได้ตลอด</dt><dd>ไฟล์ทุกเวอร์ชันอยู่ในคลังของคุณ ออกเวอร์ชันใหม่ก็โหลดได้ฟรี</dd></div>
+        <div><dt>บัญชีเดียวใช้ได้ทุกที่</dt><dd>เข้าสู่ระบบด้วย Discord หรืออีเมลครั้งเดียว ใช้ได้ทั้งเว็บนี้ ร้านค้า และ ProxVoice</dd></div>
+        <div><dt>ตรวจสอบย้อนหลังได้</dt><dd>สลิปแต่ละใบใช้ได้ครั้งเดียว ทุกรายการมีเลขใบเสร็จไว้อ้างอิง</dd></div>
+      </dl>
     </div>
   </section>
 
-  <section class="section" id="about">
+  <section class="join" data-guest>
     <div class="wrap">
-      <div class="section-head reveal">
-        <h2>สิ่งที่เรายึดถือ</h2>
-        <p>ทีมเล็ก ทำงานละเอียด ทุกชิ้นงานทดสอบในเกมจริงก่อนขาย</p>
+      <div>
+        <h2>มาสร้างไปด้วยกัน</h2>
+        <p>เราเปิดรับคนทำแมพ เขียนโค้ดแอดออน วาดภาพ ทำเพลง และตัดต่อคลิป สมัครออนไลน์ แล้วติดตามผลได้ที่หน้าสมัครงาน</p>
       </div>
-      <div class="grid-3 reveal">
-        <div class="value"><b>ซื้อครั้งเดียว ใช้ตลอด</b><p>ไฟล์ทุกเวอร์ชันอยู่ในคลังของคุณ อัปเดตใหม่ดาวน์โหลดได้ฟรี</p></div>
-        <div class="value"><b>บัญชีเดียวทุกบริการ</b><p>เข้าสู่ระบบด้วย Discord หรืออีเมลครั้งเดียว ใช้ได้ทั้งเว็บนี้ ร้านค้า และ ProxVoice</p></div>
-        <div class="value"><b>จ่ายเงินโปร่งใส</b><p>ตรวจสลิปอัตโนมัติ หนึ่งสลิปใช้ได้ครั้งเดียว มีเลขใบเสร็จอ้างอิงทุกรายการ</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section cta" data-guest>
-    <div class="wrap reveal">
-      <h2>เริ่มใช้บัญชีเดียว<br>กับทุกอย่าง</h2>
-      <p>สมัครด้วย Discord ใช้เวลาไม่ถึงนาที ถ้าเคยมีบัญชีร้านค้าอยู่แล้ว ใช้อีเมลเดิมเข้าสู่ระบบได้เลย</p>
-      <div class="hero-cta">
-        <a class="btn btn-white" href="/login" data-icon="discord">เข้าสู่ระบบด้วย Discord</a>
-        <a class="btn" data-discord-invite href="#" target="_blank" rel="noopener">เข้าร่วม Discord ของเรา</a>
+      <div class="join-actions">
+        <a class="btn btn-white btn-lg" href="/apply">ดูตำแหน่งที่เปิดรับ</a>
+        <a class="btn btn-lg" data-discord-invite href="#" target="_blank" rel="noopener">เข้าร่วม Discord</a>
       </div>
     </div>
   </section>

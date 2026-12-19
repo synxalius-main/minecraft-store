@@ -1,22 +1,24 @@
 :root{
-  --bg:#0a0a0a; --panel:#111; --panel-2:#171717; --line:#262626; --line-2:#3a3a3a;
-  --text:#f2f2f2; --muted:#8f98a3; --dim:#5d6570; --white:#fff; --black:#000;
-  --s1:#141414; --s2:#1a1a1a; --s3:#242424; --line-3:#5a5a5a; --muted-2:#6b6b6b; --hover:#dcdcdc; --soft:#dedede;
-  --err:#ff8a8a; --ok:#3ee58f; --logo-filter:none;
-  --accent:#3ee58f; --accent-2:#38bdf8; --accent-3:#a78bfa; --accent-ink:#04150c;
-  --sans:"Inter Tight",ui-sans-serif,system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;
+  /* Worlex: Overworld materials. Deepslate night, snow day, one grass accent. */
+  --bg:#1b1f27; --panel:#222731; --panel-2:#282e39; --line:#323947; --line-2:#434b5b;
+  --text:#eef1f5; --muted:#9aa3b2; --dim:#6b7486; --white:#fff; --black:#000;
+  --s1:#20252e; --s2:#262b35; --s3:#303644; --line-3:#5b6476; --muted-2:#7b8494; --hover:#dfe4ea; --soft:#e2e6ec;
+  --err:#ff8f7a; --ok:#79c94a; --logo-filter:none;
+  --accent:#79c94a; --accent-2:#48c9d3; --accent-3:#8a5a3b; --accent-ink:#10210a;
+  --grass:#6fbf3f; --dirt:#8a5a3b; --diamond:#48c9d3;
+  --sans:"Anuphan",ui-sans-serif,system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;
+  --display:"Chakra Petch","Anuphan",ui-sans-serif,system-ui,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 }
 html{color-scheme:dark}
 :root{--accent-soft:color-mix(in srgb,var(--accent) 14%,transparent);--grad:linear-gradient(110deg,var(--accent),var(--accent-2),var(--accent-3),var(--accent));--glow:0 10px 30px -12px color-mix(in srgb,var(--accent) 60%,transparent)}
 html[data-theme="light"]{
   color-scheme:light;
-  --bg:#f5f5f3; --panel:#fff; --panel-2:#efefec; --line:#e0e0dc; --line-2:#cbcbc6; --line-3:#9d9d97;
-  --text:#141414; --muted:#5e5e5a; --muted-2:#76766f; --dim:#8e8e88; --white:#111; --black:#fff;
-  --s1:#f0f0ed; --s2:#e9e9e5; --s3:#dfdfda; --hover:#3a3a3a; --soft:#2b2b2b;
-  --err:#c0321f; --ok:#08804a; --logo-filter:invert(1);
-  --accent:#08804a; --accent-2:#0273b0; --accent-3:#7c3aed; --accent-ink:#ffffff;
-  --muted:#56606b; --dim:#8a929c;
+  --bg:#f3f5f8; --panel:#fff; --panel-2:#eef1f5; --line:#dde2ea; --line-2:#c5ccd7; --line-3:#97a0ae;
+  --text:#1b1f27; --muted:#535e6d; --muted-2:#6b7585; --dim:#8590a0; --white:#141820; --black:#fff;
+  --s1:#eef1f5; --s2:#e7ebf1; --s3:#dce1e9; --hover:#333a46; --soft:#262c36;
+  --err:#b8321c; --ok:#3a7d1c; --logo-filter:invert(1);
+  --accent:#3a7d1c; --accent-2:#0d7f8a; --accent-3:#7a4b2e; --accent-ink:#ffffff;
 }
 .wordmark,img[src*="logo-white"]{filter:var(--logo-filter)}
 .theme-toggle{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer;flex:none;transition:border-color .15s,background .15s}

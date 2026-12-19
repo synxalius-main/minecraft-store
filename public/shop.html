@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Shop — Worlex Group</title>
 <script src="/assets/vendor/supabase.js"></script>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="icon" href="/favicon.png" type="image/png">
 <!-- installable app (Add to Home Screen / Install app) -->
 <link rel="manifest" href="/manifest.webmanifest">
@@ -25,12 +25,12 @@
      ========================================================= */
   :root{
     /* surfaces */
-    --bg:#0a0a0a; --bg-2:#0e0e0e; --surface:#111111; --surface-2:#171717; --surface-3:#1f1f1f;
-    --line:#262626; --line-2:#3a3a3a;
+    --bg:#1b1f27; --bg-2:#1f242d; --surface:#222731; --surface-2:#282e39; --surface-3:#303644;
+    --line:#323947; --line-2:#434b5b;
     /* text */
-    --text:#f2f2f2; --muted:#8f98a3; --dim:#5d6570;
+    --text:#eef1f5; --muted:#9aa3b2; --dim:#6b7486;
     /* brand */
-    --accent:#3ee58f; --accent-2:#38bdf8; --accent-3:#a78bfa; --accent-ink:#04150c;
+    --accent:#79c94a; --accent-2:#48c9d3; --accent-3:#8a5a3b; --accent-ink:#10210a;
     --primary:var(--accent); --primary-hover:color-mix(in srgb,var(--accent) 85%,#fff); --primary-ink:var(--accent-ink); --primary-dim:color-mix(in srgb,var(--accent) 12%,transparent);
     --accent-dim:color-mix(in srgb,var(--accent) 14%,transparent);
     --gold:#c1c1c1; --gold-dim:rgba(193,193,193,.13);
@@ -54,10 +54,10 @@
   html[data-theme="light"]{--c10:236,236,236;--c12:234,234,234;--c14:232,232,232;--c142:118,118,118;--c147:114,114,114;--c153:108,108,108;--c162:100,100,100;--c175:89,89,89;--c180:84,84,84;--c186:79,79,79;--c193:72,72,72;--c24:224,224,224;--c255:17,17,17;--c27:221,221,221;--c6:240,240,240;--h00:#f5f5f5;--h0a:#ececec;--h0d:#e9e9e9;--h0e:#e8e8e8;--h0f:#e8e8e8;--h11:#e6e6e6;--h14:#e3e3e3;--h19:#dfdfdf;--h1b:#dddddd;--h1c:#dcdcdc;--h20:#d8d8d8;--h21:#d7d7d7;--h23:#d6d6d6;--h26:#d3d3d3;--h2a:#cfcfcf;--h2f:#cbcbcb;--h33:#c7c7c7;--h3e:#bebebe;--h44:#b8b8b8;--h48:#b5b5b5;--h55:#a9a9a9;--h5c:#a3a3a3;--h66:#9a9a9a;--h77:#8b8b8b;--h7e:#848484;--h8a:#7a7a7a;--h8e:#767676;--hb1:#575757;--hba:#4f4f4f;--hc9:#414141;--hdd:#2f2f2f;--hee:#202020;--hf2:#1d1d1d;--hff:#111111}
   html[data-theme="light"]{
     color-scheme:light;
-    --bg:#f5f5f3; --bg-2:#efefec; --surface:#ffffff; --surface-2:#f2f2ef; --surface-3:#e8e8e4;
-    --line:#e0e0dc; --line-2:#cbcbc6;
-    --text:#141414; --muted:#56606b; --dim:#8a929c;
-    --accent:#08804a; --accent-2:#0273b0; --accent-3:#7c3aed; --accent-ink:#ffffff;
+    --bg:#f3f5f8; --bg-2:#eef1f5; --surface:#ffffff; --surface-2:#eef1f5; --surface-3:#e3e8ef;
+    --line:#dde2ea; --line-2:#c5ccd7;
+    --text:#1b1f27; --muted:#535e6d; --dim:#8590a0;
+    --accent:#3a7d1c; --accent-2:#0d7f8a; --accent-3:#7a4b2e; --accent-ink:#ffffff;
     --primary:var(--accent); --primary-hover:color-mix(in srgb,var(--accent) 85%,#000); --primary-ink:var(--accent-ink); --primary-dim:color-mix(in srgb,var(--accent) 10%,transparent);
     --accent-dim:color-mix(in srgb,var(--accent) 12%,transparent); --gold:#444; --gold-dim:rgba(0,0,0,.07);
     --danger:#c0321f; --danger-dim:rgba(192,50,31,.1);
@@ -76,7 +76,7 @@
   *,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html{scroll-behavior:auto;color-scheme:dark}
   html[data-theme="light"]{color-scheme:light}
-  body{margin:0;font-family:'Inter Tight','Noto Sans Thai',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;line-height:1.6;font-size:15px;
+  body{margin:0;font-family:'Anuphan','Noto Sans Thai',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;line-height:1.6;font-size:15px;
     background-image:radial-gradient(900px 500px at 10% -10%,rgba(var(--c180),.07),transparent 60%),radial-gradient(800px 480px at 95% -5%,rgba(var(--c153),.06),transparent 60%);
     background-attachment:fixed;overflow-x:hidden;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   button{font-family:inherit;cursor:pointer;touch-action:manipulation;color:inherit}
@@ -137,7 +137,7 @@
   .logo:hover{background:var(--surface)}
   .logo-tile{width:36px;height:36px;border-radius:var(--r);display:grid;place-items:center;font-size:1.05rem;
     background:linear-gradient(145deg,var(--hba),var(--h7e));box-shadow:inset 0 -3px 0 rgba(0,0,0,.25),inset 0 2px 0 rgba(var(--c255),.25),0 4px 14px rgba(var(--c180),.25)}
-  .caret{display:none;font-family:'Inter Tight';font-size:.6rem;color:var(--muted);transition:transform .2s}
+  .caret{display:none;font-family:'Anuphan';font-size:.6rem;color:var(--muted);transition:transform .2s}
   .logo.open .caret{transform:rotate(180deg)}
   .dropdown{position:absolute;top:calc(100% + 8px);left:0;min-width:240px;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r);padding:6px;
     box-shadow:var(--shadow-lg);opacity:0;transform:translateY(-6px);pointer-events:none;transition:.18s var(--ease);z-index:120}
@@ -895,7 +895,7 @@
 
   /* ---------- Worlex Group: same look as the company pages ---------- */
   header{background:rgba(var(--c10),.82)}
-  .logo{font-family:'Inter Tight','Noto Sans Thai',sans-serif;font-weight:700;font-size:.82rem;letter-spacing:.18em;gap:10px}
+  .logo{font-family:'Chakra Petch','Anuphan',sans-serif;font-weight:700;font-size:.82rem;letter-spacing:.18em;gap:10px}
   .logo-sub{color:var(--muted);font-weight:500}
   .logo .wordmark{height:34px;width:auto;display:block}
   .logo .logo-sub{font-family:'JetBrains Mono',monospace;font-size:.62rem;letter-spacing:.12em;color:var(--h0a);background:var(--hf2);padding:2px 6px;font-weight:600}
@@ -965,6 +965,9 @@ nav.site-links a[aria-current]::after{display:none}
   .tabbar button:active,.tabbar a:active{background:none;transform:scale(.94)}
 }
 @media (prefers-reduced-motion:reduce){.auth-btn,.cart-btn,.wallet-pill,.theme-toggle,.chip,.btn{transition:none}}
+  /* Worlex identity: square Chakra Petch for headings, the hero's art and copy carry the page */
+  h1,h2,h3,.store-hero h1,.section-title,.detail-title{font-family:'Chakra Petch','Anuphan',sans-serif;letter-spacing:-.005em}
+  .store-hero h1{font-weight:700;line-height:1.2}
 </style>
 </head>
 <body>
@@ -1134,8 +1137,7 @@ nav.site-links a[aria-current]::after{display:none}
       <div class="store-hero">
         <div class="sh-glow" aria-hidden="true"><i></i><i></i></div>
         <div class="sh-copy">
-          <span class="sh-kicker">WORLEX SHOP · MINECRAFT BEDROCK</span>
-          <h1 data-i18n="store_hero_title">แอดออน Minecraft Bedrock <em>คุณภาพ</em></h1>
+          <h1 data-i18n="store_hero_title">แอดออนและแมพ Minecraft Bedrock</h1>
           <p data-i18n="store_hero_sub">ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ</p>
           <div class="hero-points">
             <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><b data-i18n="store_pt_1">ได้ไฟล์ทันที</b></span>
@@ -1744,7 +1746,7 @@ nav.site-links a[aria-current]::after{display:none}
     th: {
       menu_explore: "สำรวจ", menu_studio: "แผงเจ้าของ", menu_library: "คลังของฉัน", menu_profile: "โปรไฟล์", menu_login: "เข้าสู่ระบบ / สมัครสมาชิก",
       nav_explore: "สำรวจ", nav_studio: "เจ้าของร้าน", nav_library: "คลัง", nav_profile: "โปรไฟล์", nav_voice: "ไมค์", menu_voice: "🎙️ ไมค์ ProxVoice", voice_title: "🎙️ ไมค์ ProxVoice",
-      store_hero_title: "แอดออน Minecraft Bedrock <em>คุณภาพ</em>", store_hero_sub: "ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ",
+      store_hero_title: "แอดออนและแมพ Minecraft Bedrock", store_hero_sub: "ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด จ่ายผ่าน PromptPay หรือ MC Wallet ตรวจสลิปอัตโนมัติ",
       store_pt_1: "ได้ไฟล์ทันที", store_pt_2: "จ่ายปลอดภัย", store_pt_3: "อยู่ในคลังตลอดไป",
       btn_login: "เข้าสู่ระบบ", cart_btn: "ตะกร้า", btn_skip: "ข้าม →",
       hero_subtitle: "ร้านแอดออน Minecraft Bedrock คัดมาให้แล้ว<br>ดาวน์โหลดง่าย ปลอดภัย จ่ายผ่าน PromptPay หรือ MC Wallet",
@@ -1812,7 +1814,7 @@ nav.site-links a[aria-current]::after{display:none}
     en: {
       menu_explore: "Explore", menu_studio: "Creator Studio", menu_library: "My Library", menu_profile: "Profile", menu_login: "Login / Sign Up",
       nav_explore: "Explore", nav_studio: "Studio", nav_library: "Library", nav_profile: "Profile", nav_voice: "Voice", menu_voice: "🎙️ ProxVoice", voice_title: "🎙️ ProxVoice voice chat",
-      store_hero_title: "Quality <em>Minecraft Bedrock</em> add-ons", store_hero_sub: "Buy once, download forever. Pay with PromptPay or MC Wallet — slips are verified automatically.",
+      store_hero_title: "Minecraft Bedrock add-ons and maps", store_hero_sub: "Buy once, download forever. Pay with PromptPay or MC Wallet — slips are verified automatically.",
       store_pt_1: "Instant download", store_pt_2: "Secure payment", store_pt_3: "Yours forever",
       btn_login: "Login", cart_btn: "Cart", btn_skip: "Skip →",
       hero_subtitle: "Hand-picked Minecraft Bedrock add-ons<br>Easy downloads, safe payments via PromptPay or MC Wallet",

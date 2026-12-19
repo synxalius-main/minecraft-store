@@ -15,7 +15,7 @@
 <script src="/assets/micro.js" defer></script>
 <script src="/assets/icons.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
 <link rel="stylesheet" href="/assets/glass.css">
 <style>
@@ -34,7 +34,7 @@
 
   .w-top{display:flex;align-items:center;justify-content:space-between;gap:16px;animation:fadeDown .8s .2s ease both}
   .w-top-r{margin-left:auto}
-  .w-top .mono{font-family:var(--mono);font-size:.7rem;letter-spacing:.22em;color:var(--dim);text-transform:uppercase}
+  .w-top .w-name{font-family:var(--display);font-weight:600;font-size:1rem;color:var(--muted)}
   .w-skip{white-space:nowrap;font-size:.85rem;color:var(--muted);text-decoration:none;padding:8px 2px;border-bottom:1px solid transparent;transition:color .15s,border-color .15s}
   .w-skip:hover{color:var(--white);border-color:var(--white)}
 
@@ -87,8 +87,8 @@
   <div class="w-blocks" id="blocks"></div>
 
   <div class="w-top">
-    <span class="mono">Worlex Group<span class="hide-s"> · Minecraft Bedrock Studio</span></span>
-    <span data-theme-slot class="w-top-r"></span><a class="w-skip" href="/" data-enter>ข้าม →</a>
+    <span class="w-name">Worlex Group</span>
+    <span data-theme-slot class="w-top-r"></span><a class="w-skip" href="/" data-enter>ข้าม</a>
   </div>
 
   <main class="w-center">
