@@ -3692,7 +3692,7 @@ async function initAuth() {
   async function showOmiseCharge(ch, imgEl, statusEl, onDone, onStop) {
     clearInterval(omisePoll);
     sessionStorage.setItem('omisePending', JSON.stringify({ id: ch.chargeId, purpose: ch.purpose }));
-    if (ch.authorizeUri) { statusEl.textContent = 'กำลังไปที่แอปชำระเงิน...'; location.href = ch.authorizeUri; return; }
+    if (ch.authorizeUri) { statusEl.textContent = 'กำลังไปที่แอปชำระเงิน...'; (window.top || window).location.href = ch.authorizeUri; return; }
     if (ch.qr && imgEl) {
       const session = await ensureSession();
       const r = await fetch(ch.qr, { headers: { Authorization: `Bearer ${session.access_token}` } });

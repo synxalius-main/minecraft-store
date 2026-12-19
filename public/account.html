@@ -449,7 +449,9 @@
     });
     document.querySelectorAll('[data-link]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;
-      const { error } = await sb.auth.linkIdentity({ provider: b.dataset.link, options: { redirectTo: location.href.split('#')[0] } });
+      // The provider's page opens in the whole window (it won't load inside the music's frame).
+      const { data: ld, error } = await sb.auth.linkIdentity({ provider: b.dataset.link, options: { redirectTo: location.href.split('#')[0], skipBrowserRedirect: true } });
+      if (!error && ld?.url) { (window.top || window).location.href = ld.url; return; }
       if (error) {
         b.disabled = false;
         const m = $('#linkMsg'); m.className = 'msg err';

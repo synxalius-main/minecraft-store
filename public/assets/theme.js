@@ -1,6 +1,8 @@
 /* Worlex theme: dark / light. Loaded early in <head> to avoid a flash. */
 (function () {
   var KEY = 'wx-theme', root = document.documentElement;
+  // Sign-in pages go to Discord and Google, which refuse to load inside the music's frame: leave it.
+  try { if (window !== window.top && window.top.WXMusic && /^\/login(\/|$)/.test(location.pathname)) { window.top.location.replace(location.href); return; } } catch (e) {}
   if (window.matchMedia && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     root.classList.add('fx-wait');
     setTimeout(function () { root.classList.remove('fx-wait'); }, 1500);

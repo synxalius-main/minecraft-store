@@ -4,6 +4,19 @@
    pages and visits until they turn it off, picking up where the last page left it. Written for Worlex. */
 (function () {
   if (window.WXMusic) return;
+  // Inside the music's frame (see "one page stays open" below): the page above plays the music, so this page
+  // only borrows its controls. Links to other sites leave the frame, since most refuse to load inside one.
+  var host = null;
+  try { if (window !== window.top && window.top.WXMusic && window.top.WXMusic.isShell) host = window.top.WXMusic; } catch (e) {}
+  if (host) {
+    window.WXMusic = host;
+    addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[href]');
+      if (!a || a.target) return;
+      try { if (new URL(a.href, location.href).origin !== location.origin) a.target = '_top'; } catch (x) {}
+    }, true);
+    return;
+  }
   var KEY = 'wx-music', VKEY = 'wx-music-vol';
   function get(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
   function put(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -183,6 +196,65 @@
     if (u.origin !== location.origin || (u.pathname === location.pathname && u.search === location.search)) return;
     bow(); setTimeout(function () { if (document.visibilityState === 'visible') rise(); }, 1500); // the link didn't leave after all
   });
+  // ---------- one page stays open, so the music never stops ----------
+  // A browser stops a page's sound when it leaves the page, and iPhones won't start it again on the next
+  // page until it is tapped. So while the music is on, the first page stays and every other page opens
+  // inside it, filling the screen. The address bar, title and back button follow along.
+  var frame = null;
+  var NOFRAME = /^\/(login)(\/|$)|^\/api\//; // sign-in goes to Discord and Google, which won't load inside a frame
+  function quietBelow() {
+    try { if (window.WXDither && WXDither.pause) WXDither.pause(); } catch (e) {}
+    try { if (window.App && App.sb && App.sb.removeAllChannels) App.sb.removeAllChannels(); } catch (e) {}
+    // the page underneath is gone: stop its timers and animations, keeping only the music's own
+    var last = setTimeout(function () {}, 0);
+    for (var id = last; id > 0; id--) { if (id !== timer) { clearTimeout(id); clearInterval(id); } }
+    var r = requestAnimationFrame(function () {}); for (; r > 0; r--) cancelAnimationFrame(r);
+  }
+  function syncUp() {
+    var w; try { w = frame.contentWindow; if (!w || w.location.href === 'about:blank') return; } catch (e) { return; }
+    try {
+      if (w.location.href !== location.href) history.replaceState({ wxShell: 1 }, '', w.location.href);
+      if (document.title !== w.document.title) document.title = w.document.title;
+      var m = w.document.querySelector('meta[name="theme-color"]'), tm = document.querySelector('meta[name="theme-color"]');
+      if (m && tm && tm.content !== m.content) tm.content = m.content;
+      var th = w.document.documentElement.dataset.theme; if (th && root.dataset.theme !== th) root.dataset.theme = th;
+    } catch (e) {}
+  }
+  var root = document.documentElement;
+  function openInFrame(url) {
+    if (frame) { frame.contentWindow.location.href = url; return; }
+    frame = document.createElement('iframe');
+    frame.id = 'wx-frame'; frame.title = 'Worlex Group';
+    frame.setAttribute('allow', 'camera; microphone; clipboard-read; clipboard-write; autoplay; fullscreen; display-capture; web-share');
+    frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;display:block;z-index:2147483600;background:transparent';
+    history.pushState({ wxShell: 1 }, '', url);
+    quietBelow();
+    root.classList.add('wx-shelled');
+    document.body.replaceChildren(frame);
+    // the page underneath keeps none of its own look (its page-change animations would fight the frame's)
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach(function (n) { n.remove(); });
+    document.body.style.cssText = 'margin:0;overflow:hidden;background:#000';
+    frame.addEventListener('load', syncUp);
+    frame.src = url;
+    setInterval(syncUp, 700); // hash routes and titles inside the page
+  }
+  // Back past the first page that opened in the frame: show the page we started on, in the frame.
+  addEventListener('popstate', function (e) {
+    if (!frame || (e.state && e.state.wxShell)) return;
+    try { frame.contentWindow.location.replace(location.href); } catch (x) { location.reload(); }
+  });
+  addEventListener('click', function (e) {
+    if (frame || get(KEY, 'off') !== 'on' || !AC) return;
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+    var u; try { u = new URL(a.href, location.href); } catch (x) { return; }
+    if (u.origin !== location.origin || NOFRAME.test(u.pathname) || /\.[a-z0-9]{2,5}$/i.test(u.pathname)) return;
+    if (u.pathname === location.pathname && u.search === location.search) return; // a jump within this page
+    e.preventDefault();
+    if (!playing) play(true);
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(function () {});
+    openInFrame(u.href);
+  }, true);
   addEventListener('pageswap', bow);
   addEventListener('pagehide', bow);
   addEventListener('pageshow', function (e) { if (e.persisted && get(KEY, 'off') === 'on') { if (ctx) { ctx.resume().catch(function () {}); rise(); } else autostart(); } });
@@ -202,6 +274,7 @@
     volume: vol,
     setVolume: function (v) { put(VKEY, String(Math.max(0, Math.min(1, v)))); if (playing) fade(vol() * 0.9, 0.2); },
     playing: function () { return playing; },
+    isShell: true,
     state: function () { return ctx ? ctx.state : 'idle'; },
     bar: function () { return bar; }
   };

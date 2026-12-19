@@ -231,7 +231,7 @@
     requestAnimationFrame(step);
   }
 
-  window.WXDither = { wipe: wipe, mount: mountBg,
+  window.WXDither = { wipe: wipe, mount: mountBg, pause: function () { running = false; },
     palettes: Object.keys(PALS).map(function (k) { return { id: k, th: PALS[k].th, dark: PALS[k].dark, light: PALS[k].light }; }),
     palette: palName, setPalette: function (n) { if (PALS[n]) setPref(PKEY, n); },
     motion: function () { return pref(MKEY, 'on') !== 'off'; }, setMotion: function (on) { setPref(MKEY, on ? 'on' : 'off'); } };
