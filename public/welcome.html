@@ -13,6 +13,7 @@
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
 <script src="/assets/micro.js" defer></script>
+<script src="/assets/icons.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
@@ -25,6 +26,7 @@
   /* backdrop: fading grid, slow light, drifting blocks */
   .w-grid{position:absolute;inset:-2px;z-index:-3;background-image:linear-gradient(color-mix(in srgb,var(--white) 5%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--white) 5%,transparent) 1px,transparent 1px);
     background-size:56px 56px;-webkit-mask-image:radial-gradient(ellipse 60% 55% at 50% 48%,#000 20%,transparent 75%);mask-image:radial-gradient(ellipse 60% 55% at 50% 48%,#000 20%,transparent 75%);animation:gridIn 1.6s ease both}
+  html,body{overflow-x:clip}
   .w-light{position:absolute;z-index:-2;width:70vmax;height:70vmax;left:50%;top:48%;translate:-50% -50%;border-radius:50%;
     background:radial-gradient(circle,color-mix(in srgb,var(--white) 12%,transparent) 0%,color-mix(in srgb,var(--white) 3%,transparent) 35%,transparent 65%);animation:breathe 9s ease-in-out infinite}
   .w-blocks{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}

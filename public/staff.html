@@ -12,6 +12,7 @@
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
 <script src="/assets/micro.js" defer></script>
+<script src="/assets/icons.js"></script>
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
@@ -40,8 +41,10 @@
   async function api(path, opts = {}) {
     const { data } = await sb.auth.getSession();
     token = data.session?.access_token || token;
-    const res = await fetch(path, { ...opts, cache: 'no-store', headers: { ...(opts.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+    const res = await fetch(path, { ...opts, cache: 'no-store', headers: { ...(opts.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${token}`, ...(opts.headers || {}) } })
+      .catch(() => { throw new Error('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
     const body = await res.json().catch(() => ({}));
+    if (res.status >= 500) { const e = new Error('เซิร์ฟเวอร์ขัดข้องชั่วคราว ลองใหม่อีกครั้ง'); e.status = res.status; throw e; }
     if (!res.ok || body.success === false) { const e = new Error(body.message || `HTTP ${res.status}`); e.status = res.status; throw e; }
     return body;
   }
@@ -1620,7 +1623,7 @@
     if (!data.session) return location.replace('/login?next=%2Fstaff');
     token = data.session.access_token;
     try { me = await storeApi('/api/staff/me'); }
-    catch (e) { $('#app').innerHTML = `<div class="boot">${esc(e.message)}</div>`; return; }
+    catch (e) { $('#app').innerHTML = `<div class="boot"><div class="boot-card"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"><h2>เปิดพื้นที่พนักงานไม่ได้</h2><p>${esc(e.message)}</p><button type="button" class="btn btn-white" data-retry>ลองใหม่</button><a class="btn" href="/">กลับหน้าแรก</a></div></div>`; return; }
     if (!me.staff) { $('#app').innerHTML = `<div class="boot"><div class="boot-card"><img class="wordmark" src="/assets/logo-white.png" alt="Worlex Group" width="540" height="177"><h2>เฉพาะพนักงาน</h2><p>บัญชีนี้ยังไม่มีตำแหน่งในบริษัท สมัครเป็นพนักงานได้ที่หน้าสมัครงาน</p><a class="btn btn-white" href="/apply">สมัครงาน</a><a class="btn" href="/">กลับหน้าแรก</a></div></div>`; return; }
     layout();
     try { await reloadMembers(); } catch (e) {}

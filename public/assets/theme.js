@@ -11,6 +11,7 @@
     var a = window.navigation && navigation.activation;
     var back = a && a.navigationType === 'traverse' && a.from && a.entry && a.entry.index < a.from.index;
     try { e.viewTransition.types.add(back ? 'back' : 'fwd'); } catch (x) {}
+    var no = function () {}; e.viewTransition.ready.catch(no); e.viewTransition.finished.catch(no);
   });
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }

@@ -179,8 +179,9 @@
   async function storeApi(path) {
     const { data } = await sb.auth.getSession();
     if (!data.session) throw new Error('Not signed in');
-    const res = await fetch(S.STORE_URL + path, { headers: { Authorization: `Bearer ${data.session.access_token}` }, cache: 'no-store' });
+    const res = await fetch(S.STORE_URL + path, { headers: { Authorization: `Bearer ${data.session.access_token}` }, cache: 'no-store' }).catch(() => { throw new Error('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
     const body = await res.json().catch(() => null);
+    if (res.status >= 500) throw new Error('เซิร์ฟเวอร์ขัดข้องชั่วคราว ลองใหม่อีกครั้ง');
     if (!res.ok || body?.success === false) throw new Error(body?.message || `HTTP ${res.status}`);
     return body;
   }
@@ -317,6 +318,13 @@
     addEventListener('pageshow', () => closeSheet(false));
   }
 
+  // A failed load, said plainly, with a way to try again. Returns HTML; the button reloads the page
+  // unless the caller wires [data-retry] itself.
+  function failBox(text = 'โหลดข้อมูลไม่สำเร็จ', sub = 'เซิร์ฟเวอร์ขัดข้องหรืออินเทอร์เน็ตหลุด ลองใหม่อีกครั้ง') {
+    return `<div class="fail-box" role="alert"><b>${esc(text)}</b><span>${esc(sub)}</span><button type="button" class="btn btn-sm" data-retry>ลองใหม่</button></div>`;
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-retry]'); if (b && !b.onclick && !b.dataset.wired) location.reload(); });
+
   // Small notices at the bottom of the screen (company pages). kind: '' | 'ok' | 'err'.
   function toast(text, kind = '') {
     let box = document.querySelector('.toasts');
@@ -332,13 +340,14 @@
     if (!data.session) throw new Error('Not signed in');
     const isForm = body instanceof FormData;
     const res = await fetch(S.STORE_URL + path, { method, headers: { Authorization: `Bearer ${data.session.access_token}`, ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}) },
-      body: body == null ? undefined : isForm ? body : JSON.stringify(body) });
+      body: body == null ? undefined : isForm ? body : JSON.stringify(body) }).catch(() => { throw new Error('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
     const out = await res.json().catch(() => null);
+    if (res.status >= 500) throw new Error('เซิร์ฟเวอร์ขัดข้องชั่วคราว ลองใหม่อีกครั้ง');
     if (!res.ok || out?.success === false) throw new Error(out?.message || `HTTP ${res.status}`);
     return out;
   }
 
-  window.App = { sb, S, $, esc, ICONS, storeApi, storeSend, fillIcons, nextPath, countUp, toast };
+  window.App = { sb, S, $, esc, ICONS, storeApi, storeSend, fillIcons, nextPath, countUp, toast, failBox };
   document.addEventListener('DOMContentLoaded', () => {
     tabbar(); siteNav(); fillIcons(); navState(); navMe(); reveal(); watchStagger(); if (document.querySelector('[data-discord-invite]')) loadSettings();
     const y = $('[data-year]'); if (y) y.textContent = new Date().getFullYear();

@@ -29,6 +29,7 @@
 <meta name="theme-color" content="#0a0a0a">
 <script src="/assets/theme.js"></script>
 <script src="/assets/micro.js" defer></script>
+<script src="/assets/icons.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/style.css">
@@ -186,7 +187,7 @@
       </div>
       <div class="grid-3 reveal">
         <div class="value"><b>ซื้อครั้งเดียว ใช้ตลอด</b><p>ไฟล์ทุกเวอร์ชันอยู่ในคลังของคุณ อัปเดตใหม่ดาวน์โหลดได้ฟรี</p></div>
-        <div class="value"><b>บัญชีเดียวทุกบริการ</b><p>ล็อกอินด้วย Discord หรืออีเมลครั้งเดียว ใช้ได้ทั้งเว็บนี้ ร้านค้า และ ProxVoice</p></div>
+        <div class="value"><b>บัญชีเดียวทุกบริการ</b><p>เข้าสู่ระบบด้วย Discord หรืออีเมลครั้งเดียว ใช้ได้ทั้งเว็บนี้ ร้านค้า และ ProxVoice</p></div>
         <div class="value"><b>จ่ายเงินโปร่งใส</b><p>ตรวจสลิปอัตโนมัติ หนึ่งสลิปใช้ได้ครั้งเดียว มีเลขใบเสร็จอ้างอิงทุกรายการ</p></div>
       </div>
     </div>
@@ -228,14 +229,18 @@
   const count = (id, text) => App.countUp($('#' + id), text);
 
   // Newest products (public, cached by the API).
-  fetch('/api/products?limit=4&sort=new').then(r => r.json()).then(d => {
+  const loadNewest = () => fetch('/api/products?limit=4&sort=new').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
     const items = d.items || [];
     $('#newest').innerHTML = items.length ? items.map(p => `
       <a class="prod" href="/shop?product=${encodeURIComponent(p.id)}">
         <div class="pimg">${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="" loading="lazy">` : ''}</div>
         <div class="pbody"><b>${esc(p.name)}</b><span><span>${esc(p.category || '')}</span><span class="price">${Number(p.price) > 0 ? '฿' + Number(p.price).toLocaleString('th-TH') : 'ฟรี'}</span></span></div>
       </a>`).join('') : '<p class="muted">ยังไม่มีสินค้า</p>';
-  }).catch(() => { $('.products-sec').hidden = true; });
+  }).catch(() => {
+    $('#newest').innerHTML = App.failBox('โหลดสินค้าใหม่ไม่สำเร็จ');
+    const b = $('#newest [data-retry]'); b.dataset.wired = '1'; b.addEventListener('click', () => { b.disabled = true; loadNewest(); });
+  });
+  loadNewest();
 
   const DAY = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
   async function hub() {
@@ -247,7 +252,7 @@
     const pic = m.custom_avatar || m.avatar_url || m.picture;
     const now = new Date(), hr = now.getHours();
     $('#hDate').textContent = `วัน${DAY[now.getDay()]}ที่ ${now.toLocaleDateString('th-TH', { day: 'numeric', month: 'long' })}`;
-    $('#hHello').innerHTML = `${hr < 12 ? 'สวัสดีตอนเช้า' : hr < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'}, <span class="grad-text">${esc(name)}</span>`;
+    $('#hHello').innerHTML = `${hr < 12 ? 'สวัสดีตอนเช้า' : hr < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'}, <span class="accent-text">${esc(name)}</span>`;
     $('#hAvatar').innerHTML = pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : esc(name.slice(0, 1).toUpperCase());
     const [wallet, lib, rc, voice, staff] = await Promise.allSettled([
       storeApi('/api/wallet'), storeApi('/api/user/library'), storeApi('/api/receipts'), storeApi('/api/voice/me'), storeApi('/api/staff/me')
