@@ -1,5 +1,5 @@
-/* Worlex dither: a slow pixel light-wave behind every page, and a dithered wipe when the theme changes.
-   Drawn at low resolution and scaled up with crisp pixels, so it stays cheap. Written for Worlex. */
+/* Worlex background and theme switch: soft shafts of light that sway behind every page, and a dithered
+   pixel wipe when the theme changes. Written for Worlex. */
 (function () {
   if (window.WXDither) return;
   var root = document.documentElement;
@@ -27,32 +27,44 @@
     };
   }
 
-  /* ---------- the background wave ---------- */
-  var bg, bctx, img, W = 0, H = 0, CELL = 6, col, raf = 0, last = 0, t0 = performance.now(), running = false;
+  /* ---------- the background: soft shafts of light swaying like silk ---------- */
+  // Rendered small and stretched smoothly by the browser, so the light stays soft and costs little.
+  // Palettes go from shadow to highlight, in one family of Worlex greens per theme.
+  var PAL = {
+    dark: [[12, 17, 20], [17, 33, 31], [27, 61, 54], [58, 101, 88], [143, 168, 155]],
+    light: [[214, 224, 218], [228, 236, 231], [239, 244, 241], [247, 250, 248], [255, 255, 255]]
+  };
+  var BEAMS = [ // where a shaft sits, how wide, how slanted, how fast it sways
+    [0.16, 0.07, 0.22, 0.11, 0.0], [0.38, 0.12, 0.30, 0.08, 1.7], [0.55, 0.05, 0.18, 0.13, 3.1],
+    [0.71, 0.10, 0.34, 0.07, 4.4], [0.90, 0.06, 0.26, 0.10, 5.6]];
+  var bg, bctx, img, W = 0, H = 0, pal, raf = 0, last = 0, t0 = performance.now(), running = false;
   function size() {
-    CELL = innerWidth < 700 ? 5 : 6;
-    W = Math.ceil(innerWidth / CELL); H = Math.ceil(innerHeight / CELL);
+    W = innerWidth < 700 ? 72 : 144; H = Math.max(40, Math.round(W * innerHeight / innerWidth));
     bg.width = W; bg.height = H; img = bctx.createImageData(W, H);
   }
+  function paletteNow() { return root.dataset.theme === 'light' ? PAL.light : PAL.dark; }
+  function shade(v, o, d) { // v 0..1 along the palette
+    v = v < 0 ? 0 : v > 0.999 ? 0.999 : v;
+    var s = v * (pal.length - 1), i = s | 0, f = s - i, a = pal[i], b = pal[i + 1];
+    d[o] = a[0] + (b[0] - a[0]) * f; d[o + 1] = a[1] + (b[1] - a[1]) * f; d[o + 2] = a[2] + (b[2] - a[2]) * f; d[o + 3] = 255;
+  }
   function frame(now) {
-    var t = (now - t0) / 1000, d = img.data, a = col.a, b = col.b;
-    var alpha = col.light ? 92 : 120; // how strong a lit pixel is
-    var sweep = (t * 0.045) % 1.6 - 0.3; // a soft band of light drifting across, then again
+    var t = (now - t0) / 1000, d = img.data, n = BEAMS.length;
+    var cx = new Float32Array(n);
+    for (var k = 0; k < n; k++) cx[k] = BEAMS[k][0] + 0.06 * Math.sin(t * BEAMS[k][3] + BEAMS[k][4]);
     for (var y = 0; y < H; y++) {
-      var ny = y / H, row = (y & 7) << 3;
-      var floor = Math.pow(ny, 2.4) * 0.55; // a glow rising from the bottom edge, like a horizon
+      var ny = y / H, fall = Math.pow(1 - ny, 0.7); // light enters from the top and thins out going down
       for (var x = 0; x < W; x++) {
-        var nx = x / W;
-        var wave = Math.sin(nx * 6.2 + t * 0.35 + Math.sin(ny * 3.1 - t * 0.21) * 1.4) * 0.5 + 0.5;
-        var crest = 1 - Math.abs(ny - (0.72 + 0.16 * Math.sin(nx * 4.4 - t * 0.28)) ) * 5;
-        var band = nx * 0.8 + ny * 0.35 - sweep; band = Math.exp(-band * band * 26);
-        var v = floor + (crest > 0 ? crest * 0.5 * wave : 0) + band * 0.34 * (0.4 + wave);
-        var o = (y * W + x) << 2;
-        if (v > T[row + (x & 7)]) {
-          var k = nx * 0.7 + ny * 0.3; // brand green to cyan, left to right
-          d[o] = a[0] + (b[0] - a[0]) * k; d[o + 1] = a[1] + (b[1] - a[1]) * k; d[o + 2] = a[2] + (b[2] - a[2]) * k;
-          d[o + 3] = alpha * Math.min(1, v * 1.2);
-        } else d[o + 3] = 0;
+        var nx = x / W, light = 0;
+        for (k = 0; k < n; k++) {
+          var bm = BEAMS[k], dx = nx - cx[k] - (ny - 0.2) * bm[2]; // slanted shafts
+          light += Math.exp(-dx * dx / (bm[1] * bm[1])) * (0.55 + 0.45 * Math.sin(t * 0.23 + k * 1.3));
+        }
+        // folds in a curtain, rippling slowly
+        var fold = Math.sin(nx * 15 + Math.sin(ny * 2.2 + t * 0.31) * 2.1 + t * 0.12) * 0.5 + 0.5;
+        var vx = nx - 0.5, vy = ny - 0.42, vig = 1 - (vx * vx * 1.3 + vy * vy * 1.6);
+        var v = (0.12 + light * 0.62 * fall + fold * 0.1) * vig;
+        shade(v, (y * W + x) << 2, d);
       }
     }
     bctx.putImageData(img, 0, 0);
@@ -60,11 +72,11 @@
   function loop(now) {
     raf = 0;
     if (!running) return;
-    if (now - last > 66) { last = now; frame(now); } // about 15 frames a second is plenty for a slow drift
+    if (now - last > 40) { last = now; frame(now); } // about 25 frames a second; the sway is slow
     raf = requestAnimationFrame(loop);
   }
   function start() {
-    if (still() || document.hidden) { running = false; frame(t0 + 4000); return; }
+    if (still() || document.hidden) { running = false; frame(t0 + 6000); return; }
     running = true; if (!raf) raf = requestAnimationFrame(loop);
   }
   function mountBg() {
@@ -72,13 +84,13 @@
     bg = document.createElement('canvas'); bg.className = 'wx-bg'; bg.setAttribute('aria-hidden', 'true');
     bctx = bg.getContext('2d');
     document.body.prepend(bg); root.classList.add('has-wxbg');
-    col = tokens(); size(); start();
+    col = tokens(); pal = paletteNow(); size(); start();
     var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { size(); frame(performance.now()); }, 120); });
     document.addEventListener('visibilitychange', function () { document.hidden ? (running = false) : start(); });
-    addEventListener('wx-theme', function () { col = tokens(); frame(performance.now()); });
+    addEventListener('wx-theme', function () { col = tokens(); pal = paletteNow(); frame(performance.now()); });
     if (reduce && reduce.addEventListener) reduce.addEventListener('change', start);
   }
-
+  var col;
   /* ---------- the theme wipe ---------- */
   // The new theme's colour floods out from the switch in a dithered ring, the theme flips underneath,
   // then the cover dissolves outward from the same point, revealing the page in its new colours.

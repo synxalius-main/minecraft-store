@@ -68,9 +68,10 @@ html[data-theme="light"] .tt-cloud{opacity:.85;transform:none}
 }
 button[hidden],.wxs[hidden]{display:none!important}
 
-/* ---------- pixel light-wave behind the page + dithered theme wipe (dither.js) ---------- */
-.wx-bg{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges;opacity:.9}
+/* ---------- swaying light behind the page + dithered theme wipe (dither.js) ---------- */
+.wx-bg{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;filter:blur(6px);transform:scale(1.04)}
 html.has-wxbg body{background:transparent}
 html.has-wxbg{background:var(--bg)}
 .wx-wipe{position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483000;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges}
 @media print{.wx-bg,.wx-wipe{display:none}}
+html.has-wxbg .toolbar{background:transparent;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
