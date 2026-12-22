@@ -1,5 +1,5 @@
-/* Worlex background and theme switch: soft shafts of light that sway behind every page, a bundle of fine
-   lines that flows across it and leans toward the pointer, and a dithered pixel wipe when the theme changes.
+/* Worlex background and theme switch: the aurora behind every page (aurora.js; soft shafts of light where
+   that can't run), a bundle of fine lines that leans toward the pointer, and a dithered wipe between themes.
    The colour family and motion are the visitor's choice (Settings), kept in localStorage. Written for Worlex. */
 (function () {
   if (window.WXDither) return;
@@ -61,6 +61,7 @@
     [-0.15, 0.04, -0.30, 0.031, 0.9]];
   var bg, bctx, img, W = 0, H = 0, pal, raf = 0, last = 0, t0 = performance.now(), running = false;
   function size() {
+    if (aur) { aur.size(); return; }
     W = innerWidth < 700 ? 72 : 144; H = Math.max(40, Math.round(W * innerHeight / innerWidth));
     bg.width = W; bg.height = H; img = bctx.createImageData(W, H);
   }
@@ -70,7 +71,13 @@
     var s = v * (pal.length - 1), i = s | 0, f = s - i, a = pal[i], b = pal[i + 1];
     d[o] = a[0] + (b[0] - a[0]) * f; d[o + 1] = a[1] + (b[1] - a[1]) * f; d[o + 2] = a[2] + (b[2] - a[2]) * f; d[o + 3] = 255;
   }
+  var aur = null; // the aurora, when the graphics chip is available
+  function auraNow() {
+    var c = window.WXAura && WXAura.now(); if (!c) return null;
+    return { light: root.dataset.theme === 'light', k: hex(c.k), a: hex(c.a), b: hex(c.b), h: hex(c.h) };
+  }
   function frame(now) {
+    if (aur) { aur.draw(now, !running); return; }
     var t = (now - t0) / 1000, d = img.data, n = BEAMS.length;
     var cx = new Float32Array(n), lean = new Float32Array(n), glow = new Float32Array(n), iw = new Float32Array(n);
     for (var k = 0; k < n; k++) {
@@ -137,9 +144,9 @@
     px += (tx - px) * 0.06; py += (ty - py) * 0.06;
     lctx.clearRect(0, 0, LW, LH);
     lctx.lineWidth = 1;
-    var hi = pal[4], lo = pal[0];
-    var rgb = light ? [Math.max(0, lo[0] - 70), Math.max(0, lo[1] - 70), Math.max(0, lo[2] - 70)] : hi;
-    var base = light ? 0.3 : 0.26, sc = (scrollY0 % 400) * 0.06;
+    var hi = pal[4], lo = pal[0], au = aur && auraNow();
+    var rgb = au ? (light ? au.a.map(function (v) { return Math.round(v * 0.62); }) : au.h) : light ? [Math.max(0, lo[0] - 70), Math.max(0, lo[1] - 70), Math.max(0, lo[2] - 70)] : hi;
+    var base = au ? (light ? 0.26 : 0.15) : light ? 0.3 : 0.26, sc = (scrollY0 % 400) * 0.06;
     var n = LW < 700 ? 14 : 22, gap = LW < 700 ? 6 : 8;
     bundle(t, LW * (0.66 + 0.16 * Math.sin(t * 0.06)), n, gap, LW * 0.07, 0, base, rgb, sc);
     bundle(t, LW * (0.2 + 0.1 * Math.sin(t * 0.05 + 2)), Math.round(n * 0.6), gap * 1.2, LW * 0.05, 2.6, base * 0.6, rgb, -sc);
@@ -164,23 +171,32 @@
   function mountBg() {
     if (bg || !document.body) return;
     bg = document.createElement('canvas'); bg.className = 'wx-bg'; bg.setAttribute('aria-hidden', 'true');
-    bctx = bg.getContext('2d');
+    var au = window.WXAurora && auraNow(); aur = au ? WXAurora.make(bg) : null;
+    if (aur) { aur.colours(au, true); bg.classList.add('gl'); }
+    else { bg = document.createElement('canvas'); bg.className = 'wx-bg'; bg.setAttribute('aria-hidden', 'true'); bctx = bg.getContext('2d'); }
     ln = document.createElement('canvas'); ln.className = 'wx-lines'; ln.setAttribute('aria-hidden', 'true');
     lctx = ln.getContext('2d');
     document.body.prepend(ln); document.body.prepend(bg); root.classList.add('has-wxbg');
     col = tokens(); pal = paletteNow(); size(); lsize(); start();
     var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { size(); lsize(); redraw(); }, 120); });
     document.addEventListener('visibilitychange', function () { document.hidden ? (running = false) : start(); });
-    addEventListener('wx-theme', function () { col = tokens(); pal = paletteNow(); redraw(); });
-    addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') { tx = e.clientX / innerWidth; ty = e.clientY / innerHeight; } }, { passive: true });
-    addEventListener('pointerdown', function (e) { tx = e.clientX / innerWidth; ty = e.clientY / innerHeight; }, { passive: true });
+    addEventListener('wx-theme', function () { col = tokens(); pal = paletteNow(); if (aur) aur.colours(auraNow()); redraw(); });
+    addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') { tx = e.clientX / innerWidth; ty = e.clientY / innerHeight; if (aur) aur.point(e.clientX, e.clientY); } }, { passive: true });
+    addEventListener('pointerdown', function (e) {
+      tx = e.clientX / innerWidth; ty = e.clientY / innerHeight;
+      if (aur && running && e.target.closest && e.target.closest('a,button,label,summary,[role=button]')) aur.ring(e.clientX, e.clientY);
+    }, { passive: true, capture: true });
     addEventListener('scroll', function () { scrollY0 = window.scrollY || 0; }, { passive: true, capture: true });
     addEventListener('storage', function (e) { if (e.key === PKEY || e.key === MKEY) apply(); });
     if (reduce && reduce.addEventListener) reduce.addEventListener('change', start);
   }
-  function redraw() { var n = running ? performance.now() : t0 + 6000; frame(n); lines(n); }
+  function redraw() { var n = running ? performance.now() : t0 + 6000; if (!running && aur) aur.colours(auraNow(), true); frame(n); lines(n); }
   // Settings changed (here or in another tab): new colours, motion on or off.
-  function apply() { pal = paletteNow(); if (bg) { redraw(); start(); } }
+  function apply() {
+    if (window.WXAura) WXAura.paint();
+    pal = paletteNow(); col = tokens();
+    if (bg) { if (aur) aur.colours(auraNow()); redraw(); start(); }
+  }
   function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} apply(); }
   var col;
   /* ---------- the theme wipe ---------- */

@@ -70,6 +70,7 @@ button[hidden],.wxs[hidden]{display:none!important}
 
 /* ---------- swaying light behind the page + dithered theme wipe (dither.js) ---------- */
 .wx-bg{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;filter:blur(6px);transform:scale(1.04)}
+.wx-bg.gl{filter:none;transform:none}
 .wx-lines{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none}
 html.has-wxbg body{background:transparent}
 html.has-wxbg{background:var(--bg)}

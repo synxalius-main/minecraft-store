@@ -20,8 +20,11 @@
     var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/assets/ui.css'; document.head.appendChild(css);
   }
   // The pixel light-wave background and the dithered theme wipe.
+  if (!document.querySelector('script[src^="/assets/aurora.js"]')) {
+    var aj = document.createElement('script'); aj.src = '/assets/aurora.js'; aj.async = false; document.head.appendChild(aj);
+  }
   if (!document.querySelector('script[src^="/assets/dither.js"]')) {
-    var dj = document.createElement('script'); dj.src = '/assets/dither.js'; dj.defer = true; document.head.appendChild(dj);
+    var dj = document.createElement('script'); dj.src = '/assets/dither.js'; dj.async = false; document.head.appendChild(dj);
   }
   // Background music (off unless turned on in Settings).
   if (!document.querySelector('script[src^="/assets/music.js"]')) {
@@ -30,8 +33,30 @@
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function current() { var s = saved(); return s === 'light' || s === 'dark' ? s : (mq && mq.matches ? 'light' : 'dark'); }
+  // Each colour family gives the page its light (a, b, the bright h, over the ground k) and its accents,
+  // so the background, buttons and bars always share one set of colours. acc/ink: accent and the text on it.
+  var AURA = {
+    pine: { dark: { k: '#04100e', a: '#12e89a', b: '#12a9cf', h: '#c4ffe6', acc: '#3deba6', acc2: '#4fd0ea' }, light: { k: '#f4f7f6', a: '#58d6a6', b: '#5cbfe0', h: '#e6f0fb', acc: '#0b7550', acc2: '#0a6c84' } },
+    matcha: { dark: { k: '#090f05', a: '#8ddb25', b: '#1fc48a', h: '#efffc4', acc: '#a5e34a', acc2: '#54dca8' }, light: { k: '#f6f7f1', a: '#aad85c', b: '#5fcfa3', h: '#f4f3dc', acc: '#47700f', acc2: '#0c7554' } },
+    fjord: { dark: { k: '#040a17', a: '#1f9dff', b: '#4153ff', h: '#c5e6ff', acc: '#6cbcff', acc2: '#98a4ff' }, light: { k: '#f4f6fa', a: '#69b5f7', b: '#8a94fb', h: '#eee9fb', acc: '#1b5fba', acc2: '#4d50cc' } },
+    iris: { dark: { k: '#0c0616', a: '#9654ff', b: '#ff4fae', h: '#f3dcff', acc: '#c3a0ff', acc2: '#ff93cd' }, light: { k: '#f7f5fa', a: '#b490fa', b: '#fa94c8', h: '#e9e6fd', acc: '#6a3cc6', acc2: '#a92a78' } },
+    bordeaux: { dark: { k: '#15050a', a: '#ff3560', b: '#ff7a35', h: '#ffd9d2', acc: '#ff8ba2', acc2: '#ffab78' }, light: { k: '#faf5f5', a: '#f98a9f', b: '#fbb183', h: '#fbe8ee', acc: '#b02448', acc2: '#a04410' } },
+    amber: { dark: { k: '#140a02', a: '#ffa01f', b: '#ff5320', h: '#fff0bd', acc: '#ffbe55', acc2: '#ff9468' }, light: { k: '#faf7f2', a: '#fbc067', b: '#fa9a76', h: '#fdf0d8', acc: '#8a4f00', acc2: '#a93a12' } },
+    sand: { dark: { k: '#110c08', a: '#dfb072', b: '#c27a72', h: '#fff0d9', acc: '#efcb98', acc2: '#e3a99c' }, light: { k: '#f9f7f3', a: '#e3c394', b: '#e0aaa0', h: '#f6eee2', acc: '#785425', acc2: '#934636' } },
+    slate: { dark: { k: '#07090d', a: '#7f95bd', b: '#5b6cb0', h: '#e6eeff', acc: '#c0cfe8', acc2: '#a5b4e6' }, light: { k: '#f5f6f8', a: '#a9b8d2', b: '#a5b0dd', h: '#ebeef8', acc: '#43506a', acc2: '#48579b' } }
+  };
+  function store(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function aura() { return (AURA[store('wx-bg')] || AURA.pine)[root.dataset.theme === 'light' ? 'light' : 'dark']; }
+  function paintAura() {
+    var c = aura(), s = root.style, light = root.dataset.theme === 'light';
+    s.setProperty('--aura-a', c.a); s.setProperty('--aura-b', c.b); s.setProperty('--aura-h', c.h); s.setProperty('--aura-k', c.k);
+    s.setProperty('--accent', c.acc); s.setProperty('--accent-2', c.acc2); s.setProperty('--accent-ink', light ? '#ffffff' : '#07130f');
+    root.classList.toggle('wx-still', store('wx-motion') === 'off');
+  }
+  window.WXAura = { all: AURA, now: aura, paint: paintAura };
   function apply(t) {
     root.dataset.theme = t;
+    paintAura();
     var bg = t === 'light' ? '#f5f5f3' : '#0a0a0a';
     document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute('content', bg); });
     document.querySelectorAll('.theme-toggle').forEach(paint);

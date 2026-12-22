@@ -30,14 +30,16 @@
           '<div class="wxp-seg" role="radiogroup" aria-label="โหมด">' +
             '<button type="button" role="radio" data-mode="dark" aria-checked="' + !light + '">มืด</button>' +
             '<button type="button" role="radio" data-mode="light" aria-checked="' + light + '">สว่าง</button></div></div>' +
-        (D ? '<div class="wxp-row wxp-col"><div><b>สีพื้นหลัง</b><small>แสงและเส้นที่เคลื่อนไหวด้านหลังทุกหน้า</small></div>' +
-          '<div class="wxp-pals" role="radiogroup" aria-label="สีพื้นหลัง">' + D.palettes.map(function (p) {
-            var c = p.dark; // the deep colours tell the families apart in both modes
+        (D ? '<div class="wxp-row wxp-col"><div><b>ชุดสี</b><small>เปลี่ยนสีแสงด้านหลัง ปุ่ม และแถบเมนูทุกหน้า</small></div>' +
+          '<div class="wxp-pals" role="radiogroup" aria-label="ชุดสี">' + D.palettes.map(function (p) {
+            var c = p.dark, u = window.WXAura && WXAura.all[p.id].dark; // the deep colours tell the families apart in both modes
+            var bgd = u ? 'radial-gradient(90% 120% at 20% 110%,' + u.a + ',transparent 70%),radial-gradient(90% 120% at 85% 105%,' + u.b + ',transparent 70%),' + u.k
+              : 'linear-gradient(115deg,' + rgb(c[1]) + ' 0%,' + rgb(c[3]) + ' 45%,' + rgb(c[4]) + ' 62%,' + rgb(c[2]) + ' 100%)';
             return '<button type="button" role="radio" class="wxp-pal" data-pal="' + p.id + '" aria-checked="' + (D.palette() === p.id) + '">' +
-              '<span class="wxp-chip" style="background:linear-gradient(115deg,' + rgb(c[1]) + ' 0%,' + rgb(c[3]) + ' 45%,' + rgb(c[4]) + ' 62%,' + rgb(c[2]) + ' 100%)"><i></i></span>' +
+              '<span class="wxp-chip" style="background:' + bgd + '"><i></i></span>' +
               '<span>' + p.th + '</span></button>';
           }).join('') + '</div></div>' +
-        '<label class="wxp-row wxp-tog"><div><b>พื้นหลังเคลื่อนไหว</b><small>ปิดไว้ถ้าเครื่องช้าหรืออยากให้นิ่ง</small></div>' +
+        '<label class="wxp-row wxp-tog"><div><b>ภาพเคลื่อนไหว</b><small>ปิดไว้ถ้าเครื่องช้าหรืออยากให้นิ่ง</small></div>' +
           '<input type="checkbox" id="wxpMotion"' + (D.motion() ? ' checked' : '') + '>' + sw() + '</label>' : '') +
       '</section>' +
       (M && M.supported ? '<section class="wxp-sec wxp-sound"><h3>เสียง</h3>' +

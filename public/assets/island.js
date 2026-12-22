@@ -4,24 +4,24 @@
 // display:none there and this script only restyles it.
 (function () {
   const CSS = `
-.tabbar.island{left:50%!important;right:auto!important;bottom:calc(12px + env(safe-area-inset-bottom))!important;top:auto!important;
+.tabbar.island{--isl:color-mix(in srgb,var(--aura-a,#3ee58f) 70%,#fff);left:50%!important;right:auto!important;bottom:calc(12px + env(safe-area-inset-bottom))!important;top:auto!important;
   padding:0!important;border:1px solid rgba(255,255,255,.09)!important;border-radius:26px;background:#0b0c0d!important;color:#fff;
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important;overflow:hidden;transform:translateX(-50%);z-index:90!important;
   box-shadow:0 14px 40px -10px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.25);grid-auto-flow:initial!important;grid-auto-columns:initial!important}
 .tabbar.island.ready{transition:width .5s cubic-bezier(.32,1.35,.45,1),height .5s cubic-bezier(.32,1.35,.45,1),border-radius .5s cubic-bezier(.32,1.35,.45,1),box-shadow .3s}
 .tabbar.island.ready:not(.open){transition-duration:.38s;transition-timing-function:cubic-bezier(.3,1.2,.5,1)}
-.tabbar.island.open{border-radius:30px;box-shadow:0 22px 60px -12px rgba(0,0,0,.65),0 0 0 1px rgba(62,229,143,.14)}
+.tabbar.island.open{border-radius:30px;box-shadow:0 22px 60px -12px rgba(0,0,0,.65),0 0 0 1px color-mix(in srgb,var(--isl) 30%,transparent)}
 .tabbar.island.press{transform:translateX(-50%) scale(.96);transition:transform .12s}
 .tabbar.island .isl-peek{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:none;border:0;padding:0;margin:0;color:#fff;
   font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity .2s,filter .2s}
 .tabbar.island .isl-peek::before{display:none!important}
 .isl-peek-in{display:inline-flex;align-items:center;gap:9px;padding:0 16px 0 18px;white-space:nowrap;font-size:.86rem;font-weight:600;letter-spacing:.01em}
-.isl-peek-in svg{width:20px;height:20px;color:#3ee58f;flex:none}
+.isl-peek-in svg{width:20px;height:20px;color:var(--isl);flex:none}
 .isl-peek-in .isl-more{display:inline-flex;gap:3px;margin-left:4px}
 .isl-peek-in .isl-more i{width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.45)}
-.isl-peek-in .isl-cnt{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#3ee58f;color:#04150c;font-size:.66rem;font-weight:800;display:grid;place-items:center}
-.isl-peek-in .isl-live{width:7px;height:7px;border-radius:50%;background:#3ee58f;box-shadow:0 0 0 0 rgba(62,229,143,.6);animation:islPulse 2s infinite}
-@keyframes islPulse{70%{box-shadow:0 0 0 7px rgba(62,229,143,0)}100%{box-shadow:0 0 0 0 rgba(62,229,143,0)}}
+.isl-peek-in .isl-cnt{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--isl);color:#07130f;font-size:.66rem;font-weight:800;display:grid;place-items:center}
+.isl-peek-in .isl-live{width:7px;height:7px;border-radius:50%;background:var(--isl);box-shadow:0 0 0 0 color-mix(in srgb,var(--isl) 60%,transparent);animation:islPulse 2s infinite}
+@keyframes islPulse{70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
 .tabbar.island.open .isl-peek{opacity:0;filter:blur(6px);pointer-events:none}
 .tabbar.island .isl-items{position:absolute;left:0;top:0;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:10px;box-sizing:border-box}
 .tabbar.island:not(.open) .isl-items{pointer-events:none}
@@ -33,8 +33,8 @@
 .tabbar.island .isl-items svg{width:22px;height:22px}
 .tabbar.island.open .isl-items > *{opacity:1;transform:none;filter:none;transition-delay:calc(var(--k,0) * 28ms + 90ms)}
 .tabbar.island .isl-items > :active{background:rgba(255,255,255,.08)}
-.tabbar.island .isl-items > [aria-current],.tabbar.island .isl-items > .active{color:#3ee58f!important;background:rgba(62,229,143,.12)}
-.tabbar.island .tab-badge{top:6px!important;border-radius:9px!important;background:#3ee58f!important;color:#04150c!important}
+.tabbar.island .isl-items > [aria-current],.tabbar.island .isl-items > .active{color:var(--isl)!important;background:color-mix(in srgb,var(--isl) 16%,transparent)}
+.tabbar.island .tab-badge{top:6px!important;border-radius:9px!important;background:var(--isl)!important;color:#07130f!important}
 .isl-scrim{position:fixed;inset:0;z-index:89;background:rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .3s;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
 .isl-scrim.on{opacity:1;pointer-events:auto}
 @media (prefers-reduced-motion:reduce){.tabbar.island.ready,.tabbar.island .isl-items > *{transition-duration:.01s!important;transition-delay:0s!important}.isl-live{animation:none!important}}

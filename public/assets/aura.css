@@ -1,0 +1,195 @@
+/* =====================================================================
+   Worlex aura: colour and movement for every control, last in the cascade.
+   All colours come from the family the visitor picked (theme.js sets --aura-*):
+     --aura-a / --aura-b  the two lights     --aura-h  the bright one
+   Buttons: main ones are filled with flowing light; the rest are glass lit from
+   below by a light that drifts. Bars carry the same light along their edge.
+   Icons sit on small coloured orbs. "ภาพเคลื่อนไหว" off (html.wx-still) and the
+   device's reduced-motion setting stop the movement and keep the colour.
+   ===================================================================== */
+:root{
+  --orb-1:#8debca; --orb-2:#a4cff5; --orb-3:#f3dc9c; --orb-4:#d2b8f5; --orb-5:#f7b4bd; --orb-ink:#10201c;
+  --flow:linear-gradient(100deg,var(--accent),var(--accent-2) 34%,color-mix(in srgb,var(--accent) 72%,#fff) 52%,var(--accent-2) 70%,var(--accent));
+  --leak:color-mix(in srgb,var(--aura-a,#12e89a) 46%,transparent);
+  --leak-2:color-mix(in srgb,var(--aura-b,#12a9cf) 42%,transparent);
+  --rim:color-mix(in srgb,var(--aura-a,#12e89a) 34%,rgba(255,255,255,.12));
+}
+html[data-theme="light"]{
+  --orb-1:#a9ecd3; --orb-2:#b9dafa; --orb-3:#f8e4a8; --orb-4:#dccaf9; --orb-5:#fac7ce;
+  --flow:linear-gradient(100deg,var(--accent),var(--accent-2) 36%,color-mix(in srgb,var(--accent) 88%,#fff) 52%,var(--accent-2) 68%,var(--accent));
+  --leak:color-mix(in srgb,var(--aura-a,#58d6a6) 50%,transparent);
+  --leak-2:color-mix(in srgb,var(--aura-b,#5cbfe0) 46%,transparent);
+  --rim:color-mix(in srgb,var(--aura-a,#58d6a6) 48%,rgba(0,0,0,.08));
+}
+@keyframes auFlow{to{background-position:-200% 0}}
+@keyframes auDrift{from{background-position:0% 100%,100% 100%}to{background-position:100% 100%,0% 100%}}
+@keyframes auBob{50%{transform:translateY(-2px)}}
+@keyframes auRing{from{box-shadow:0 0 0 0 color-mix(in srgb,var(--aura-a) 65%,transparent)}to{box-shadow:0 0 0 16px transparent}}
+
+/* small print sits on moving light now, so it is a step stronger */
+html{--muted:#b4bfca;--dim:#94a1ae}
+html[data-theme="light"]{--muted:#44505d;--dim:#5f6b78}
+html .sec-title,html .marketplace-count{color:var(--text);opacity:.86}
+html .chip:not(.active):not([aria-pressed="true"]),html .tag-chip{color:var(--text)}
+
+/* ---------- panels let the light through ---------- */
+:root{--tile:color-mix(in srgb,#141a20 74%,transparent);--card-line:color-mix(in srgb,var(--aura-a,#12e89a) 16%,rgba(255,255,255,.07))}
+html[data-theme="light"]{--tile:rgba(255,255,255,.8);--card-line:color-mix(in srgb,var(--aura-a,#58d6a6) 34%,rgba(0,0,0,.05))}
+html .ws-nav{background:color-mix(in srgb,var(--bg) 62%,transparent)}
+html .page-head{background:transparent}
+
+/* ---------- main buttons: flowing light ---------- */
+html .btn-white,html .btn-primary,html .btn-hero-primary,html .add-btn.btn-primary,html .work .wc-btn,html .wx-push .wx-yes,html .act.primary,html .chip.active,html .chip[aria-pressed="true"]{
+  background:var(--flow) 0 0/200% 100%;color:var(--accent-ink);border-color:transparent;animation:auFlow 9s linear infinite}
+html .btn-white:hover,html .btn-primary:hover:not(:disabled),html .btn-hero-primary:hover,html .act.primary:hover{background:var(--flow) 0 0/200% 100%;animation-duration:3.5s}
+html .btn-white,html .btn-primary,html .btn-hero-primary,html .chip.active{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 -8px 14px -8px rgba(255,255,255,.35),0 8px 24px -10px var(--aura-a)!important}
+html .btn-white:not(:disabled):hover,html .btn-primary:hover:not(:disabled),html .btn-hero-primary:hover{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -8px 14px -8px rgba(255,255,255,.5),0 10px 34px -8px var(--aura-a),0 4px 18px -6px var(--aura-b)!important}
+html .act.primary{box-shadow:0 14px 34px -18px var(--aura-a)}
+
+/* ---------- every other button: glass lit from below ---------- */
+html .btn:not(.btn-white):not(.btn-primary):not(.btn-danger):not(.btn-discord):not(.btn-del),
+html .btn-ghost,html .btn-edit,html .btn-hero-secondary,html .icon-round,html .auth-btn,html .cart-btn,html .wallet-pill,html #langToggle,html .hide-intro,
+html .nav-me > button,html .nav-links .nav-burger,html .user-btn,html .chip:not(.active):not([aria-pressed="true"]),html .tag-chip,html .fav-btn,html .pay-option,html .om-ctl button,
+html .icon-btn,html .link-btn.pill,html .sort-select,html .fc-x,html .search-clear{
+  background-color:var(--mat,var(--gl));
+  background-image:radial-gradient(60% 90% at 50% 100%,var(--leak),transparent 72%),radial-gradient(60% 90% at 50% 100%,var(--leak-2),transparent 72%);
+  background-size:170% 100%,170% 100%;background-repeat:no-repeat;background-position:0% 100%,100% 100%;border-color:var(--rim);
+  animation:auDrift 7s ease-in-out infinite alternate}
+html .sort-select{animation:none}
+html .btn:not(.btn-white):not(.btn-primary):not(.btn-danger):not(.btn-discord):not(.btn-del):not(:disabled):hover,
+html .btn-ghost:hover:not(:disabled),html .btn-edit:hover,html .btn-hero-secondary:hover,html .icon-round:hover,html .auth-btn:hover,html .cart-btn:hover,html .wallet-pill:hover,html #langToggle:hover,
+html .nav-me > button:hover,html .chip:not(.active):hover,html .tag-chip:hover,html .icon-btn:hover,html .icon-btn.on,html .pay-option:hover{
+  background-color:var(--mat-hover,var(--gl-hover));border-color:color-mix(in srgb,var(--aura-a) 70%,transparent);animation-duration:2.2s;
+  box-shadow:inset 0 -6px 14px -6px var(--leak),0 8px 26px -12px var(--aura-a)}
+html .icon-btn{border-radius:var(--pill)}
+html .btn-danger,html .btn-del{background-image:linear-gradient(100deg,transparent 20%,rgba(255,190,150,.32) 45%,transparent 70%);background-size:200% 100%;animation:auFlow 9s linear infinite}
+html .btn.btn-discord{background:linear-gradient(100deg,#5865f2,#7a5cf5 35%,#4a8bf0 65%,#5865f2) 0 0/200% 100%;animation:auFlow 9s linear infinite}
+html .link-btn,html .link{text-decoration-color:var(--aura-a)}
+/* pressing: a ring of light leaves the button (and crosses the background, aurora.js) */
+html :is(.btn,.chip,.icon-btn,.icon-round,.auth-btn,.cart-btn,.wallet-pill,.fav-btn,.act):not(:disabled):active{animation:auRing .5s ease-out}
+/* delayed until the arrival animations are over: these pieces rise in first */
+html .actions-grid > .act.primary{animation:wxUp .5s cubic-bezier(.2,.7,.2,1) both,auFlow 9s linear infinite}
+html :is(button,.btn):disabled{animation-play-state:paused}
+
+/* ---------- bars: light along the edge ---------- */
+html header.nav.nav-pro::after,html .ws-top::after,html body > header:not(.nav)::after{
+  content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;pointer-events:none;z-index:1;
+  background:linear-gradient(90deg,transparent,var(--aura-a) 18%,var(--aura-b) 42%,transparent 58%,var(--aura-a) 74%,var(--aura-b) 90%,transparent) 0 0/200% 100%;opacity:.8;
+  animation:auFlow 12s linear infinite}
+html header.nav.nav-pro.scrolled::after{opacity:0}
+html .ws-top,html body > header:not(.nav),html .subnav{
+  background-color:color-mix(in srgb,var(--bg) 62%,transparent);
+  background-image:radial-gradient(40% 130% at 50% 130%,var(--leak),transparent 75%),radial-gradient(40% 130% at 50% 130%,var(--leak-2),transparent 75%);
+  background-size:170% 100%,170% 100%;background-repeat:no-repeat;animation:auDrift 14s ease-in-out infinite alternate}
+html header.nav.nav-pro::before{
+  background-color:color-mix(in srgb,var(--bg) 62%,transparent);
+  background-image:radial-gradient(40% 130% at 50% 130%,var(--leak),transparent 75%),radial-gradient(40% 130% at 50% 130%,var(--leak-2),transparent 75%);
+  background-size:170% 100%,170% 100%;background-repeat:no-repeat;animation:auDrift 14s ease-in-out infinite alternate}
+html header.nav.nav-pro.scrolled::before{border-color:var(--rim)}
+
+/* links in the bars: the current page is lit */
+html .nav-links a[aria-current="page"]:not(.btn):not(.mega-item),html nav.site-links a[aria-current]{
+  background:radial-gradient(70% 90% at 50% 110%,var(--leak),transparent 75%),var(--mat,var(--gl-hover));box-shadow:inset 0 0 0 1px var(--rim)}
+html .store-tabs button.active::after{background:linear-gradient(90deg,var(--aura-a),var(--aura-b),var(--aura-a)) 0 0/200% 100%!important;animation:auFlow 4s linear infinite;box-shadow:0 0 12px var(--aura-a)}
+
+/* switches between views */
+html .seg,html .wxp-seg{background:color-mix(in srgb,var(--text) 7%,transparent);box-shadow:inset 0 0 0 1px var(--rim)}
+html .seg button.on,html .wxp-seg button[aria-checked="true"],html .tabs button.active{background:var(--flow) 0 0/200% 100%;color:var(--accent-ink);animation:auFlow 9s linear infinite;box-shadow:0 4px 16px -6px var(--aura-a)}
+
+/* search and fields: the light gathers when you type */
+html :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),textarea,select):focus{
+  border-color:var(--aura-a)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--aura-a) 26%,transparent),0 8px 30px -12px var(--aura-b)!important;outline:none}
+html .search input{border-color:var(--rim);background-color:var(--tile)}
+html .wxp-tog input:checked + .wxp-sw{background:var(--flow) 0 0/200% 100%;animation:auFlow 7s linear infinite}
+
+/* phones: the floating bar glows from its foot */
+.tabbar.island{border-color:color-mix(in srgb,var(--aura-a) 45%,rgba(255,255,255,.12))!important;box-shadow:0 14px 40px -12px rgba(0,0,0,.6),0 6px 30px -8px var(--aura-a)!important}
+.tabbar.island::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background-image:radial-gradient(55% 80% at 50% 115%,color-mix(in srgb,var(--aura-a) 70%,transparent),transparent 75%),radial-gradient(55% 80% at 50% 115%,color-mix(in srgb,var(--aura-b) 70%,transparent),transparent 75%);
+  background-size:170% 100%,170% 100%;background-repeat:no-repeat;animation:auDrift 5s ease-in-out infinite alternate}
+.tabbar.island > *{z-index:1}
+
+/* ---------- icons on coloured orbs ---------- */
+html .act .ico,html .work-ic,html .work-quick a > span[data-icon],html .hub-stat small svg,html .stat-tile .card-k .ic{
+  --o:var(--orb-1);background:radial-gradient(circle at 34% 26%,rgba(255,255,255,.85),transparent 42%),var(--o);color:var(--orb-ink);border:0;border-radius:50%;
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--o) 24%,transparent),0 6px 18px -6px var(--o)}
+html .act .ico svg,html .work-ic svg,html .work-quick a svg{color:var(--orb-ink)}
+html .work-quick a > span[data-icon]{display:grid;place-items:center;width:36px;height:36px;animation:auBob 4.5s ease-in-out infinite}
+html .work-quick a > span[data-icon] svg{width:19px;height:19px}
+html .hub-stat small svg,html .stat-tile .card-k .ic{width:26px;height:26px;padding:5px;box-sizing:border-box}
+html :is(.act,.hub-stat,.work-quick a,.stat-tile):nth-child(5n+2) :is(.ico,span[data-icon],small svg,.card-k .ic){--o:var(--orb-2);animation-delay:-.9s}
+html :is(.act,.hub-stat,.work-quick a,.stat-tile):nth-child(5n+3) :is(.ico,span[data-icon],small svg,.card-k .ic){--o:var(--orb-3);animation-delay:-1.8s}
+html :is(.act,.hub-stat,.work-quick a,.stat-tile):nth-child(5n+4) :is(.ico,span[data-icon],small svg,.card-k .ic){--o:var(--orb-4);animation-delay:-2.7s}
+html :is(.act,.hub-stat,.work-quick a,.stat-tile):nth-child(5n+5) :is(.ico,span[data-icon],small svg,.card-k .ic){--o:var(--orb-5);animation-delay:-3.6s}
+
+/* the staff menu: each line has its own colour; the current one is lit */
+html .nav-scroll .nav-item > .ic{color:color-mix(in srgb,var(--o,var(--orb-1)) 88%,var(--text))}
+html[data-theme="light"] .nav-scroll .nav-item > .ic{color:color-mix(in srgb,var(--o,var(--orb-1)) 48%,#23404a)}
+html .nav-item:nth-child(5n+2){--o:var(--orb-2)}html .nav-item:nth-child(5n+3){--o:var(--orb-3)}html .nav-item:nth-child(5n+4){--o:var(--orb-4)}html .nav-item:nth-child(5n+5){--o:var(--orb-5)}
+html .nav-item > .ic{transition:transform .35s var(--spring)}
+html .nav-item:hover > .ic{transform:scale(1.18) rotate(-6deg)}
+html .nav-item.active{background-color:color-mix(in srgb,var(--aura-a) 12%,transparent);
+  background-image:radial-gradient(60% 130% at 50% 120%,var(--leak),transparent 75%),radial-gradient(60% 130% at 50% 120%,var(--leak-2),transparent 75%);
+  background-size:170% 100%,170% 100%;background-repeat:no-repeat;animation:auDrift 6s ease-in-out infinite alternate;box-shadow:inset 0 0 0 1px var(--rim)}
+
+/* ---------- cards: film light, bright at the top corner, deep at the foot ---------- */
+html :is(.hub-stat,.act:not(.primary),.prod,.stat,.seat,.box,.srvm){background-color:var(--tile);border-color:var(--card-line)}
+html :is(.hub-stat,.act:not(.primary),.stat-tile){background-image:radial-gradient(85% 120% at 0% 0%,color-mix(in srgb,var(--o,var(--orb-1)) 22%,transparent),transparent 70%)}
+html :is(.hub-stat,.act,.stat-tile):nth-child(5n+2){--o:var(--orb-2)}html :is(.hub-stat,.act,.stat-tile):nth-child(5n+3){--o:var(--orb-3)}
+html :is(.hub-stat,.act,.stat-tile):nth-child(5n+4){--o:var(--orb-4)}html :is(.hub-stat,.act,.stat-tile):nth-child(5n+5){--o:var(--orb-5)}
+html :is(.hub-stat,.act:not(.primary),.prod,.card):hover{border-color:color-mix(in srgb,var(--aura-a) 60%,transparent);box-shadow:0 18px 44px -22px var(--aura-a),0 10px 30px -20px var(--aura-b)}
+html #productsGrid > .card,html #libraryGrid > .card{background-color:var(--tile);border-color:var(--card-line)}
+
+/* products without a picture yet get a film gradient of their own */
+html .thumb:not(:has(img)),html .prod .pimg:not(:has(img)):not(.skel){--f1:#f6e9f4;--f2:#e477ad;--f3:#3d55b5;--f4:#0b1024;
+  background:radial-gradient(70% 80% at 12% 52%,var(--f2),transparent 72%),radial-gradient(75% 85% at 92% 50%,var(--f3),transparent 74%),linear-gradient(180deg,var(--f1) 8%,color-mix(in srgb,var(--f1) 40%,var(--f4)) 52%,var(--f4) 92%);
+  background-size:150% 130%,150% 130%,100% 100%;animation:auFilm 14s ease-in-out infinite alternate}
+@keyframes auFilm{from{background-position:0% 40%,100% 60%,0 0}to{background-position:60% 70%,30% 20%,0 0}}
+html .card:nth-child(5n+2) .thumb,html .prod:nth-child(5n+2) .pimg{--f1:#fdebc4;--f2:#f18a55;--f3:#5c3f78;--f4:#171122}
+html .card:nth-child(5n+3) .thumb,html .prod:nth-child(5n+3) .pimg{--f1:#d9f0ee;--f2:#5cb8c4;--f3:#1f4f8f;--f4:#071420}
+html .card:nth-child(5n+4) .thumb,html .prod:nth-child(5n+4) .pimg{--f1:#f7dfb9;--f2:#d8483a;--f3:#1f6a55;--f4:#120b0a}
+html .card:nth-child(5n+5) .thumb,html .prod:nth-child(5n+5) .pimg{--f1:#eef3ea;--f2:#7cc98a;--f3:#2b7a86;--f4:#081512}
+html .thumb:not(:has(img))::before{display:none}
+html .thumb .fallback{color:#fff;opacity:.9}
+
+/* the working-time panel and the page heading */
+html .work{background:radial-gradient(70% 90% at 0% 100%,var(--leak),transparent 72%),radial-gradient(70% 90% at 100% 100%,var(--leak-2),transparent 72%),var(--tile);
+  background-size:150% 100%,150% 100%,100% 100%;background-repeat:no-repeat;animation:auPanel 11s ease-in-out infinite alternate;border-color:var(--rim)}
+@keyframes auPanel{from{background-position:0% 100%,100% 100%,0 0}to{background-position:70% 100%,30% 100%,0 0}}
+html .work-quick a{background-color:color-mix(in srgb,var(--tile) 80%,transparent)}
+html .badge,html .q-badge,html .cart-count{box-shadow:0 0 12px -2px var(--aura-a)}
+html ::selection{background:color-mix(in srgb,var(--aura-a) 40%,transparent)}
+html{scrollbar-color:color-mix(in srgb,var(--aura-a) 55%,transparent) transparent}
+
+/* windows, menus and the org map carry the light too */
+html .modal-box,html .sheet-card,html .modal > *:first-child:last-child,html .nm-menu,html .dd-menu,html .auth-panel,html .drawer{
+  background-image:radial-gradient(70% 60% at 0% 0%,color-mix(in srgb,var(--aura-a) 17%,transparent),transparent 70%),radial-gradient(70% 60% at 100% 100%,color-mix(in srgb,var(--aura-b) 19%,transparent),transparent 70%);
+  border-color:var(--rim)}
+html .org-map,html .dept-card,html .exec-block{background-color:var(--tile)}
+html .gallery:has(.g-empty){background:radial-gradient(70% 80% at 12% 52%,#e477ad,transparent 72%),radial-gradient(75% 85% at 92% 50%,#3d55b5,transparent 74%),linear-gradient(180deg,#f6e9f4 8%,#80799a 52%,#0b1024 92%);
+  background-size:150% 130%,150% 130%,100% 100%;animation:auFilm 14s ease-in-out infinite alternate}
+html .gallery .g-empty{color:#fff;opacity:.85}
+
+/* sign-in page */
+html .auth.frame{background:radial-gradient(70% 70% at 0% 100%,var(--leak),transparent 70%),radial-gradient(70% 70% at 100% 100%,var(--leak-2),transparent 70%),color-mix(in srgb,var(--panel) 80%,transparent);border-color:var(--rim)}
+html .auth-form,html .auth-art{background:transparent}
+html .auth-back{border-color:var(--rim)}
+
+/* welcome page */
+html .w-enter{background:var(--flow) 0 0/200% 100%;color:var(--accent-ink);border-radius:var(--pill);animation:up .8s .85s ease both,auFlow 9s linear infinite;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 14px 40px -12px var(--aura-a),0 6px 22px -8px var(--aura-b)}
+html .w-quick a{border-radius:var(--pill);border-color:var(--rim);background-color:var(--mat);
+  background-image:radial-gradient(60% 90% at 50% 100%,var(--leak),transparent 72%),radial-gradient(60% 90% at 50% 100%,var(--leak-2),transparent 72%);
+  background-size:170% 100%,170% 100%;background-repeat:no-repeat;animation:auDrift 7s ease-in-out infinite alternate}
+html .w-quick a:hover{border-color:var(--aura-a);box-shadow:0 8px 26px -12px var(--aura-a)}
+
+/* ---------- movement off: keep the colour ---------- */
+html.wx-still *,html.wx-still *::before,html.wx-still *::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}
+html.wx-still .wxs-spin,html.wx-still .btn.busy::after,html.wx-still .spin{animation-duration:.8s!important;animation-iteration-count:infinite!important}
+@media (prefers-reduced-motion:reduce){
+  html *,html *::before,html *::after{animation-iteration-count:1!important}
+  html :is(.btn,.chip,.icon-btn,.icon-round,.auth-btn,.cart-btn,.wallet-pill,.work,.nav-item,.act,.ws-top,.subnav,.thumb,.pimg,.fav-btn,.tabbar,.seg button,.gallery,.w-enter,.w-quick a),html header,html header::before,html header::after,html .ws-top::after,html .tabbar::after,html .work-quick span{animation:none!important}
+  html .wxs-spin,html .btn.busy::after{animation:wxsSpin .8s linear infinite!important}
+}
