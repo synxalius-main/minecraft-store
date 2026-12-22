@@ -43,6 +43,7 @@
 <script src="/assets/app.js"></script>
 <script src="/assets/push.js" defer></script>
 <script src="/assets/island.js"></script>
+<script src="/assets/avatar-anim.js" defer></script>
 <script>
 (function () {
   const { sb, S, $, esc, ICONS, storeApi, fillIcons } = App;
@@ -83,10 +84,11 @@
           <h1>${esc(name)}</h1>
           <div class="sub">${esc(u.email || '')} · <span class="mono">${esc(code(u.id))}</span></div>
           <div class="av-links" id="avLinks">${avLinks(m)}</div>
+          <p class="note av-tip">ใช้รูปขยับได้ ทั้ง GIF และวิดีโอสั้น ๆ</p>
         </div>
         <div class="actions"><a class="btn btn-white" data-store-link="/shop" data-icon="arrow">ไปที่ร้านค้า</a></div>
       </div>
-      <input type="file" id="avFile" accept="image/*" hidden>
+      <input type="file" id="avFile" accept="image/*,video/mp4,video/quicktime,video/webm" hidden>
 
       <div class="acct-grid">
         <div>
@@ -217,8 +219,8 @@
   }
 
   // ---------- profile picture: pick, crop (drag, pinch, wheel, slider, keys), 512 px WebP, upload ----------
-  // GIFs go up as they are so they stay animated. Drop a picture on the avatar to start too.
-  const MAX_GIF = 3 * 1024 * 1024, MAX_SRC = 25 * 1024 * 1024, OUT = 512;
+  // Moving pictures (GIF, animated WebP/PNG, short video) are cropped too and stay moving: avatar-anim.js. Drop a picture on the avatar to start too.
+  const MAX_AS_IS = 3 * 1024 * 1024, MAX_SRC = 25 * 1024 * 1024, MAX_VIDEO = 200 * 1024 * 1024, OUT = 512;
   function avHtml(url, name) { return url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : esc(String(name || '?').slice(0, 1).toUpperCase()); }
   function avLinks(m) {
     const other = m.avatar_url || m.picture;
@@ -243,14 +245,16 @@
     btn.addEventListener('drop', e => { const f = e.dataTransfer?.files?.[0]; if (f) chooseAvatar(u, f); });
   }
   async function chooseAvatar(u, f) {
-    if (!/^image\//.test(f.type)) return App.toast('เลือกไฟล์รูปภาพ (JPG, PNG, WebP หรือ GIF)', 'err');
-    if (f.type === 'image/gif') {
-      if (f.size > MAX_GIF) return App.toast('รูป GIF ต้องไม่เกิน 3 MB', 'err');
-      return uploadAvatar(u, f, 'avatar.gif');
+    const kind = window.WXAnim ? await WXAnim.kind(f).catch(() => 'still') : f.type === 'image/gif' ? 'gif' : 'still';
+    const moving = kind !== 'still';
+    if (!moving && !/^image\//.test(f.type)) return App.toast('เลือกไฟล์รูปภาพ GIF หรือวิดีโอ', 'err');
+    if (kind === 'video' ? f.size > MAX_VIDEO : f.size > MAX_SRC) return App.toast(kind === 'video' ? 'วิดีโอใหญ่เกิน 200 MB' : 'รูปใหญ่เกิน 25 MB', 'err');
+    if (moving && !(window.WXAnim && WXAnim.can(kind))) { // this browser cannot take the file apart: send it whole
+      if (f.size > MAX_AS_IS) return App.toast('เบราว์เซอร์นี้ย่อไฟล์นี้ไม่ได้ ใช้ไฟล์ไม่เกิน 3 MB หรือเปลี่ยนเป็น GIF', 'err');
+      return uploadAvatar(u, f, 'avatar.' + kind);
     }
-    if (f.size > MAX_SRC) return App.toast('รูปใหญ่เกิน 25 MB', 'err');
-    const blob = await cropSheet(f);
-    if (blob) uploadAvatar(u, blob, blob.type === 'image/webp' ? 'avatar.webp' : 'avatar.jpg');
+    const blob = await cropSheet(f, kind);
+    if (blob) uploadAvatar(u, blob, 'avatar.' + ({ 'image/webp': 'webp', 'image/gif': 'gif' }[blob.type] || 'jpg'));
   }
   async function uploadAvatar(u, blob, filename) {
     const btn = $('#avBtn'); btn.classList.add('busy'); btn.disabled = true;
@@ -276,7 +280,8 @@
     finally { btn.classList.remove('busy'); btn.disabled = false; }
   }
   // A sheet with the picture under a round window: resolves with the cropped square (or null when cancelled).
-  function cropSheet(f) {
+  function cropSheet(f, kind = 'still') {
+    const video = kind === 'video';
     return new Promise(resolve => {
       const url = URL.createObjectURL(f);
       const dlg = document.createElement('dialog');
@@ -291,18 +296,19 @@
             <button type="button" class="btn btn-sm btn-white" data-act="ok" disabled>ใช้รูปนี้</button>
           </header>
           <div class="crop-stage" tabindex="0" aria-label="ลากเพื่อเลื่อนรูป ปุ่มลูกศรเลื่อน ปุ่ม + และ − ซูม">
-            <img alt="" draggable="false"><div class="crop-ring" aria-hidden="true"></div>
+            ${video ? '<video muted loop playsinline autoplay preload="auto"></video>' : '<img alt="" draggable="false">'}<div class="crop-ring" aria-hidden="true"></div>
           </div>
           <div class="crop-zoom">
             <button type="button" class="icon-round" data-act="out" aria-label="ซูมออก">−</button>
             <input type="range" min="1" max="4" step="0.01" value="1" aria-label="ซูม">
             <button type="button" class="icon-round" data-act="in" aria-label="ซูมเข้า">+</button>
           </div>
-          <p class="note crop-tip">ลากเพื่อจัดตำแหน่ง · ถ่างนิ้วหรือหมุนล้อเมาส์เพื่อซูม</p>
+          ${video ? `<label class="crop-from" hidden><span>เริ่มที่ <b class="mono">0.0</b> วิ</span><input type="range" min="0" max="0" step="0.1" value="0" aria-label="จุดเริ่มของคลิป"></label>` : ''}
+          <p class="note crop-tip">ลากเพื่อจัดตำแหน่ง · ถ่างนิ้วหรือหมุนล้อเมาส์เพื่อซูม${video ? ` · ใช้คลิปไม่เกิน ${WXAnim.SECONDS} วินาที ไม่มีเสียง` : ''}</p>
         </div>`;
       document.body.appendChild(dlg);
-      const img = dlg.querySelector('img'), stage = dlg.querySelector('.crop-stage'), zoom = dlg.querySelector('input[type=range]'), ok = dlg.querySelector('[data-act=ok]');
-      let W = 0, H = 0, S = 0, base = 1, z = 1, x = 0, y = 0, result = null;
+      const img = dlg.querySelector('.crop-stage img, .crop-stage video'), stage = dlg.querySelector('.crop-stage'), zoom = dlg.querySelector('.crop-zoom input'), ok = dlg.querySelector('[data-act=ok]');
+      let W = 0, H = 0, S = 0, base = 1, z = 1, x = 0, y = 0, result = null, from = 0, making = false, closed = false;
       const draw = () => {
         const sc = base * z;
         x = Math.min(0, Math.max(S - W * sc, x)); y = Math.min(0, Math.max(S - H * sc, y));
@@ -310,6 +316,7 @@
       };
       const size = () => { img.style.width = W * base + 'px'; img.style.height = H * base + 'px'; };
       const zoomTo = (nz, px = S / 2, py = S / 2) => {
+        if (making) return;
         nz = Math.min(4, Math.max(1, nz)); const r = nz / z;
         x = px - (px - x) * r; y = py - (py - y) * r; z = nz; zoom.value = String(z); draw();
       };
@@ -319,14 +326,24 @@
         S = s; base = Math.max(S / W, S / H); size();
         x = S / 2 - cx * base * z; y = S / 2 - cy * base * z; draw();
       };
-      img.onload = () => {
-        W = img.naturalWidth; H = img.naturalHeight; S = stage.clientWidth; base = Math.max(S / W, S / H); size();
+      const ready = () => {
+        if (W) return;
+        W = img.naturalWidth || img.videoWidth; H = img.naturalHeight || img.videoHeight; if (!W || !H) return img.onerror(); S = stage.clientWidth; base = Math.max(S / W, S / H); size();
         x = (S - W * base) / 2; y = (S - H * base) / 2; draw();
         ok.disabled = false; stage.focus({ preventScroll: true });
       };
-      img.onerror = () => { App.toast('เปิดรูปนี้ไม่ได้ ลองไฟล์อื่น', 'err'); dlg.close(); };
+      img.onerror = () => { if (!closed) { App.toast(video ? 'เบราว์เซอร์นี้เปิดวิดีโอนี้ไม่ได้ ลองไฟล์ MP4' : 'เปิดรูปนี้ไม่ได้ ลองไฟล์อื่น', 'err'); dlg.close(); } };
+      if (!video) img.onload = ready;
+      else {
+        img.muted = true; // iPhones only play it in place when it is silent
+        const box = dlg.querySelector('.crop-from'), sl = box.querySelector('input'), len = WXAnim.SECONDS;
+        const range = () => { const d = img.duration; if (isFinite(d) && d > len) { sl.max = (d - len).toFixed(1); box.hidden = false; } };
+        img.onloadeddata = () => { range(); ready(); }; img.ondurationchange = range;
+        sl.oninput = () => { from = Number(sl.value); box.querySelector('b').textContent = from.toFixed(1); img.currentTime = from; };
+        img.ontimeupdate = () => { if (!making && (img.currentTime > from + len || img.currentTime < from - 0.3)) img.currentTime = from; };
+      }
       const pts = new Map(); let pinch = null;
-      stage.addEventListener('pointerdown', e => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = null; stage.classList.add('grab'); });
+      stage.addEventListener('pointerdown', e => { if (making) return; stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = null; stage.classList.add('grab'); });
       stage.addEventListener('pointermove', e => {
         const prev = pts.get(e.pointerId); if (!prev) return;
         pts.set(e.pointerId, [e.clientX, e.clientY]);
@@ -353,7 +370,17 @@
       dlg.querySelector('[data-act=cancel]').onclick = () => dlg.close();
       dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
       ok.onclick = async () => {
-        ok.disabled = true; ok.classList.add('busy');
+        ok.disabled = true; making = true;
+        if (kind !== 'still') {
+          try {
+            const sc = base * z, untouched = z === 1 && Math.abs(W - H) < 2 && kind !== 'video' && f.size < 1e6 && Math.max(W, H) <= 512;
+            result = untouched ? f : await WXAnim.make({ file: f, kind, video: video ? img : null, from, crop: { x: -x / sc, y: -y / sc, s: S / sc },
+              step: p => { ok.textContent = Math.round(p * 100) + '%'; }, stopped: () => closed });
+          } catch (e) { if (!e.stopped) { console.error(e); App.toast(e.friendly ? e.message : 'แปลงภาพขยับไม่สำเร็จ ลองไฟล์อื่น', 'err'); } }
+          if (!closed) dlg.close();
+          return;
+        }
+        ok.classList.add('busy');
         try {
           const c = document.createElement('canvas'); c.width = c.height = OUT;
           const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
@@ -370,9 +397,10 @@
       };
       const onResize = () => layout();
       window.addEventListener('resize', onResize);
-      dlg.addEventListener('close', () => { window.removeEventListener('resize', onResize); URL.revokeObjectURL(url); dlg.remove(); resolve(result); });
+      dlg.addEventListener('close', () => { closed = true; if (video) img.pause(); window.removeEventListener('resize', onResize); URL.revokeObjectURL(url); dlg.remove(); resolve(result); });
       dlg.showModal();
       img.src = url;
+      if (video) { img.load(); img.play().catch(() => {}); }
     });
   }
 

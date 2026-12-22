@@ -179,11 +179,16 @@ dialog.sheet[open]{animation:sheetPop .42s var(--spring)}
 .crop-stage{position:relative;width:100%;aspect-ratio:1;overflow:hidden;border-radius:var(--r-lg);background:#000;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;outline:none}
 .crop-stage.grab{cursor:grabbing}
 .crop-stage:focus-visible{box-shadow:0 0 0 3px var(--accent)}
-.crop-stage img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;will-change:transform;pointer-events:none}
+.crop-stage img,.crop-stage video{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;will-change:transform;pointer-events:none}
 .crop-ring{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 999px rgba(0,0,0,.55);outline:2px solid rgba(255,255,255,.85);outline-offset:-2px;pointer-events:none}
 .crop-zoom{display:flex;align-items:center;gap:12px}
 .crop-zoom input{flex:1;accent-color:var(--accent);height:28px}
 .crop-tip{margin:0;text-align:center}
+.crop-from{display:grid;gap:4px;font-size:.88rem;color:var(--muted)}
+.crop-from[hidden]{display:none}
+.crop-from b{color:var(--text)}
+.crop-from input{width:100%;accent-color:var(--accent);height:28px}
+.av-tip{margin:4px 0 0;font-size:.84rem}
 
 /* ---------- home hub v2 ---------- */
 .hub{border-bottom:0;padding-top:clamp(22px,4vw,44px)}
