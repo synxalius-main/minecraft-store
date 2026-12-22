@@ -1,7 +1,7 @@
 /* Moving profile pictures, made entirely in the browser: a GIF, animated WebP/PNG or a short video goes in,
    a small square loop comes out (animated WebP, or GIF where the browser cannot write WebP, such as Safari). */
 (function () {
-  var SIDE = 256, SECONDS = 6, FPS = 15, GOAL = 1.5e6, LIMIT = 2.9e6;
+  var SIDE = 256, SECONDS = 10, FPS = 15, GOAL = 2e6, LIMIT = 2.9e6;
   var rest = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
   var str = function (b, a, z) { return String.fromCharCode.apply(null, b.subarray(a, z)); };
   function fail(m) { var e = new Error(m); e.friendly = true; return e; }
