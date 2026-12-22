@@ -127,6 +127,7 @@
     requestAnimationFrame(step);
   }
 
+  window.WXArt = { render: render }; // for canvases added later
   function init() {
     const all = [...document.querySelectorAll('canvas[data-scene]')];
     all.forEach(render);

@@ -13,6 +13,7 @@
 <script src="/assets/theme.js"></script>
 <script src="/assets/ui.js"></script>
 <script src="/assets/prefs.js" defer></script>
+<script src="/assets/promo.js" defer></script>
 <script src="/assets/micro.js" defer></script>
 <script src="/assets/icons.js"></script>
 <meta name="robots" content="noindex">
@@ -981,10 +982,11 @@
       </section>
       <section class="card settings-card"><div class="card-h"><h2>รูปลักษณ์และเสียง</h2></div><div id="prefsBox"></div></section>
       ${me.canHostMeetings ? `<div id="roomsBox"></div>` : ''}
-      ${me.canEditSite ? `<div id="siteBox"><section class="card settings-card"><div class="wxb" data-label="กำลังโหลดการตั้งค่าเว็บ"></div></section></div><div id="discordBox"></div>` : ''}`;
+      ${me.canEditSite ? `<div id="bannerBox"></div><div id="siteBox"><section class="card settings-card"><div class="wxb" data-label="กำลังโหลดการตั้งค่าเว็บ"></div></section></div><div id="discordBox"></div>` : ''}`;
     window.WXPrefs?.mount($('#prefsBox'));
     if (me.canHostMeetings) showRoomSettings();
     if (!me.canEditSite) return;
+    showBannerSettings();
     let cur;
     try { cur = await api('/api/staff/site-settings'); }
     catch (e) { $('#siteBox').innerHTML = `<section class="card"><p class="muted">${esc(e.message)}</p></section>`; return; }
@@ -1017,6 +1019,84 @@
       finally { btn.disabled = false; }
     });
     showDiscordSettings();
+  }
+
+  // ---------- home page banners ----------
+  async function showBannerSettings() {
+    const box = $('#bannerBox'); if (!box) return;
+    let list, max;
+    try { const r = await api('/api/staff/banners'); list = r.banners; max = r.max; }
+    catch (e) { box.innerHTML = `<section class="card settings-card"><p class="muted">${esc(e.message)}</p></section>`; return; }
+    if (view !== 'settings') return;
+    const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+    const save = async next => { list = (await api('/api/staff/banners', { method: 'PUT', body: JSON.stringify({ banners: next }) })).banners; draw(); };
+    const state = b => !b.active ? 'ซ่อนอยู่' : b.until && b.until < today() ? 'หมดเวลาแล้ว' : 'แสดงอยู่' + (b.until ? ` ถึง ${new Date(b.until + 'T12:00:00+07:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}` : '');
+    const btn = (a, i, label, d, off) => `<button type="button" class="icon-btn" data-a="${a}" data-i="${i}" aria-label="${label}" title="${label}" ${off ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg></button>`;
+    function draw() {
+      box.innerHTML = `<section class="card settings-card bn-card">
+        <div class="card-h"><h2>แบนเนอร์หน้าแรก</h2></div>
+        <p class="form-note">${list.length ? 'ทุกคนเห็นที่หน้าแรกแม้ไม่ได้เข้าสู่ระบบ เรียงตามลำดับนี้' : 'ยังไม่ได้ตั้งแบนเนอร์ ตอนนี้หน้าแรกแสดงสินค้าใหม่ ProxVoice และตำแหน่งงานให้อัตโนมัติ พอเพิ่มแบนเนอร์แล้วจะใช้ของคุณแทน'}</p>
+        ${list.length ? `<ul class="bn-list">${list.map((b, i) => `<li class="${b.active ? '' : 'off'}">
+          <span class="bn-pic">${b.image ? `<img src="${esc(b.image)}" alt="">` : ''}</span>
+          <span class="bn-name"><b>${esc(b.title)}</b><small>${state(b)}</small></span>
+          <span class="bn-act">${btn('up', i, 'เลื่อนขึ้น', '<path d="m6 15 6-6 6 6"/>', !i)}${btn('down', i, 'เลื่อนลง', '<path d="m6 9 6 6 6-6"/>', i === list.length - 1)}${btn('edit', i, 'แก้ไข', '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>')}${btn('del', i, 'ลบ', '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/>')}</span></li>`).join('')}</ul>` : ''}
+        <div class="settings-actions"><button type="button" class="btn btn-white" data-a="add" ${list.length >= max ? 'disabled' : ''}>${ic('plus')}เพิ่มแบนเนอร์</button><span class="muted small" role="status" id="bnMsg">${list.length >= max ? `ครบ ${max} แบนเนอร์แล้ว` : ''}</span></div>
+      </section>`;
+    }
+    // Shrunk in the browser first, so phones load it quickly. GIFs are sent as they are to stay animated.
+    async function shrink(f) {
+      if (f.type === 'image/gif') return f;
+      const im = new Image(), u = URL.createObjectURL(f); im.src = u;
+      try { await im.decode(); } catch { throw new Error('เปิดรูปนี้ไม่ได้ ลองใช้ JPG หรือ PNG'); } finally { URL.revokeObjectURL(u); }
+      const k = Math.min(1, 1920 / im.naturalWidth, 1440 / im.naturalHeight), c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      const g = c.getContext('2d'); g.fillStyle = '#0c1216'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      const out = t => new Promise(r => c.toBlob(r, t, .86));
+      const w = await out('image/webp'); return w?.type === 'image/webp' ? w : out('image/jpeg');
+    }
+    function edit(i) {
+      const b = i == null ? { active: true } : list[i]; let image = b.image || '', busy = false;
+      openModal({ title: i == null ? 'เพิ่มแบนเนอร์' : 'แก้ไขแบนเนอร์', submit: 'บันทึก', body: `
+        <div class="pm-pv" id="bnPv"></div>
+        <div class="bn-up"><label class="btn">${ic('upload')}<span id="bnUpT"></span><input type="file" id="bnFile" accept="image/jpeg,image/png,image/webp,image/gif" class="bn-file"></label><button type="button" class="btn" id="bnRm">เอารูปออก</button><small class="muted" id="bnUpMsg" role="status">แนะนำรูปแนวนอน 1920 × 720 ขึ้นไป</small></div>
+        <label class="field"><span>หัวข้อ</span><input name="title" maxlength="80" required value="${esc(b.title || '')}" placeholder="เช่น ลดราคาแอดออนรับปีใหม่"></label>
+        <label class="field"><span>รายละเอียด (ไม่บังคับ)</span><textarea name="text" rows="2" maxlength="200">${esc(b.text || '')}</textarea></label>
+        <label class="field"><span>ลิงก์เมื่อกด (ไม่บังคับ)</span><input name="link" maxlength="500" inputmode="url" spellcheck="false" autocomplete="off" value="${esc(b.link || '')}" placeholder="/shop หรือ https://..."></label>
+        <label class="field"><span>ข้อความบนปุ่ม</span><input name="button" maxlength="30" value="${esc(b.button || '')}" placeholder="ดูรายละเอียด"></label>
+        <label class="field"><span>แสดงถึงวันที่ (ไม่บังคับ)</span><input name="until" type="date" value="${esc(b.until || '')}"></label>
+        <label class="bn-chk"><input type="checkbox" name="plain" ${b.plain ? 'checked' : ''}><span>แสดงเฉพาะรูป เพราะในรูปมีข้อความอยู่แล้ว</span></label>
+        <label class="bn-chk"><input type="checkbox" name="active" ${b.active ? 'checked' : ''}><span>แสดงบนหน้าแรก</span></label>`,
+        onOpen: form => {
+          const val = () => ({ title: form.title.value, text: form.text.value, link: form.link.value.trim(), button: form.button.value, until: form.until.value, plain: form.plain.checked, active: form.active.checked, image });
+          form._val = val;
+          const pv = () => { const v = val(); $('#bnPv').innerHTML = window.WXPromo ? WXPromo.slide({ ...v, title: v.title || 'หัวข้อแบนเนอร์' }, i ?? list.length) : ''; $('#bnUpT').textContent = image ? 'เปลี่ยนรูป' : 'เลือกรูป'; $('#bnRm').hidden = !image; };
+          form.addEventListener('input', pv);
+          $('#bnRm').addEventListener('click', () => { image = ''; pv(); });
+          $('#bnFile').addEventListener('change', async e => {
+            const f = e.target.files[0], m = $('#bnUpMsg'); e.target.value = ''; if (!f || busy) return;
+            busy = true; m.textContent = 'กำลังอัปโหลดรูป...';
+            try { const fd = new FormData(), s = await shrink(f); if (s.size > 3 * 1048576) throw new Error('รูปใหญ่เกิน 3 MB'); fd.append('image', s, 'banner'); image = (await api('/api/staff/banners/image', { method: 'POST', body: fd })).url; m.textContent = 'อัปโหลดแล้ว กดบันทึกเพื่อใช้รูปนี้'; pv(); }
+            catch (x) { m.textContent = x.message; } finally { busy = false; }
+          });
+          pv();
+        },
+        onSubmit: async form => {
+          if (busy) throw new Error('รอให้รูปอัปโหลดเสร็จก่อน');
+          const next = list.slice(); if (i == null) next.push(form._val()); else next[i] = form._val();
+          await save(next); toast('บันทึกแล้ว หน้าแรกจะเปลี่ยนภายใน 1–2 นาที');
+        } });
+    }
+    box.addEventListener('click', async e => {
+      const t = e.target.closest('[data-a]'); if (!t || t.disabled) return;
+      const i = +t.dataset.i, next = list.slice();
+      if (t.dataset.a === 'add') return edit(null);
+      if (t.dataset.a === 'edit') return edit(i);
+      if (t.dataset.a === 'del') { if (!await confirmModal('ลบแบนเนอร์นี้?', `"${list[i].title}" จะหายจากหน้าแรก`, 'ลบแบนเนอร์')) return; next.splice(i, 1); }
+      else { const j = i + (t.dataset.a === 'up' ? -1 : 1); [next[i], next[j]] = [next[j], next[i]]; }
+      box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try { await save(next); } catch (x) { draw(); $('#bnMsg').textContent = x.message; }
+    });
+    draw();
   }
 
   // ---------- usual meeting rooms (executive department) ----------

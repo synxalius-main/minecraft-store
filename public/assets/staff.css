@@ -849,3 +849,17 @@ html[data-theme="light"] .sum-table td.warn{color:#a35f00}
 .room-how{margin:4px 0 12px;font-size:.88rem}
 .room-how summary{cursor:pointer;color:var(--muted)}
 .room-how ol{margin:8px 0 0;padding-left:20px;display:grid;gap:4px;color:var(--muted)}
+
+/* home page banners (settings) */
+#bannerBox{margin-top:14px}
+.bn-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.bn-list li{display:flex;align-items:center;gap:12px;padding:8px;border:1px solid var(--line);border-radius:14px}
+.bn-list li.off .bn-pic,.bn-list li.off .bn-name b{opacity:.55}
+.bn-pic{flex:none;width:92px;height:44px;border-radius:9px;overflow:hidden;background:linear-gradient(120deg,var(--aura-a),var(--aura-b))}
+.bn-pic img{width:100%;height:100%;object-fit:cover;display:block}
+.bn-name{flex:1;min-width:0;display:grid}.bn-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bn-name small{color:var(--muted)}
+.bn-act{display:flex;gap:2px}.bn-act button:disabled{opacity:.3}
+.bn-up{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.bn-up label{cursor:pointer}.bn-up [hidden]{display:none}
+.bn-file{position:absolute;width:1px;height:1px;opacity:0}.bn-up label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.bn-chk{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}.bn-chk input{width:18px;height:18px;accent-color:var(--accent)}
+@media (max-width:560px){.bn-list li{flex-wrap:wrap}.bn-act{width:100%;justify-content:flex-end}}

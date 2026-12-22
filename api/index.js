@@ -3836,6 +3836,87 @@ app.put('/api/staff/site-settings', requireAuth, requireStaff, async (req, res) 
   } catch (error) { sendError(res, error, 'Could not save site settings.'); }
 });
 
+// ---------- Home page banners (edited in the staff portal, no database table needed) ----------
+// The list is a small JSON file next to the site settings; pictures go in the public pictures bucket under site/.
+const BANNERS_PATH = '_site/banners.json', BANNER_DIR = 'site/banners', MAX_BANNERS = 8;
+let bannersCache = null;
+const bannerImageBase = () => supabase.storage.from(AVATAR_BUCKET).getPublicUrl(`${BANNER_DIR}/`).data.publicUrl;
+async function readBanners(fresh = false) {
+  if (!fresh && bannersCache && Date.now() - bannersCache.at < 30_000) return bannersCache.value;
+  const { data } = await supabase.storage.from(STAFF_BUCKET).download(BANNERS_PATH);
+  let value = [];
+  if (data) value = JSON.parse(await data.text()).banners || [];
+  else {
+    // Only "there is no file yet" counts as empty: a failed read must never lead to saving over the list.
+    const { data: found, error } = await supabase.storage.from(STAFF_BUCKET).list('_site', { search: 'banners.json' });
+    if (error || (found || []).some(f => f.name === 'banners.json')) throw new HttpError(503, 'โหลดแบนเนอร์ไม่สำเร็จ ลองใหม่อีกครั้ง');
+  }
+  bannersCache = { at: Date.now(), value };
+  return value;
+}
+function cleanBanner(b) {
+  const line = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const title = line(b?.title, 80);
+  if (!title) throw new HttpError(400, 'ใส่หัวข้อแบนเนอร์');
+  const link = String(b?.link ?? '').trim();
+  let ok = !link || /^\/(?![\/\\])[^\s\\]*$/.test(link);
+  if (!ok) { try { ok = /^https:\/\//i.test(link) && !!new URL(link).hostname; } catch { ok = false; } }
+  if (!ok || link.length > 500) throw new HttpError(400, 'ลิงก์ต้องขึ้นต้นด้วย https:// หรือเป็นหน้าในเว็บ เช่น /shop');
+  const image = String(b?.image ?? '').trim();
+  if (image && !(image.startsWith(bannerImageBase()) && /^[\w.-]+$/.test(image.slice(bannerImageBase().length)))) throw new HttpError(400, 'อัปโหลดรูปใหม่อีกครั้ง');
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(b?.until || '') && !Number.isNaN(Date.parse(b.until)) ? b.until : '';
+  return { title, text: line(b?.text, 200), button: line(b?.button, 30), link, image, plain: !!(b?.plain && image), active: b?.active !== false, until };
+}
+const bannerShows = (b) => b.active && (!b.until || Date.now() < Date.parse(b.until + 'T23:59:59+07:00'));
+const requireSiteEditor = (req, res, next) => canEditSite(req) ? next() : res.status(403).json({ success: false, message: 'เฉพาะประธานและรองประธานเท่านั้น' });
+
+app.get('/api/site/banners', async (req, res) => {
+  try {
+    const banners = (await readBanners()).filter(bannerShows).map(({ title, text, button, link, image, plain }) => ({ title, text, button, link, image, plain }));
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+    res.json({ banners });
+  } catch (error) { sendError(res, error, 'Could not load the banners.'); }
+});
+
+app.get('/api/staff/banners', requireAuth, requireStaff, requireSiteEditor, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json({ banners: await readBanners(true), max: MAX_BANNERS });
+  } catch (error) { sendError(res, error, 'Could not load the banners.'); }
+});
+
+app.put('/api/staff/banners', requireAuth, requireStaff, requireSiteEditor, async (req, res) => {
+  try {
+    if (!Array.isArray(req.body?.banners)) throw new HttpError(400, 'ข้อมูลไม่ถูกต้อง');
+    if (req.body.banners.length > MAX_BANNERS) throw new HttpError(400, `ใส่ได้ไม่เกิน ${MAX_BANNERS} แบนเนอร์`);
+    const banners = req.body.banners.map(cleanBanner), before = await readBanners(true);
+    await ensureStaffBucket();
+    const { error } = await supabase.storage.from(STAFF_BUCKET).upload(BANNERS_PATH, Buffer.from(JSON.stringify({ banners, updatedBy: req.user.id, updatedAt: new Date().toISOString() })), { contentType: 'application/json', upsert: true });
+    if (error) throw error;
+    bannersCache = { at: Date.now(), value: banners };
+    // pictures no banner uses any more
+    const kept = new Set(banners.map(b => b.image)), base = bannerImageBase();
+    const old = before.map(b => b.image).filter(u => u && u.startsWith(base) && !kept.has(u)).map(u => `${BANNER_DIR}/${u.slice(base.length)}`);
+    if (old.length) await supabase.storage.from(AVATAR_BUCKET).remove(old).catch(e => console.error('banner cleanup:', e.message));
+    res.json({ success: true, banners });
+  } catch (error) { sendError(res, error, 'Could not save the banners.'); }
+});
+
+app.post('/api/staff/banners/image', requireAuth, requireStaff, requireSiteEditor, (req, res, next) => avatarUpload.single('image')(req, res, err => {
+  if (!err) return next();
+  res.status(400).json({ success: false, message: err.code === 'LIMIT_FILE_SIZE' ? `รูปใหญ่เกิน ${MAX_AVATAR_BYTES / 1048576} MB` : 'อัปโหลดรูปไม่สำเร็จ' });
+}), async (req, res) => {
+  try {
+    const kind = sniffImage(req.file?.buffer);
+    if (!kind) throw new HttpError(400, 'ใช้ได้เฉพาะรูป JPG, PNG, WebP หรือ GIF');
+    await ensureAvatarBucket();
+    const path = `${BANNER_DIR}/${Date.now().toString(36)}-${randomId()}.${kind.ext}`;
+    const { error } = await supabase.storage.from(AVATAR_BUCKET).upload(path, req.file.buffer, { contentType: kind.type, cacheControl: '31536000', upsert: false });
+    if (error) throw error;
+    res.json({ success: true, url: supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path).data.publicUrl });
+  } catch (error) { sendError(res, error, 'Could not upload the picture.'); }
+});
+
 // ---------- Discord: the company's notices, posted to the channels the president sets ----------
 // One webhook per kind of notice (submissions, leave, meetings, minutes); a kind without one uses STAFF_WEBHOOK_URL.
 // The addresses are kept in the private staff bucket and are never sent back to a browser in full.
