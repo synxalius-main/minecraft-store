@@ -100,11 +100,11 @@
     });
     eqPaint(); modes(); volPaint(); paint();
     // the liquid bobs with the music; twenty times a second is plenty
-    var calm = matchMedia('(prefers-reduced-motion: reduce)'), n = 0, flat = false;
+    var calm = matchMedia('(prefers-reduced-motion: reduce)'), n = 0, flat = false, kept = '';
     var timer = setInterval(function () {
       if (!el.isConnected) return clearInterval(timer);
       if (document.hidden || !el.offsetParent) return;
-      if (++n % 5 === 0) paint();
+      if (++n % 5 === 0) { paint(); var k = M.mode() + M.volume() + M.eq(); if (k !== kept) { kept = k; if (document.activeElement !== vol) volPaint(); eqPaint(); modes(); } } // changed in the other player on this page
       var move = on && !calm.matches && !document.documentElement.classList.contains('wx-still');
       if (!move && flat) return;
       flat = !move;

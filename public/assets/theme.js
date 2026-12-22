@@ -30,6 +30,10 @@
   if (!document.querySelector('script[src^="/assets/music.js"]')) {
     var mj = document.createElement('script'); mj.src = '/assets/music.js'; mj.defer = true; document.head.appendChild(mj);
   }
+  // The music island at the left edge of every page.
+  if (!document.querySelector('script[src^="/assets/tracks.js"]')) {
+    var tj = document.createElement('script'); tj.src = '/assets/tracks.js'; tj.defer = true; document.head.appendChild(tj);
+  }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function current() { var s = saved(); return s === 'light' || s === 'dark' ? s : (mq && mq.matches ? 'light' : 'dark'); }
