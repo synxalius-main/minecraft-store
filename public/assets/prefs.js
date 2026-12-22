@@ -19,11 +19,12 @@
     el.classList.add('wxp');
     el.innerHTML = '<div class="wxp-wait">กำลังโหลดการตั้งค่า…</div>';
     Promise.all([need('/assets/dither.js', function () { return window.WXDither && WXDither.palettes; }),
-      need('/assets/music.js', function () { return window.WXMusic; })]).then(function () { draw(el); });
+      need('/assets/music.js', function () { return window.WXMusic; }),
+      need('/assets/player.js', function () { return window.WXPlayer; })]).then(function () { draw(el); });
   }
   function draw(el) {
     var D = window.WXDither, M = window.WXMusic, root = document.documentElement;
-    var light = root.dataset.theme === 'light';
+    var light = root.dataset.theme === 'light', full = M && M.supported && M.tracks && window.WXPlayer;
     el.innerHTML =
       '<section class="wxp-sec">' +
         '<div class="wxp-row"><div><b>โหมด</b><small>สีของหน้าเว็บทั้งหมด</small></div>' +
@@ -42,7 +43,7 @@
         '<label class="wxp-row wxp-tog"><div><b>ภาพเคลื่อนไหว</b><small>ปิดไว้ถ้าเครื่องช้าหรืออยากให้นิ่ง</small></div>' +
           '<input type="checkbox" id="wxpMotion"' + (D.motion() ? ' checked' : '') + '>' + sw() + '</label>' : '') +
       '</section>' +
-      (M && M.supported ? '<section class="wxp-sec wxp-sound"><h3>เสียง</h3>' +
+      (full ? '<section class="wxp-sec wxp-sound"><h3>เพลงพื้นหลัง</h3><div class="wxpl"></div></section>' : M && M.supported ? '<section class="wxp-sec wxp-sound"><h3>เสียง</h3>' +
         '<label class="wxp-row wxp-tog"><div><b>เพลงพื้นหลัง</b><small>เพลงบรรเลงสบายๆ ที่แต่งขึ้นสำหรับ Worlex เริ่มเล่นเมื่อแตะหน้าเว็บ</small></div>' +
           '<input type="checkbox" id="wxpMusic"' + (M.isOn() ? ' checked' : '') + '>' + sw() + '</label>' +
         '<label class="wxp-row wxp-vol"' + (M.isOn() ? '' : ' hidden') + '><div><b>ความดัง</b></div>' +
@@ -64,6 +65,7 @@
         el.querySelectorAll('[data-pal]').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); });
       });
     });
+    if (full) WXPlayer.mount(el.querySelector('.wxpl'), M);
     var mo = el.querySelector('#wxpMotion'); if (mo) mo.addEventListener('change', function () { D.setMotion(mo.checked); });
     var mu = el.querySelector('#wxpMusic'), vo = el.querySelector('#wxpVol');
     if (mu) mu.addEventListener('change', function () { M.setOn(mu.checked); vo.closest('.wxp-vol').hidden = !mu.checked; });
