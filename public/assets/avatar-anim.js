@@ -95,7 +95,7 @@
       }
     } finally { d.close(); }
   }
-  /* ---------- video: stepped through frame by frame ---------- */
+  /* ---------- video ---------- */
   function seek(v, t) {
     return new Promise(function (ok, no) {
       var to = setTimeout(function () { done(); no(fail('อ่านวิดีโอนี้ไม่ได้ ลองไฟล์ MP4')); }, 8000);
@@ -104,9 +104,52 @@
       v.addEventListener('seeked', on); v.currentTime = t;
     });
   }
-  async function* videoFrames(v, from, secs) {
-    v.pause();
-    for (var i = 0, n = Math.max(1, Math.floor(secs * FPS)); i < n; i++) { await seek(v, from + i / FPS + 0.001); yield { pic: v, ms: 1000 / FPS }; }
+  // Jumping to each picture is slow, so the clip is played fast and pictures are taken as they go by.
+  // It slows down when the device cannot keep up. grab(slot) takes the picture; returns the smallest step between pictures.
+  function sweep(v, from, n, have, grab, alive) {
+    return new Promise(function (ok, no) { // 15 pictures a second at 3.2 times the speed still fits a 60 Hz screen
+      var TOP = 3.2, rate = TOP, last = 0, seen = 0, lost = 0, tiny = 1, prev = null, dog, over = false;
+      function end(e) { if (over) return; over = true; clearTimeout(dog); v.removeEventListener('ended', end); v.pause(); try { v.playbackRate = 1; } catch (x) {} e instanceof Error ? no(e) : ok(tiny); }
+      function wake() { clearTimeout(dog); dog = setTimeout(end, 2500); } // stuck, or the tab is hidden: the rest is fetched by seeking
+      function speed(r) { rate = r; try { v.playbackRate = r; } catch (x) { if (r > 2) speed(2); } }
+      function on(_, m) {
+        if (over) return;
+        try {
+          alive(); wake();
+          var t = m.mediaTime - from, i = Math.round(t * FPS);
+          if (prev !== null && m.mediaTime > prev) tiny = Math.min(tiny, m.mediaTime - prev);
+          prev = m.mediaTime;
+          if (i >= 0 && i < n && !have[i]) {
+            grab(i); seen++; lost += Math.max(0, i - last - 1); last = i;
+            if (seen >= 8) { if (lost > 2 && rate > 1) speed(Math.max(1, rate * 0.75)); else if (!lost && rate < TOP) speed(Math.min(TOP, rate * 1.25)); seen = lost = 0; }
+          }
+          if (i >= n - 1) return end();
+          v.requestVideoFrameCallback(on);
+        } catch (e) { end(e); }
+      }
+      v.addEventListener('ended', end); wake(); v.requestVideoFrameCallback(on); speed(rate);
+      var pl = v.play(); if (pl) pl.catch(function () { end(); });
+    });
+  }
+  async function videoPictures(v, from, secs, take, alive, step) {
+    var n = Math.max(1, Math.floor(secs * FPS)), have = new Array(n), got = 0, tiny = 0, loop = v.loop, i, k;
+    var grab = function (i) { have[i] = take(v); step(++got / n); };
+    v.pause(); v.loop = false;
+    try {
+      await seek(v, from + 0.001); grab(0);
+      if (v.requestVideoFrameCallback && n > 3) tiny = await sweep(v, from, n, have, grab, alive);
+      var holes = [];
+      for (i = 1; i < n; i++) if (!have[i]) {
+        var a = i, z = i; while (!have[a]) a--; while (z < n && !have[z]) z++;
+        if (tiny && z < n && (z - a) / FPS < tiny * 1.3) continue; // the clip itself has no picture there
+        holes.push({ i: i, wide: z - a > 2 });
+      }
+      if (holes.length > n * 0.08) holes = holes.filter(function (h) { return h.wide; }); // one missing picture in a row is not seen
+      for (k = 0; k < holes.length; k++) { alive(); await seek(v, from + holes[k].i / FPS + 0.001); grab(holes[k].i); }
+    } finally { v.loop = loop; }
+    var out = [];
+    for (i = 0; i < n; i++) if (have[i]) out.push({ im: have[i], ms: 1000 / FPS }); else out[out.length - 1].ms += 1000 / FPS;
+    return out;
   }
 
   /* ---------- writing animated WebP: the browser writes each picture, this puts them in one file ---------- */
@@ -118,19 +161,29 @@
     parts.forEach(function (p) { a.set(p, o); o += p.length; });
     return a;
   }
-  async function webp(frames, side, q, alive) {
-    var cv = document.createElement('canvas'); cv.width = cv.height = side; var cx = cv.getContext('2d'), out = [];
+  var canvas = function (side) { var c = document.createElement('canvas'); c.width = c.height = side; return c; };
+  // the pictures are written several at a time; the browser does each on its own thread
+  async function webpParts(frames, side, q, alive, step) {
+    var out = new Array(frames.length), at = 0, done = 0, bad = false;
+    await Promise.all([0, 1, 2, 3].map(async function () {
+      var cv = canvas(side), cx = cv.getContext('2d');
+      while (at < frames.length && !bad) {
+        var i = at++; alive(); cx.putImageData(frames[i].im, 0, 0);
+        var bl = await new Promise(function (r) { cv.toBlob(r, 'image/webp', q); });
+        if (!bl || bl.type !== 'image/webp') { bad = true; return; }
+        var b = new Uint8Array(await bl.arrayBuffer()), v = new DataView(b.buffer), p = 12, keep = [];
+        while (p + 8 <= b.length) { var n = v.getUint32(p + 4, true), z = p + 8 + n + (n & 1); if (/^(VP8 |VP8L|ALPH)$/.test(str(b, p, p + 4))) keep.push(b.subarray(p, z)); p = z; }
+        var h = new Uint8Array(16); u24(h, 6, side - 1); u24(h, 9, side - 1); u24(h, 12, Math.round(frames[i].ms)); h[15] = 2;
+        out[i] = chunk('ANMF', [h].concat(keep)); if (step) step(++done / frames.length);
+      }
+    }));
+    return bad ? null : out;
+  }
+  var weigh = function (parts) { return parts.reduce(function (s, p) { return s + p.length; }, 0); };
+  async function webp(frames, side, q, alive, step) {
+    var pics = await webpParts(frames, side, q, alive, step); if (!pics) return null;
     var head = new Uint8Array(10); head[0] = 0x12; u24(head, 4, side - 1); u24(head, 7, side - 1);
-    out.push(chunk('VP8X', [head]), chunk('ANIM', [new Uint8Array(6)]));
-    for (var f of frames) {
-      alive(); cx.putImageData(f.im, 0, 0);
-      var bl = await new Promise(function (r) { cv.toBlob(r, 'image/webp', q); });
-      if (!bl || bl.type !== 'image/webp') return null;
-      var b = new Uint8Array(await bl.arrayBuffer()), v = new DataView(b.buffer), p = 12, keep = [];
-      while (p + 8 <= b.length) { var n = v.getUint32(p + 4, true), z = p + 8 + n + (n & 1); if (/^(VP8 |VP8L|ALPH)$/.test(str(b, p, p + 4))) keep.push(b.subarray(p, z)); p = z; }
-      var h = new Uint8Array(16); u24(h, 6, side - 1); u24(h, 9, side - 1); u24(h, 12, Math.round(f.ms)); h[15] = 2;
-      out.push(chunk('ANMF', [h].concat(keep)));
-    }
+    var out = [chunk('VP8X', [head]), chunk('ANIM', [new Uint8Array(6)])].concat(pics);
     var body = out.reduce(function (s, p) { return s + p.length; }, 4), top = new Uint8Array(12);
     for (var i = 0; i < 4; i++) { top[i] = 'RIFF'.charCodeAt(i); top[8 + i] = 'WEBP'.charCodeAt(i); }
     new DataView(top.buffer).setUint32(4, body, true);
@@ -189,13 +242,11 @@
     out.push(0);
   }
   var BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-  async function gif(frames, side, alive) {
-    var parts = [new Uint8Array([71, 73, 70, 56, 57, 97, side & 255, side >> 8, side & 255, side >> 8, 0x70, 0, 0, 0x21, 0xff, 11, 78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48, 3, 1, 0, 0, 0])];
-    var N = side * side, holes = frames.some(function (f) { for (var i = 3; i < N * 4; i += 4) if (f.im.data[i] < 128) return true; return false; });
-    var shown = null, debt = 0;
-    for (var f of frames) {
-      alive(); await rest();
-      var px = f.im.data, use = new Uint8Array(N), any = false, i, k;
+  // One run of pictures as GIF blocks. before: the picture shown just before this run, if any.
+  function gifRun(frames, side, holes, before) {
+    var parts = [], N = side * side, shown = before ? new Uint8ClampedArray(before) : null, debt = 0;
+    frames.forEach(function (f) {
+      var px = f.px, use = new Uint8Array(N), any = false, i, k;
       // only what changed is written, unless the picture has see-through parts
       for (i = 0, k = 0; i < N; i++, k += 4) {
         use[i] = px[k + 3] >= 128 && (holes || !shown || Math.abs(px[k] - shown[k]) + Math.abs(px[k + 1] - shown[k + 1]) + Math.abs(px[k + 2] - shown[k + 2]) > 14) ? 1 : 0;
@@ -212,9 +263,44 @@
       var cs = Math.max(2, Math.round((f.ms + debt) / 10)); debt += f.ms - cs * 10;
       var o = [0x21, 0xf9, 4, (holes ? 2 : 1) << 2 | 1, cs & 255, cs >> 8, 255, 0, 0x2c, 0, 0, 0, 0, side & 255, side >> 8, side & 255, side >> 8, 0x87];
       parts.push(new Uint8Array(o), P.pal); var img = []; lzwWrite(ix, img); parts.push(new Uint8Array(img));
+    });
+    return parts;
+  }
+  if (typeof document === 'undefined') { // this same file, running as a worker
+    self.onmessage = function (e) { var d = e.data; self.postMessage(gifRun(d.frames, d.side, d.holes, d.before)); };
+    return;
+  }
+  var ME = document.currentScript && document.currentScript.src;
+  function crew() {
+    var n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)), w = [];
+    try { while (ME && w.length < n) w.push(new Worker(ME)); } catch (e) {}
+    return w;
+  }
+  async function gif(frames, side, alive, step) {
+    var N = side * side, px = frames.map(function (f) { return { px: f.im.data, ms: f.ms }; }), out = [], at = 0, done = 0, size = 10, team = crew();
+    var holes = px.some(function (f) { for (var i = 3; i < N * 4; i += 4) if (f.px[i] < 128) return true; return false; });
+    async function run(w) {
+      while (at < px.length) {
+        alive(); var i = at; at += size;
+        var job = { frames: px.slice(i, i + size), side: side, holes: holes, before: i && !holes ? px[i - 1].px : null };
+        if (w) try {
+          out[i] = await new Promise(function (ok, no) { w.onmessage = function (e) { ok(e.data); }; w.onerror = function (e) { e.preventDefault(); no(new Error('worker')); }; w.postMessage(job); });
+        } catch (e) { w = null; }
+        if (!w) { await rest(); out[i] = gifRun(job.frames, side, holes, job.before); }
+        done += job.frames.length; if (step) step(done / px.length);
+      }
     }
+    try { await Promise.all((team.length ? team : [null]).map(run)); } finally { team.forEach(function (w) { w.terminate(); }); }
+    var parts = [new Uint8Array([71, 73, 70, 56, 57, 97, side & 255, side >> 8, side & 255, side >> 8, 0x70, 0, 0, 0x21, 0xff, 11, 78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48, 3, 1, 0, 0, 0])];
+    out.forEach(function (o) { parts = parts.concat(o); });
     parts.push(new Uint8Array([0x3b]));
     return new Blob(parts, { type: 'image/gif' });
+  }
+  // about how big the GIF would come out, from a few pictures spread over it
+  function gifGuess(fr, side) {
+    var n = Math.min(4, fr.length - 1), sum = 0; if (n < 1) return 0;
+    for (var k = 0; k < n; k++) { var i = 1 + Math.floor((fr.length - 1) * (k + 0.5) / n); sum += weigh(gifRun([{ px: fr[i].im.data, ms: 100 }], side, false, fr[i - 1].im.data)); }
+    return sum / n * fr.length;
   }
   // every other picture, each shown for as long as the pair was
   function thin(fr) { var o = []; for (var i = 0; i < fr.length; i += 2) o.push({ im: fr[i].im, ms: fr[i].ms + (fr[i + 1] ? fr[i + 1].ms : 0) }); return o; }
@@ -227,39 +313,44 @@
   // o: { file, kind, video, from, crop: {x, y, s}, step(0..1), stopped() , format } -> Blob
   async function make(o) {
     var alive = function () { if (o.stopped && o.stopped()) throw Object.assign(new Error('stopped'), { stopped: true }); };
-    var secs = SECONDS, src;
-    if (o.kind === 'video') { secs = Math.min(SECONDS, Math.max(0.1, (o.video.duration || SECONDS) - o.from)); src = videoFrames(o.video, o.from, secs); }
-    else src = o.kind === 'gif' ? gifFrames(o.file) : codecFrames(o.file, 'image/' + o.kind);
-    var cv = document.createElement('canvas'); cv.width = cv.height = SIDE;
-    var cx = cv.getContext('2d', { willReadFrequently: true }); cx.imageSmoothingQuality = 'high';
-    var fr = [], total = 0, min = 1000 / FPS - 8;
-    for await (var f of src) {
-      alive(); var last = fr[fr.length - 1];
-      if (last && last.ms < min) last.ms += f.ms;
-      else {
-        cx.clearRect(0, 0, SIDE, SIDE); cx.drawImage(f.pic, o.crop.x, o.crop.y, o.crop.s, o.crop.s, 0, 0, SIDE, SIDE);
-        fr.push({ im: cx.getImageData(0, 0, SIDE, SIDE), ms: f.ms });
+    var step = o.step || function () {}, secs = SECONDS, fr = [], total = 0, min = 1000 / FPS - 8;
+    var cv = canvas(SIDE), cx = cv.getContext('2d', { willReadFrequently: true }); cx.imageSmoothingQuality = 'high';
+    var take = function (pic) { cx.clearRect(0, 0, SIDE, SIDE); cx.drawImage(pic, o.crop.x, o.crop.y, o.crop.s, o.crop.s, 0, 0, SIDE, SIDE); return cx.getImageData(0, 0, SIDE, SIDE); };
+    if (o.kind === 'video') {
+      secs = Math.min(SECONDS, Math.max(0.1, (o.video.duration || SECONDS) - o.from));
+      fr = await videoPictures(o.video, o.from, secs, take, alive, function (p) { step(p * 0.7); });
+    } else {
+      for await (var f of o.kind === 'gif' ? gifFrames(o.file) : codecFrames(o.file, 'image/' + o.kind)) {
+        alive(); var last = fr[fr.length - 1];
+        if (last && last.ms < min) last.ms += f.ms; else fr.push({ im: take(f.pic), ms: f.ms });
+        total += f.ms; step(Math.min(0.7, total / (secs * 1000) * 0.7));
+        if (total >= secs * 1000 - 1) break;
+        await rest();
       }
-      total += f.ms; if (o.step) o.step(Math.min(0.7, total / (secs * 1000) * 0.7));
-      if (total >= secs * 1000 - 1) break;
-      await rest();
     }
     if (!fr.length) throw fail('ไฟล์นี้เสียหรืออ่านไม่ได้');
-    if (o.step) o.step(0.75);
-    var out = null;
+    var late = function (p) { step(0.7 + p * 0.29); }, out = null, k, q = 0.85;
+    // a few sample pictures tell how big the file will be, so it is normally written only once
     if (o.format !== 'gif') {
-      out = await webp(fr, SIDE, 0.85, alive);
-      if (out && out.size > GOAL) out = await webp(fr, SIDE, 0.6, alive);
-      if (out && out.size > GOAL) out = await webp(thin(fr), SIDE, 0.6, alive);
+      var some = fr.filter(function (_, i) { return i % Math.ceil(fr.length / 8) === 0; }), t = await webpParts(some, SIDE, q, alive);
+      if (t) {
+        if (weigh(t) / some.length * fr.length > GOAL) q = 0.6;
+        out = await webp(fr, SIDE, q, alive, late);
+        if (out && out.size > GOAL && q > 0.6) out = await webp(fr, SIDE, 0.6, alive, late);
+        if (out && out.size > GOAL) out = await webp(thin(fr), SIDE, 0.6, alive, late);
+      }
     }
     if (!out) {
-      out = await gif(fr, SIDE, alive);
-      if (out.size > LIMIT) out = await gif(fr = thin(fr), SIDE, alive);
-      if (out.size > LIMIT) out = await gif(fr = shrink(fr, SIDE, 160), 160, alive);
-      if (out.size > LIMIT) out = await gif(thin(fr), 160, alive);
+      var ways = [function () { return [fr, SIDE]; }, function () { return [thin(fr), SIDE]; }, function () { return [shrink(thin(fr), SIDE, 160), 160]; }, function () { return [thin(shrink(thin(fr), SIDE, 160)), 160]; }];
+      for (k = 0; k < ways.length; k++) {
+        var w = ways[k](), end = k === ways.length - 1;
+        if (!end && gifGuess(w[0], w[1]) > LIMIT * 1.05) continue;
+        out = await gif(w[0], w[1], alive, late);
+        if (out.size <= LIMIT) break;
+      }
     }
     if (out.size > LIMIT) throw fail('ภาพนี้รายละเอียดเยอะเกินไป ลองคลิปที่สั้นลง');
-    if (o.step) o.step(1);
+    step(1);
     return out;
   }
   window.WXAnim = { kind: kind, make: make, SECONDS: SECONDS, can: function (k) { return k === 'gif' || k === 'video' || 'ImageDecoder' in window; } };
