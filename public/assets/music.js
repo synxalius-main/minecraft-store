@@ -330,13 +330,17 @@
     frame.setAttribute('allow', 'camera; microphone; clipboard-read; clipboard-write; autoplay; fullscreen; display-capture; web-share');
     frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;display:block;z-index:2147483600;background:transparent';
     history.pushState({ wxShell: 1 }, '', url);
+    try { WXDither.snap(); } catch (e) {}
     quietBelow();
     root.classList.add('wx-shelled');
     document.body.replaceChildren(frame);
     // the page underneath keeps none of its own look (its page-change animations would fight the frame's)
-    document.querySelectorAll('link[rel="stylesheet"], style').forEach(function (n) { n.remove(); });
-    document.body.style.cssText = 'margin:0;overflow:hidden;background:#000';
-    frame.addEventListener('load', syncUp);
+    document.querySelectorAll('link[rel="stylesheet"], style:not(#wx-ground)').forEach(function (n) { n.remove(); });
+    document.body.style.cssText = 'margin:0;overflow:hidden;background:transparent';
+    // between two pages the frame is empty for a moment: the last page's light shows there, not black
+    var stand = function () { try { WXAura.ground(); } catch (e) {} };
+    stand();
+    frame.addEventListener('load', function () { syncUp(); try { frame.contentWindow.addEventListener('pagehide', stand); } catch (e) {} });
     frame.src = url;
     setInterval(syncUp, 700); // hash routes and titles inside the page
   }

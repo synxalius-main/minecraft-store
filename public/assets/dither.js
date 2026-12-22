@@ -199,6 +199,18 @@
     try { dispatchEvent(new Event('wx-aura')); } catch (e) {}
   }
   function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} apply(); }
+  // A tiny picture of the light as it is now, for the next page to stand on until its own is drawn.
+  function snap() {
+    if (!bg || !bg.width || document.hidden) return;
+    try {
+      frame(running ? performance.now() : t0 + 6000); // drawn afresh: a WebGL picture can only be read right after drawing
+      var c = document.createElement('canvas'), k = WXAura.now(); c.width = 72; c.height = 44;
+      var x = c.getContext('2d'); x.fillStyle = k.k; x.fillRect(0, 0, 72, 44); x.imageSmoothingQuality = 'high'; x.drawImage(bg, 0, 0, 72, 44);
+      sessionStorage.setItem('wx-ground', JSON.stringify({ k: k.k + k.a, d: c.toDataURL('image/jpeg', 0.85) }));
+    } catch (e) {}
+  }
+  addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a[href]')) snap(); }, true);
+  addEventListener('pageswap', snap); addEventListener('pagehide', snap);
   var col;
   /* ---------- the theme wipe ---------- */
   // The new theme's colour floods out from the switch in a dithered ring, the theme flips underneath,
@@ -249,6 +261,7 @@
   }
 
   window.WXDither = { wipe: wipe, mount: mountBg, pause: function () { running = false; },
+    snap: snap,
     ring: function (x, y) { if (aur && running) aur.ring(x, y); },
     palettes: Object.keys(PALS).map(function (k) { return { id: k, th: PALS[k].th, dark: PALS[k].dark, light: PALS[k].light }; }),
     palette: palName, setPalette: function (n) { if (PALS[n]) setPref(PKEY, n); },

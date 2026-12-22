@@ -118,6 +118,7 @@
     cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); lost = true; shown = false; cv.style.opacity = '0'; });
     cv.addEventListener('webglcontextrestored', function () { lost = !build(); size(); });
     cv.style.opacity = '0'; // hidden until the first picture is drawn
+    cv.style.transition = 'opacity .35s'; // it comes up over the last page's picture (theme.js, ground)
     fit();
     return { size: size, colours: colours, draw: draw,
       point: function (x, y) { if (to[0] < -999) M = [x, H - y]; to = [x, H - y]; },

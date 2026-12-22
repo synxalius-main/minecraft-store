@@ -15,6 +15,16 @@
     try { e.viewTransition.types.add(back ? 'back' : 'fwd'); } catch (x) {}
     var no = function () {}; e.viewTransition.ready.catch(no); e.viewTransition.finished.catch(no);
   });
+  // Changing pages never shows a black frame: the page being left keeps a tiny picture of its moving light
+  // (dither.js, WXDither.snap), and the next page stands on it from its first frame until its own light is drawn.
+  // The old page stays solid underneath while the new one fades in over it, so there is no dark gap between them.
+  var gs = document.createElement('style'); gs.id = 'wx-ground';
+  gs.textContent = 'html::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;background:var(--wx-ground) 0 0/100% 100% no-repeat,var(--aura-k)}html.has-wxbg body{background:transparent}@media print{html::before{display:none}}' +
+    '@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}' +
+    '::view-transition-old(root){animation:none;mix-blend-mode:normal}::view-transition-new(root){animation:vtIn .3s cubic-bezier(.2,.7,.2,1) both;mix-blend-mode:normal}' +
+    'html:active-view-transition-type(fwd)::view-transition-new(root){animation-name:vtInR}html:active-view-transition-type(back)::view-transition-new(root){animation-name:vtInL}' +
+    '@keyframes vtIn{from{opacity:0}}@keyframes vtInR{from{opacity:0;transform:translateX(28px)}}@keyframes vtInL{from{opacity:0;transform:translateX(-28px)}}}';
+  document.head.appendChild(gs); root.classList.add('has-wxbg');
   // Shared UI styles (the day/night switch, slide to confirm, block loader).
   if (!document.querySelector('link[href^="/assets/ui.css"]')) {
     var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/assets/ui.css'; document.head.appendChild(css);
@@ -56,8 +66,17 @@
     s.setProperty('--aura-a', c.a); s.setProperty('--aura-b', c.b); s.setProperty('--aura-h', c.h); s.setProperty('--aura-k', c.k);
     s.setProperty('--accent', c.acc); s.setProperty('--accent-2', c.acc2); s.setProperty('--accent-ink', light ? '#ffffff' : '#07130f');
     root.classList.toggle('wx-still', store('wx-motion') === 'off');
+    ground();
   }
-  window.WXAura = { all: AURA, now: aura, paint: paintAura };
+  // the picture left by the last page, or, on a first visit or after a change of colours, a plain wash of the same colours
+  function ground() {
+    var c = aura(), g = null, light = root.dataset.theme === 'light';
+    try { g = JSON.parse(sessionStorage.getItem('wx-ground') || 'null'); } catch (e) {}
+    var ok = g && g.k === c.k + c.a && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+\/=]+$/.test(g.d);
+    var m = function (x, n) { return 'color-mix(in srgb,' + x + ' ' + n + '%,' + c.k + ')'; };
+    root.style.setProperty('--wx-ground', ok ? 'url("' + g.d + '")' : 'linear-gradient(8deg,' + m(c.a, light ? 70 : 42) + ',' + m(c.b, light ? 50 : 26) + ' 34%,' + c.k + ' 72%)');
+  }
+  window.WXAura = { all: AURA, now: aura, paint: paintAura, ground: ground };
   function apply(t) {
     root.dataset.theme = t;
     paintAura();
