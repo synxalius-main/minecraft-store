@@ -3178,15 +3178,20 @@ async function initAuth() {
     frame.contentWindow.postMessage({ type: 'pv:token', token: session?.access_token || '', user }, voiceOrigin);
   }
   const voiceTheme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
-  window.addEventListener('wx-theme', () => {
+  // light or dark, the colour family and whether things move: the mic page follows the shop
+  const voiceLook = () => { const D = window.WXDither; return { type: 'pv:theme', theme: voiceTheme(), pal: D ? D.palette() : 'pine', motion: D && !D.motion() ? 'off' : 'on' }; };
+  const sendVoiceLook = () => {
     const frame = $('voiceFrame');
-    if (frame?.contentWindow && voiceOrigin) frame.contentWindow.postMessage({ type: 'pv:theme', theme: voiceTheme() }, voiceOrigin);
-  });
+    if (frame?.contentWindow && voiceOrigin) frame.contentWindow.postMessage(voiceLook(), voiceOrigin);
+  };
+  window.addEventListener('wx-theme', sendVoiceLook);
+  window.addEventListener('wx-aura', sendVoiceLook);
   window.addEventListener('message', (e) => {
     const frame = $('voiceFrame');
     if (!voiceOrigin || e.origin !== voiceOrigin || !frame || e.source !== frame.contentWindow) return;
     const type = e.data?.type;
-    if (type === 'pv:need-token') { sendVoiceToken(); frame.contentWindow.postMessage({ type: 'pv:theme', theme: voiceTheme() }, voiceOrigin); }
+    if (type === 'pv:need-token') { sendVoiceToken(); sendVoiceLook(); }
+    else if (type === 'pv:ring') { const b = frame.getBoundingClientRect(); if (Number.isFinite(e.data.x) && Number.isFinite(e.data.y)) window.WXDither?.ring?.(b.left + e.data.x, b.top + e.data.y); }
     else if (type === 'pv:login') openAuthModal();
     else if (type === 'pv:buy-premium') openVoicePremium();
   });
@@ -3307,7 +3312,7 @@ async function initAuth() {
       f.className = 'voice-frame';
       f.title = 'ProxVoice';
       f.allow = 'microphone; autoplay; clipboard-write; screen-wake-lock; speaker-selection';
-      f.src = cfg.url + '/?embed=1&theme=' + voiceTheme();
+      f.src = cfg.url + '/?embed=1&theme=' + voiceTheme() + '&pal=' + voiceLook().pal + (voiceLook().motion === 'off' ? '&motion=off' : '');
       main.replaceChildren(f);
     }
     if (currentUser && !voiceMe) await fetchVoiceMe();

@@ -196,6 +196,7 @@
     if (window.WXAura) WXAura.paint();
     pal = paletteNow(); col = tokens();
     if (bg) { if (aur) aur.colours(auraNow()); redraw(); start(); }
+    try { dispatchEvent(new Event('wx-aura')); } catch (e) {}
   }
   function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} apply(); }
   var col;
@@ -248,6 +249,7 @@
   }
 
   window.WXDither = { wipe: wipe, mount: mountBg, pause: function () { running = false; },
+    ring: function (x, y) { if (aur && running) aur.ring(x, y); },
     palettes: Object.keys(PALS).map(function (k) { return { id: k, th: PALS[k].th, dark: PALS[k].dark, light: PALS[k].light }; }),
     palette: palName, setPalette: function (n) { if (PALS[n]) setPref(PKEY, n); },
     motion: function () { return pref(MKEY, 'on') !== 'off'; }, setMotion: function (on) { setPref(MKEY, on ? 'on' : 'off'); } };

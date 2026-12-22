@@ -71,11 +71,16 @@
       return true;
     }
     if (!build()) return null;
-    function size() {
+    // Changing a canvas's size wipes it, so the change waits for the next drawing: the page never shows a black frame.
+    var stale = true;
+    function size() { stale = true; }
+    function fit() {
+      stale = false;
       W = innerWidth; H = innerHeight;
       var cap = Math.min(1, Math.sqrt(1300000 / (W * H)));           // never more than about 1.3 million pixels
       var s = Math.max(0.4, cap * scale);
-      cv.width = Math.max(1, Math.round(W * s)); cv.height = Math.max(1, Math.round(H * s));
+      var w = Math.max(1, Math.round(W * s)), h = Math.max(1, Math.round(H * s));
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
       gl.viewport(0, 0, cv.width, cv.height);
     }
     function mix3(a, b, k) { return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; }
@@ -87,6 +92,7 @@
     }
     function draw(ms, still) {
       if (lost || !now) return;
+      if (stale) fit();
       ['k', 'a', 'b', 'h'].forEach(function (n) { now[n] = still ? look[n] : mix3(now[n], look[n], 0.07); });
       M[0] += (to[0] - M[0]) * 0.08; M[1] += (to[1] - M[1]) * 0.08;
       var P = new Float32Array(9), push = 0;
@@ -112,7 +118,7 @@
     cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); lost = true; shown = false; cv.style.opacity = '0'; });
     cv.addEventListener('webglcontextrestored', function () { lost = !build(); size(); });
     cv.style.opacity = '0'; // hidden until the first picture is drawn
-    size();
+    fit();
     return { size: size, colours: colours, draw: draw,
       point: function (x, y) { if (to[0] < -999) M = [x, H - y]; to = [x, H - y]; },
       ring: function (x, y) { rings.unshift({ x: x, y: H - y, t: performance.now() }); rings.length = Math.min(3, rings.length); } };
