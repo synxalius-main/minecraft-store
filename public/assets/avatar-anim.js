@@ -1,7 +1,7 @@
 /* Moving profile pictures, made entirely in the browser: a GIF, animated WebP/PNG or a short video goes in,
    a small square loop comes out (animated WebP, or GIF where the browser cannot write WebP, such as Safari). */
 (function () {
-  var SIDE = 256, SECONDS = 10, FPS = 15, GOAL = 2e6, LIMIT = 2.9e6;
+  var SIDE = 256, SECONDS = 10, FPS = 30, GOAL = 2.4e6, LIMIT = 2.9e6;
   var rest = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
   var str = function (b, a, z) { return String.fromCharCode.apply(null, b.subarray(a, z)); };
   function fail(m) { var e = new Error(m); e.friendly = true; return e; }
@@ -107,8 +107,8 @@
   // Jumping to each picture is slow, so the clip is played fast and pictures are taken as they go by.
   // It slows down when the device cannot keep up. grab(slot) takes the picture; returns the smallest step between pictures.
   function sweep(v, from, n, have, grab, alive) {
-    return new Promise(function (ok, no) { // 15 pictures a second at 3.2 times the speed still fits a 60 Hz screen
-      var TOP = 3.2, rate = TOP, last = 0, seen = 0, lost = 0, tiny = 1, prev = null, dog, over = false;
+    return new Promise(function (ok, no) { // as fast as a 60 Hz screen can show every picture we want
+      var TOP = 57 / FPS, rate = TOP, last = 0, seen = 0, lost = 0, tiny = 1, prev = null, dog, over = false;
       function end(e) { if (over) return; over = true; clearTimeout(dog); v.removeEventListener('ended', end); v.pause(); try { v.playbackRate = 1; } catch (x) {} e instanceof Error ? no(e) : ok(tiny); }
       function wake() { clearTimeout(dog); dog = setTimeout(end, 2500); } // stuck, or the tab is hidden: the rest is fetched by seeking
       function speed(r) { rate = r; try { v.playbackRate = r; } catch (x) { if (r > 2) speed(2); } }
@@ -144,7 +144,8 @@
         if (tiny && z < n && (z - a) / FPS < tiny * 1.3) continue; // the clip itself has no picture there
         holes.push({ i: i, wide: z - a > 2 });
       }
-      if (holes.length > n * 0.08) holes = holes.filter(function (h) { return h.wide; }); // one missing picture in a row is not seen
+      if (holes.length > n * 0.5) holes = holes.filter(function (h) { return h.i % 2 === 0; }); // seeking for nearly everything: half as many, or it takes too long
+      else if (holes.length > n * 0.08) holes = holes.filter(function (h) { return h.wide; }); // one missing picture in a row is not seen
       for (k = 0; k < holes.length; k++) { alive(); await seek(v, from + holes[k].i / FPS + 0.001); grab(holes[k].i); }
     } finally { v.loop = loop; }
     var out = [];
@@ -313,7 +314,7 @@
   // o: { file, kind, video, from, crop: {x, y, s}, step(0..1), stopped() , format } -> Blob
   async function make(o) {
     var alive = function () { if (o.stopped && o.stopped()) throw Object.assign(new Error('stopped'), { stopped: true }); };
-    var step = o.step || function () {}, secs = SECONDS, fr = [], total = 0, min = 1000 / FPS - 8;
+    var step = o.step || function () {}, secs = SECONDS, fr = [], total = 0, min = 26;
     var cv = canvas(SIDE), cx = cv.getContext('2d', { willReadFrequently: true }); cx.imageSmoothingQuality = 'high';
     var take = function (pic) { cx.clearRect(0, 0, SIDE, SIDE); cx.drawImage(pic, o.crop.x, o.crop.y, o.crop.s, o.crop.s, 0, 0, SIDE, SIDE); return cx.getImageData(0, 0, SIDE, SIDE); };
     if (o.kind === 'video') {
@@ -334,14 +335,17 @@
     if (o.format !== 'gif') {
       var some = fr.filter(function (_, i) { return i % Math.ceil(fr.length / 8) === 0; }), t = await webpParts(some, SIDE, q, alive);
       if (t) {
-        if (weigh(t) / some.length * fr.length > GOAL) q = 0.6;
+        // smoothness first: the pictures get a little softer before any of them are dropped
+        var qs = [0.85, 0.72, 0.58, 0.45], each = weigh(t) / some.length * fr.length;
+        if (each > GOAL) for (k = 1; k < qs.length; k++) { q = qs[k]; if (weigh(await webpParts(some, SIDE, q, alive)) / some.length * fr.length <= GOAL) break; }
         out = await webp(fr, SIDE, q, alive, late);
-        if (out && out.size > GOAL && q > 0.6) out = await webp(fr, SIDE, 0.6, alive, late);
-        if (out && out.size > GOAL) out = await webp(thin(fr), SIDE, 0.6, alive, late);
+        if (out && out.size > LIMIT) out = await webp(thin(fr), SIDE, 0.6, alive, late);
       }
     }
     if (!out) {
-      var ways = [function () { return [fr, SIDE]; }, function () { return [thin(fr), SIDE]; }, function () { return [shrink(thin(fr), SIDE, 160), 160]; }, function () { return [thin(shrink(thin(fr), SIDE, 160)), 160]; }];
+      var half = null, slow = function () { return half = half || thin(fr); };
+      var ways = [function () { return [fr, SIDE]; }, function () { return [shrink(fr, SIDE, 192), 192]; }, function () { return [shrink(fr, SIDE, 160), 160]; },
+        function () { return [slow(), SIDE]; }, function () { return [shrink(slow(), SIDE, 192), 192]; }, function () { return [shrink(slow(), SIDE, 160), 160]; }, function () { return [thin(shrink(slow(), SIDE, 160)), 160]; }];
       for (k = 0; k < ways.length; k++) {
         var w = ways[k](), end = k === ways.length - 1;
         if (!end && gifGuess(w[0], w[1]) > LIMIT * 1.05) continue;
